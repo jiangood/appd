@@ -36,7 +36,7 @@ tokio = { version = "1", features = ["sync", "macros", "time", "process", "rt"] 
 # The same versions Tauri uses: WebView2's settings, and the taskbar's theme.
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_System_Registry"] }
+windows = { version = "0.101", features = ["Win32_System_Registry"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread"] }
