@@ -809,15 +809,6 @@ impl Inner {
                 launch_notes.push(format!("Run before: {run_before}"));
                 configuration = configuration.running_first(run_before);
             }
-            if let Some(python_environment) = &service.python_environment {
-                let resolved = resolved_python_environment(python_environment, &working_directory);
-                if resolved.is_dir() {
-                    configuration = configuration.using_python_environment(&resolved);
-                } else {
-                    launch_notes
-                        .push(format!("No Python environment at {}: running without it", resolved.to_string_lossy()));
-                }
-            }
             ProcessTree::launch(&configuration, self.options.stop_policy)
         }
         .await;
@@ -1252,16 +1243,8 @@ fn launch_fingerprint(service: &Service, project: &Project, variables: &BTreeMap
     project.working_directory(service).hash(&mut hasher);
     variables.hash(&mut hasher);
     service.port.hash(&mut hasher);
-    service.python_environment.hash(&mut hasher);
     service.run_before.hash(&mut hasher);
     hasher.finish()
-}
-
-/// Where a Service's `python_environment` is: as written if absolute (or
-/// starting with `~`), else inside its working directory.
-fn resolved_python_environment(python_environment: &str, working_directory: &std::path::Path) -> std::path::PathBuf {
-    let expanded = crate::paths::expand_tilde(python_environment);
-    crate::paths::standardize(&working_directory.join(expanded))
 }
 
 /// The note that replaces the line the shell prints when a Run before

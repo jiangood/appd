@@ -52,7 +52,6 @@ fn make_full_project(library: &ProjectLibrary) -> Project {
         .unwrap();
     let mut worker = NewService::new("Jobs", key("jobs"), "celery -A app worker");
     worker.working_directory = "api".into();
-    worker.python_environment = Some("../virtualenv".into());
     worker.run_before = Some("source ./env.sh\nexport QUEUE=default".into());
     worker.is_excluded_from_start_all = true;
     library.add_service(project.id, worker, vec![], vec![], Origin::MainWindow).unwrap();
@@ -118,7 +117,6 @@ services:
     command: celery -A app worker
     run_before: \"source ./env.sh\\nexport QUEUE=default\"
     cwd: api
-    python_environment: ../virtualenv
     start_all: false
   web:
     name: Web
@@ -172,7 +170,6 @@ fn export_import_export_gives_the_same_file_and_the_same_project_but_for_identit
         .collect();
     assert_eq!(dependency_keys, [vec![], vec!["database"], vec![], vec!["api"]]);
     let jobs = &imported.services[2];
-    assert_eq!(jobs.python_environment.as_deref(), Some("../virtualenv"));
     assert_eq!(jobs.run_before.as_deref(), Some("source ./env.sh\nexport QUEUE=default"));
 }
 
@@ -195,7 +192,6 @@ services:
     port: "3000"
   api:
     command: 'uvicorn app:app'
-    python_environment: virtualenv
     cwd: ./api
     port: 8000
     depends_on: [database, database]
@@ -216,8 +212,6 @@ services:
     assert_eq!(services[0].working_directory, "web");
     assert_eq!(services[0].port, Some(3000));
     assert_eq!(services[0].run_before.as_deref(), Some("nvm use"));
-    assert_eq!(services[0].python_environment, None);
-    assert_eq!(services[1].python_environment.as_deref(), Some("virtualenv"));
     assert_eq!(services[1].dependencies, [key("database")]);
     assert_eq!(
         services[1].variables.values,

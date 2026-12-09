@@ -74,9 +74,6 @@ pub struct SuggestionEdit {
     /// The Keys, as typed, of the Services it starts after: others added
     /// with it, or the Project's.
     dependency_keys: Vec<String>,
-    /// The virtual environment scanning found; empty for none.
-    #[serde(default)]
-    python_environment: String,
 }
 
 /// The Service editor's fields.
@@ -95,8 +92,6 @@ pub struct ServiceEdit {
     variables: Vec<VariableEdit>,
     dependencies: Vec<Id>,
     is_excluded_from_start_all: bool,
-    /// Relative to the working directory; empty for none.
-    python_environment: String,
     /// Empty for none.
     run_before: String,
 }
@@ -114,7 +109,6 @@ impl ServiceEdit {
             port_can_change: self.port_can_change,
             is_excluded_from_start_all: self.is_excluded_from_start_all,
             dependency_keys: Vec::new(),
-            python_environment: Some(self.python_environment),
             run_before: Some(self.run_before),
         };
         Ok((new, inputs(self.variables), self.dependencies))
@@ -133,7 +127,6 @@ impl ServiceEdit {
             port: Some(parse_port(&self.port, None)?),
             url: Some(Some(self.url)),
             port_can_change: Some(self.port_can_change),
-            python_environment: Some(Some(self.python_environment)),
             run_before: Some(Some(self.run_before)),
         })
     }
@@ -416,33 +409,6 @@ pub async fn scan_project(state: tauri::State<'_, AppState>, project_id: Id) -> 
     Ok(core.targets.scan_project(&project).await?)
 }
 
-/// The virtual environment a new Service of the Project would run in, for
-/// the Service editor to fill in. A Project that isn't on this machine
-/// isn't read from here.
-#[tauri::command]
-#[specta::specta]
-pub async fn detect_python_environment(
-    state: tauri::State<'_, AppState>,
-    project_id: Id,
-    working_directory: String,
-    command_line: String,
-) -> CommandResult<Option<String>> {
-    let project = state.core()?.library.project(project_id)?;
-    if !project.execution_target.is_this_machine() {
-        return Ok(None);
-    }
-    let detected = tauri::async_runtime::spawn_blocking(move || {
-        localhost_core::detect_python_environment(
-            &project.path,
-            &working_directory,
-            &command_line,
-            localhost_core::CommandSyntax::HERE,
-        )
-    })
-    .await;
-    Ok(detected.ok().flatten())
-}
-
 /// Reviewed Suggestions merged into one, for the review's Merge.
 #[tauri::command]
 #[specta::specta]
@@ -660,7 +626,6 @@ pub(crate) fn new_services(edits: Vec<SuggestionEdit>) -> Result<Vec<NewService>
                 working_directory: edit.working_directory,
                 port_can_change: edit.port_can_change,
                 dependency_keys: edit.dependency_keys.iter().map(|key| parse_key(key)).collect::<Result<_, _>>()?,
-                python_environment: Some(edit.python_environment),
                 ..NewService::new(edit.name, parse_key(&edit.key)?, edit.command_line)
             })
         })
@@ -691,7 +656,6 @@ mod tests {
             port: port.into(),
             port_can_change: true,
             dependency_keys: Vec::new(),
-            python_environment: String::new(),
         }
     }
 

@@ -111,8 +111,6 @@ export type SuggestionDraft = {
   commandLine: string;
   port: string;
   portCanChange: boolean;
-  /** The virtual environment scanning found, while the user keeps it; empty for none. */
-  pythonEnvironment: string;
   /** The drafts it starts after; only the checked ones are saved. */
   startsAfter: number[];
   /** The Keys of the Project's Services it starts after. */
@@ -133,7 +131,6 @@ function suggestionDraft(suggestion: ServiceSuggestion): SuggestionDraft {
     commandLine: suggestion.commandLine,
     port: suggestion.port === null ? "" : String(suggestion.port),
     portCanChange: suggestion.portCanChange,
-    pythonEnvironment: suggestion.pythonEnvironment ?? "",
     startsAfter: [],
     startsAfterServices: [],
     mergedFrom: [],
@@ -158,7 +155,6 @@ export function suggestionEdits(drafts: SuggestionDraft[]): SuggestionEdit[] {
       commandLine,
       port,
       portCanChange,
-      pythonEnvironment,
       startsAfter,
       startsAfterServices,
     }) => ({
@@ -168,7 +164,6 @@ export function suggestionEdits(drafts: SuggestionDraft[]): SuggestionEdit[] {
       commandLine,
       port,
       portCanChange,
-      pythonEnvironment,
       dependencyKeys: [
         ...startsAfterServices,
         ...startsAfter.flatMap((id) => keys.get(id) ?? []),
@@ -190,7 +185,6 @@ export function editedSuggestion(draft: SuggestionDraft): ServiceSuggestion {
     commandLine: draft.commandLine,
     port,
     portCanChange: draft.portCanChange,
-    pythonEnvironment: draft.pythonEnvironment || null,
   };
 }
 

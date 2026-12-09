@@ -36,7 +36,7 @@ pub use termination::{ProcessTreeExit, StopPolicy, Termination, signal_name};
 use crate::output::{OutputChannel, OutputLine};
 use crate::platform::signal::{SIGINT, SIGTERM};
 use crate::platform::{ListeningProcess, Pid};
-use crate::{CommandSyntax, LocalhostError, RunEnvironment};
+use crate::{LocalhostError, RunEnvironment};
 
 /// Everything needed to launch one Run's process tree.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,48 +66,11 @@ impl LaunchConfiguration {
         }
     }
 
-    /// Runs the command in the Python virtual environment at `environment`,
-    /// as its `activate` would: its programs folder (`bin`, `Scripts` on
-    /// Windows) first on `PATH`, and `VIRTUAL_ENV` set. The login profile
-    /// may put other folders in front again (macOS's `path_helper`, pyenv's
-    /// shims), so the login shell puts it first once more before the
-    /// command (and before Run before, see `running_first`).
-    pub fn using_python_environment(mut self, environment: &Path) -> LaunchConfiguration {
-        let programs = environment.join(if cfg!(windows) { "Scripts" } else { "bin" });
-        let programs_text = programs.to_string_lossy().into_owned();
-        let path_name = self
-            .environment
-            .keys()
-            .find(|name| if cfg!(windows) { name.eq_ignore_ascii_case("PATH") } else { *name == "PATH" })
-            .cloned()
-            .unwrap_or_else(|| "PATH".into());
-        let separator = if cfg!(windows) { ';' } else { ':' };
-        let path = match self.environment.get(&path_name).filter(|path| !path.is_empty()) {
-            Some(path) => format!("{programs_text}{separator}{path}"),
-            None => programs_text.clone(),
-        };
-        self.environment.insert(path_name, path);
-        if cfg!(windows) {
-            self.environment.retain(|name, _| !name.eq_ignore_ascii_case("VIRTUAL_ENV"));
-        }
-        self.environment.insert("VIRTUAL_ENV".into(), environment.to_string_lossy().into_owned());
-        if !cfg!(windows) {
-            let prefix = match ShellKind::of(&self.shell) {
-                ShellKind::Fish => format!("set -gx PATH {} $PATH", fish_quoted(&programs_text)),
-                ShellKind::Posix => format!("export PATH={}:\"$PATH\"", CommandSyntax::Posix.quoted(&programs_text)),
-                ShellKind::Cmd => unreachable!("cmd is Windows'"),
-            };
-            self.command_line = format!("{prefix}\n{}", self.command_line);
-        }
-        self
-    }
-
     /// Runs `run_before` first, in the same shell, then the command only if
     /// it succeeded. If it fails, or ends the shell with `exit`, the shell
     /// prints `RUN_BEFORE_FAILED` and the exit code (except on Windows) on
     /// stderr, for the log to say so, and exits with that code (1 on
-    /// Windows). Call it before `using_python_environment`, so that Run
-    /// before runs in the environment too.
+    /// Windows).
     pub fn running_first(mut self, run_before: &str) -> LaunchConfiguration {
         let command_line = std::mem::take(&mut self.command_line);
         self.command_line = match ShellKind::of(&self.shell) {
@@ -134,9 +97,9 @@ impl LaunchConfiguration {
 /// followed by the exit code. The log shows a note instead of the line.
 pub const RUN_BEFORE_FAILED: &str = "__localhost_run_before_failed__";
 
-/// The shells whose syntax `running_first` and `using_python_environment`
-/// write: fish's own, cmd on Windows, and that of `sh` for every other
-/// login shell (bash, zsh, ksh, dash).
+/// The shells whose syntax `running_first` writes: fish's own, cmd on
+/// Windows, and that of `sh` for every other login shell (bash, zsh, ksh,
+/// dash).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ShellKind {
     Posix,
@@ -152,11 +115,6 @@ impl ShellKind {
         let name = Path::new(shell).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         if name == "fish" { ShellKind::Fish } else { ShellKind::Posix }
     }
-}
-
-/// A word in fish's single quotes, where only `\` and `'` are escaped.
-fn fish_quoted(word: &str) -> String {
-    format!("'{}'", word.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 
 /// A line longer than this is delivered in pieces, so output without
@@ -407,32 +365,6 @@ mod tests {
     fn configuration(command_line: &str, shell: &str, path: &str) -> LaunchConfiguration {
         let environment = BTreeMap::from([("PATH".to_string(), path.to_string()), ("SHELL".into(), shell.into())]);
         LaunchConfiguration::new(command_line, "/project", environment)
-    }
-
-    #[test]
-    #[cfg(not(windows))]
-    fn a_python_environment_goes_first_on_path_and_again_after_the_login_profile() {
-        let launch = configuration("uvicorn app:app", "/bin/zsh", "/usr/bin:/bin")
-            .using_python_environment(Path::new("/project/my venv"));
-        assert_eq!(launch.environment["PATH"], "/project/my venv/bin:/usr/bin:/bin");
-        assert_eq!(launch.environment["VIRTUAL_ENV"], "/project/my venv");
-        assert_eq!(launch.command_line, "export PATH='/project/my venv/bin':\"$PATH\"\nuvicorn app:app");
-
-        let fish = configuration("uvicorn app:app", "/opt/homebrew/bin/fish", "")
-            .using_python_environment(Path::new("/p/.venv"));
-        assert_eq!(fish.environment["PATH"], "/p/.venv/bin");
-        assert_eq!(fish.command_line, "set -gx PATH '/p/.venv/bin' $PATH\nuvicorn app:app");
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn on_windows_a_python_environment_puts_scripts_first_on_path() {
-        let environment = BTreeMap::from([("Path".to_string(), r"C:\Windows".to_string())]);
-        let launch = LaunchConfiguration::new("uvicorn app:app", r"C:\p", environment)
-            .using_python_environment(Path::new(r"C:\p\.venv"));
-        assert_eq!(launch.environment["Path"], r"C:\p\.venv\Scripts;C:\Windows");
-        assert_eq!(launch.environment["VIRTUAL_ENV"], r"C:\p\.venv");
-        assert_eq!(launch.command_line, "uvicorn app:app", "cmd reads no login profile");
     }
 
     #[test]

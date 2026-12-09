@@ -34,7 +34,6 @@ export function editorCommands(machine: MachineRef | null) {
       editService: commands.editService,
       addServices: commands.addServices,
       serviceRelations: commands.serviceRelations,
-      detectPythonEnvironment: commands.detectPythonEnvironment,
       saveEnvironment: commands.saveEnvironment,
       secretValue: commands.secretValue,
       importProject: commands.importProject,
@@ -60,8 +59,6 @@ export function editorCommands(machine: MachineRef | null) {
     addServices: (...[projectId, services]: Parameters<typeof commands.addServices>) =>
       commands.machineAddServices(id, projectId, services),
     serviceRelations: (serviceId: Id) => commands.machineServiceRelations(id, serviceId),
-    detectPythonEnvironment: (...[projectId, workingDirectory, commandLine]: Parameters<typeof commands.detectPythonEnvironment>) =>
-      commands.machineDetectPythonEnvironment(id, projectId, workingDirectory, commandLine),
     saveEnvironment: (...[projectId, variables, profiles, active]: Parameters<typeof commands.saveEnvironment>) =>
       commands.machineSaveEnvironment(id, projectId, variables, profiles, active),
     secretValue: (...[name, layer]: Parameters<typeof commands.secretValue>) => commands.machineSecretValue(id, name, layer),

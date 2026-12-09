@@ -23,7 +23,6 @@ const commands = vi.hoisted(() => ({
   addProject: vi.fn(),
   editService: vi.fn(),
   addService: vi.fn(),
-  detectPythonEnvironment: vi.fn(),
   serviceRelations: vi.fn(),
   commandLineUsesPort: vi.fn(),
   secretValue: vi.fn(),
@@ -145,7 +144,6 @@ describe("Sheets", () => {
           commandLine: "pnpm dev",
           port: "",
           portCanChange: true,
-          pythonEnvironment: "",
           dependencyKeys: [],
         },
       ],
@@ -220,60 +218,8 @@ describe("Sheets", () => {
       ],
       dependencies: [],
       isExcludedFromStartAll: false,
-      pythonEnvironment: "",
       runBefore: "",
     });
-  });
-
-  it("gives a new Service the virtual environment found for its command, says so, and turns it off", async () => {
-    commands.detectPythonEnvironment.mockImplementation(
-      async (_project: string, _directory: string, commandLine: string) =>
-        ok(commandLine.startsWith("uvicorn") ? "virtualenv" : null),
-    );
-    commands.addService.mockResolvedValue(ok({ ...api, id: "new" }));
-    commands.suggestedServiceKey.mockImplementation(
-      async (_project: string, name: string) => ok(name.toLowerCase()),
-    );
-    renderSheets();
-    act(() => showSheet({ kind: "addService", projectId: shop.id }));
-
-    fireEvent.change(field("Name"), { target: { value: "Gateway" } });
-    await waitFor(() => expect(field("Key").value).toBe("gateway"));
-    fireEvent.change(field("Command line"), {
-      target: { value: "uvicorn app.main:app --reload" },
-    });
-    await waitFor(() =>
-      expect(field("Python environment").value).toBe("virtualenv"),
-    );
-    expect(
-      screen.getByText("Using detected", { exact: false }).textContent,
-    ).toBe("Using detected virtualenv");
-    fireEvent.change(field("Run before"), {
-      target: { value: "source env.sh" },
-    });
-    await act(async () =>
-      fireEvent.click(screen.getByRole("button", { name: "Add Service" })),
-    );
-    expect(commands.addService).toHaveBeenCalledWith(
-      shop.id,
-      expect.objectContaining({
-        commandLine: "uvicorn app.main:app --reload",
-        pythonEnvironment: "virtualenv",
-        runBefore: "source env.sh",
-      }),
-    );
-
-    act(() => showSheet({ kind: "addService", projectId: shop.id }));
-    fireEvent.change(field("Command line"), {
-      target: { value: "uvicorn app:app" },
-    });
-    await waitFor(() =>
-      expect(field("Python environment").value).toBe("virtualenv"),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Turn Off" }));
-    expect(field("Python environment").value).toBe("");
-    expect(screen.queryByText("Using detected", { exact: false })).toBeNull();
-    expect(screen.getByRole("button", { name: "Use virtualenv" })).toBeTruthy();
   });
 
   it("reveals a stored Secret from its layer", async () => {

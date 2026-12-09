@@ -280,7 +280,6 @@ impl Tools {
                     "commandLine": service.command_line,
                     "runBefore": service.run_before,
                     "workingDirectory": service.working_directory,
-                    "pythonEnvironment": service.python_environment,
                     "port": service.port,
                     "url": service.url,
                     "dependencies": service.dependencies.iter().filter_map(key).collect::<Vec<_>>(),

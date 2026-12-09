@@ -63,10 +63,6 @@ pub struct ServiceSuggestion {
     /// offer one Service per Compose service instead of the whole file.
     #[serde(default)]
     pub compose_services: Vec<String>,
-    /// The virtual environment its command runs in, relative to its working
-    /// directory (e.g. `.venv`), found while scanning; the review shows it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub python_environment: Option<String>,
 }
 
 impl ServiceSuggestion {
@@ -90,7 +86,6 @@ impl ServiceSuggestion {
             found_in,
             detail: detail.into(),
             compose_services: Vec::new(),
-            python_environment: None,
         }
     }
 }
@@ -107,7 +102,6 @@ impl From<ServiceSuggestion> for NewService {
             port_can_change: suggestion.port_can_change,
             is_excluded_from_start_all: false,
             dependency_keys: Vec::new(),
-            python_environment: suggestion.python_environment,
             run_before: None,
         }
     }

@@ -3,7 +3,6 @@ import type { ServiceSuggestion } from "./bindings";
 import {
   directoryLabel,
   draftStartsAfter,
-  editedSuggestion,
   mergingDrafts,
   splittingDraft,
   suggestionDrafts,
@@ -88,23 +87,9 @@ describe("editors", () => {
         commandLine: "pnpm dev",
         port: "5173",
         portCanChange: true,
-        pythonEnvironment: "",
         dependencyKeys: [],
       },
     ]);
-  });
-
-  it("keeps the virtual environment scanning found, unless turned off", () => {
-    const [api] = suggestionDrafts([
-      { ...suggestion("API", true), pythonEnvironment: ".venv" },
-    ]);
-    expect(suggestionEdits([api])[0].pythonEnvironment).toBe(".venv");
-    expect(
-      suggestionEdits([{ ...api, pythonEnvironment: "" }])[0].pythonEnvironment,
-    ).toBe("");
-    expect(
-      editedSuggestion({ ...api, pythonEnvironment: "" }).pythonEnvironment,
-    ).toBeNull();
   });
 
   it("saves Starts after as the Keys of the checked drafts only", () => {

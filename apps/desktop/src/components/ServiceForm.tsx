@@ -19,14 +19,12 @@ import {
   ChipList,
   ChipToggle,
   CommandField,
-  DetectedEnvironment,
   Field,
   FieldGroup,
   FieldHint,
   FieldRow,
   FormSheet,
   ProjectContext,
-  PythonEnvironmentField,
   SwitchRow,
   TextField,
   useFollowingKey,
@@ -46,11 +44,8 @@ type Props = {
 
 /**
  * Adds or edits a Service: name, Key, working directory relative to the
- * Project, command line, Run before, Python environment, Port and URL,
- * environment variables, Dependencies and whether Start All includes it.
- *
- * A new Service takes the virtual environment the core finds for its
- * command until the user edits that field; an existing one only offers it.
+ * Project, command line, Run before, Port and URL, environment variables,
+ * Dependencies and whether Start All includes it.
  */
 export function ServiceForm({ project, editing, machine, onAdded }: Props) {
   const editor = editorCommands(machine ?? null);
@@ -72,15 +67,6 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
   );
   const [commandLine, setCommandLine] = useState(editing?.commandLine ?? "");
   const [runBefore, setRunBefore] = useState(editing?.runBefore ?? "");
-  const [pythonEnvironment, setPythonEnvironment] = useState(
-    editing?.pythonEnvironment ?? "",
-  );
-  const [isPythonEnvironmentEdited, setIsPythonEnvironmentEdited] = useState(
-    editing !== undefined,
-  );
-  const [detectedEnvironment, setDetectedEnvironment] = useState<string | null>(
-    null,
-  );
   const [port, setPort] = useState(
     editing?.port != null ? String(editing.port) : "",
   );
@@ -122,39 +108,6 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
       isCurrent = false;
     };
   }, [commandLine]);
-
-  useEffect(() => {
-    let isCurrent = true;
-    const timer = window.setTimeout(() => {
-      void editor
-        .detectPythonEnvironment(project.id, workingDirectory, commandLine)
-        .then((result) => {
-          if (!isCurrent) return;
-          const detected = result.status === "ok" ? result.data : null;
-          setDetectedEnvironment(detected);
-          if (!isPythonEnvironmentEdited) setPythonEnvironment(detected ?? "");
-        });
-    }, 250);
-    return () => {
-      isCurrent = false;
-      window.clearTimeout(timer);
-    };
-  }, [project.id, workingDirectory, commandLine, isPythonEnvironmentEdited, machine?.id]);
-
-  const changePythonEnvironment = (value: string) => {
-    setIsPythonEnvironmentEdited(true);
-    setPythonEnvironment(value);
-  };
-
-  const pythonEnvironmentHint = (() => {
-    const trimmed = pythonEnvironment.trim();
-    if (trimmed && trimmed === detectedEnvironment) return null;
-    if (trimmed)
-      return "Its bin folder goes first on PATH and VIRTUAL_ENV is set, as activate does. Relative to the working directory.";
-    if (detectedEnvironment)
-      return `Off. ${detectedEnvironment} was found next to this Python command.`;
-    return "Optional. A virtual environment such as .venv, relative to the working directory.";
-  })();
 
   const index = editing
     ? project.services.findIndex((service) => service.id === editing.id)
@@ -211,7 +164,6 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
       variables: variableEdits(variables),
       dependencies,
       isExcludedFromStartAll: isManual,
-      pythonEnvironment,
       runBefore,
     };
     if (editing) {
@@ -295,25 +247,6 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
           />
         )}
       </Field>
-      <FieldGroup>
-        <Field title="Python environment" note="virtualenv">
-          {(id) => (
-            <PythonEnvironmentField
-              id={id}
-              value={pythonEnvironment}
-              detected={detectedEnvironment}
-              onChange={changePythonEnvironment}
-            />
-          )}
-        </Field>
-        {pythonEnvironment.trim() !== "" &&
-          pythonEnvironment.trim() === detectedEnvironment && (
-            <DetectedEnvironment path={detectedEnvironment} />
-          )}
-        {pythonEnvironmentHint && (
-          <FieldHint>{pythonEnvironmentHint}</FieldHint>
-        )}
-      </FieldGroup>
       <FieldGroup>
         <FieldRow>
           <Field title="Port" width={120}>

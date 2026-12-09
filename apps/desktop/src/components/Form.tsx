@@ -303,69 +303,6 @@ export function CommandField({
   );
 }
 
-type PythonEnvironmentProps = {
-  id?: string;
-  value: string;
-  /** The virtual environment the core found for the command, if any. */
-  detected: string | null;
-  onChange: (value: string) => void;
-};
-
-/**
- * A Service's Python virtual environment, relative to its working directory:
- * a path to type, Turn Off to clear it, or Use to take the one found.
- */
-export function PythonEnvironmentField({
-  id,
-  value,
-  detected,
-  onChange,
-}: PythonEnvironmentProps) {
-  const isSet = value.trim() !== "";
-  return (
-    <div className={styles.inline}>
-      <TextField
-        id={id}
-        value={value}
-        onChange={onChange}
-        placeholder={detected ?? ".venv"}
-        isMonospaced
-      />
-      {isSet ? (
-        <button
-          type="button"
-          className="button compact"
-          onClick={() => onChange("")}
-        >
-          Turn Off
-        </button>
-      ) : (
-        detected !== null && (
-          <button
-            type="button"
-            className="button compact"
-            onClick={() => onChange(detected)}
-          >
-            Use <span className="mono">{detected}</span>
-          </button>
-        )
-      )}
-    </div>
-  );
-}
-
-/** “Using detected .venv”: says, where it shows, that localhost found the virtual environment and uses it. */
-export function DetectedEnvironment({ path }: { path: string }) {
-  return (
-    <p className={`${styles.detected} secondary`}>
-      <CheckIcon size={10} aria-hidden="true" />
-      <span>
-        Using detected <span className="mono">{path}</span>
-      </span>
-    </p>
-  );
-}
-
 /** A group of rows on a quiet card, e.g. the variables table. */
 export function FormCard({ children }: { children: ReactNode }) {
   return <div className={styles.card}>{children}</div>;

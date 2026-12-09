@@ -30,7 +30,6 @@ import {
   ChipList,
   ChipToggle,
   CommandField,
-  DetectedEnvironment,
   Field,
   FieldHint,
   FieldRow,
@@ -387,9 +386,6 @@ function SuggestionRow(props: RowProps) {
           <div className={`${styles.commandLine} mono secondary`}>
             {directoryLabel(draft.workingDirectory)} $ {draft.commandLine}
           </div>
-          {draft.pythonEnvironment && (
-            <DetectedEnvironment path={draft.pythonEnvironment} />
-          )}
         </div>
         {port && <span className="portPill">:{port}</span>}
         {!isMerging && (
@@ -455,20 +451,6 @@ function SuggestionRow(props: RowProps) {
               />
             )}
           </Field>
-          {draft.suggestion.pythonEnvironment && (
-            <SwitchRow
-              title="Use its Python environment"
-              detail={`${draft.suggestion.pythonEnvironment} goes first on PATH when it starts, as activate does.`}
-              isOn={draft.pythonEnvironment !== ""}
-              onChange={(isOn) =>
-                onChange({
-                  pythonEnvironment: isOn
-                    ? (draft.suggestion.pythonEnvironment ?? "")
-                    : "",
-                })
-              }
-            />
-          )}
           {draft.port.trim() !== "" && (
             <SwitchRow
               title="Port can change"
