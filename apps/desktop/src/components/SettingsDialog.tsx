@@ -23,7 +23,7 @@ const LOG_FONT_SIZES = [10, 11, 12, 13, 14, 16];
  * apply at once.
  */
 export function SettingsDialog({
-  initialSection = "appearance",
+  initialSection = "general",
   onClose,
 }: {
   initialSection?: SettingsSection;
