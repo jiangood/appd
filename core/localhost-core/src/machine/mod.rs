@@ -31,7 +31,6 @@ pub use ssh_config::ssh_config_hosts;
 /// Why another Machine can't be reached, as the app explains it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum MachineProblem {
     /// There is no `ssh` command on this computer.
@@ -135,7 +134,6 @@ impl MachineProblem {
 /// Another Machine, as this app remembers it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Machine {
     pub id: crate::Id,

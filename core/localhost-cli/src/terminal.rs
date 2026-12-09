@@ -2,6 +2,7 @@
 //! unset, and no panic when the reader goes away (`localhost logs | head`).
 
 use std::io::{IsTerminal, Write};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use localhost_core::Ansi;
@@ -68,15 +69,15 @@ impl Terminal {
 
 /// `path` with the home folder shown as `~`, as the app shows it.
 pub fn abbreviated(path: &str) -> String {
-    let Some(home) = std::env::var_os("HOME").map(|home| home.to_string_lossy().trim_end_matches('/').to_string())
-    else {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    let Some(home) = home else {
         return path.to_string();
     };
-    match path.strip_prefix(&home) {
-        Some("") if !home.is_empty() => "~".into(),
-        Some(rest) if !home.is_empty() && rest.starts_with('/') => format!("~{rest}"),
-        _ => path.to_string(),
-    }
+    let path = Path::new(path);
+    let Ok(rest) = path.strip_prefix(&home) else {
+        return path.to_string_lossy().into_owned();
+    };
+    if rest.as_os_str().is_empty() { "~".into() } else { format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()) }
 }
 
 /// How long something has been up, at most two units: `42s`, `5m 2s`, `3h 4m`, `2d 3h`.
@@ -105,10 +106,17 @@ mod tests {
 
     #[test]
     fn abbreviates_the_home_folder_only() {
-        let home = std::env::var("HOME").unwrap();
-        assert_eq!(abbreviated(&format!("{home}/Code/a")), "~/Code/a");
-        assert_eq!(abbreviated(&home), "~");
-        assert_eq!(abbreviated(&format!("{home}other/a")), format!("{home}other/a"));
-        assert_eq!(abbreviated("/tmp/a"), "/tmp/a");
+        let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) else {
+            return;
+        };
+        let home = PathBuf::from(home);
+        let separator = std::path::MAIN_SEPARATOR;
+        assert_eq!(
+            abbreviated(&home.join("Code").join("a").to_string_lossy()),
+            format!("~{separator}Code{separator}a")
+        );
+        assert_eq!(abbreviated(&home.to_string_lossy()), "~");
+        let sibling = format!("{}-other", home.display());
+        assert_eq!(abbreviated(&sibling), sibling);
     }
 }

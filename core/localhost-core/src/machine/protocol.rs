@@ -193,7 +193,6 @@ pub(crate) enum MachineRequest {
 /// A Project file on the Machine, for the import's review.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct ProjectFileText {
     pub text: String,
     /// Whether the folder the file names is there.

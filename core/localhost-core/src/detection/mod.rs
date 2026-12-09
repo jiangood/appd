@@ -40,7 +40,6 @@ use crate::{Key, NewService, Project};
 /// them, so a suggested Service is never inherently "a Node service".
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct ServiceSuggestion {
     pub name: String,
@@ -67,7 +66,6 @@ pub struct ServiceSuggestion {
     /// The virtual environment its command runs in, relative to its working
     /// directory (e.g. `.venv`), found while scanning; the review shows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ffi", uniffi(default = None))]
     pub python_environment: Option<String>,
 }
 

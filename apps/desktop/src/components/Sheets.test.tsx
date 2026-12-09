@@ -30,7 +30,6 @@ const commands = vi.hoisted(() => ({
   saveEnvironment: vi.fn(),
   importProject: vi.fn(),
   removeService: vi.fn(),
-  wslDistros: vi.fn(),
 }));
 vi.mock("../bindings", () => ({ commands }));
 
@@ -95,7 +94,6 @@ describe("Sheets", () => {
       ok({ cycles: [], dependents: [] }),
     );
     commands.commandLineUsesPort.mockResolvedValue(true);
-    commands.wslDistros.mockResolvedValue([]);
   });
   afterEach(() => act(resetUi));
 
@@ -117,10 +115,7 @@ describe("Sheets", () => {
     await act(async () =>
       fireEvent.click(screen.getByRole("button", { name: "Folder" })),
     );
-    expect(commands.chooseFolder).toHaveBeenCalledWith(
-      { kind: "thisMachine" },
-      null,
-    );
+    expect(commands.chooseFolder).toHaveBeenCalledWith(null);
     expect(commands.scanFolder).toHaveBeenCalledWith(folder);
     expect(field("Name").value).toBe("my-saas");
     await waitFor(() => expect(field("Key").value).toBe("my-saas"));
@@ -159,64 +154,23 @@ describe("Sheets", () => {
     expect(selected.project).toHaveBeenCalledWith("new");
   });
 
-  it("adds a Project on this computer, or where its folder is", async () => {
-    commands.wslDistros.mockResolvedValue(["Ubuntu", "Debian"]);
-    const inDebian = {
-      target: { kind: "wsl", distro: "Debian" },
+  it("chooses a Project's folder on this computer", async () => {
+    const folder = {
+      target: { kind: "thisMachine" },
       path: "/home/me/shop",
     } as const;
-    commands.chooseFolder.mockResolvedValue(inDebian);
+    commands.chooseFolder.mockResolvedValue(folder);
     commands.scanFolder.mockResolvedValue(ok([]));
     commands.addProject.mockResolvedValue(ok({ ...shop, id: "new" }));
     renderSheets();
     act(() => showSheet({ kind: "addProject" }));
 
-    const runsIn = (await screen.findByLabelText(
-      "Runs in",
-    )) as HTMLSelectElement;
-    await waitFor(() => expect(runsIn.options).toHaveLength(3));
-    expect([...runsIn.options].map((option) => option.textContent)).toEqual([
-      "This computer",
-      "Ubuntu (WSL)",
-      "Debian (WSL)",
-    ]);
-    expect(runsIn.selectedOptions[0].textContent).toBe("This computer");
-
-    // Picked inside a distro's folders: the Project runs there.
     await act(async () =>
       fireEvent.click(screen.getByRole("button", { name: "Folder" })),
     );
-    expect(commands.chooseFolder).toHaveBeenCalledWith(
-      { kind: "thisMachine" },
-      null,
-    );
-    expect(runsIn.selectedOptions[0].textContent).toBe("Debian (WSL)");
-    expect(
-      screen.getByRole("button", { name: "Folder" }).textContent,
-    ).toContain("Debian/home/me/shop");
-    expect(commands.scanFolder).toHaveBeenCalledWith(inDebian);
-
-    await act(async () =>
-      fireEvent.click(screen.getByRole("button", { name: "Add Project" })),
-    );
-    expect(commands.addProject).toHaveBeenCalledWith(
-      "shop",
-      "shop",
-      inDebian,
-      [],
-    );
-
-    // Another target: the folder is chosen again.
-    act(() => showSheet({ kind: "addProject" }));
-    await act(async () =>
-      fireEvent.click(screen.getByRole("button", { name: "Folder" })),
-    );
-    fireEvent.change(await screen.findByLabelText("Runs in"), {
-      target: { value: "wsl:Ubuntu" },
-    });
-    expect(
-      screen.getByRole("button", { name: "Folder" }).textContent,
-    ).toContain("Choose a folder…");
+    expect(commands.chooseFolder).toHaveBeenCalledWith(null);
+    expect(commands.scanFolder).toHaveBeenCalledWith(folder);
+    expect(screen.queryByLabelText("Runs in")).toBeNull();
   });
 
   it("keeps the sheet open with the core's message when saving fails", async () => {

@@ -70,7 +70,6 @@ pub mod signal {
 /// On macOS it is the wall-clock start time;
 /// on Linux, the time since boot. Only equality matters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct ProcessStartTime {
     pub seconds: u64,

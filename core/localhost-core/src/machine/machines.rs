@@ -44,7 +44,6 @@ const RETRY_DELAYS: [Duration; 5] = [
 /// Where the app is with one Machine.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum MachineState {
     NotConnected,
@@ -92,7 +91,6 @@ impl MachineState {
 /// its last connection, kept while it reconnects.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct MachineSnapshot {
     pub machine: Machine,
@@ -105,7 +103,6 @@ pub struct MachineSnapshot {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 // Per variant, not `rename_all_fields`, which specta doesn't read.
 #[serde(tag = "kind", rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 // Not boxed: UniFFI carries no `Box`, and events go one at a time.
 #[allow(clippy::large_enum_variant)]
@@ -134,7 +131,6 @@ struct File {
 /// Every other Machine, and the connections to them. Cheap to clone. Must
 /// be used inside a tokio runtime.
 #[derive(Clone)]
-#[cfg_attr(feature = "ffi", derive(uniffi::Object))]
 pub struct Machines {
     inner: Arc<Inner>,
 }

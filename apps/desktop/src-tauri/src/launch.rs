@@ -1,9 +1,8 @@
 //! What the user must hear about at launch: Project files that couldn't be
 //! loaded, then Orphans of an earlier session.
-//! This machine's Orphans are looked for once, before anything is started;
-//! a WSL distro's when it is first connected, which `OrphansFound` tells
-//! the window. Both questions stay pending until answered, so reloading
-//! the window asks again.
+//! This machine's Orphans are looked for once, before anything is started.
+//! The questions stay pending until answered, so reloading the window asks
+//! again.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -31,8 +30,7 @@ impl Launch {
     }
 }
 
-/// A target (this machine's shared core, a WSL distro) had Orphans as it
-/// connected: the window asks about them.
+/// A target had Orphans as it connected: the window asks about them.
 #[derive(Clone, Debug, Serialize, Type, Event)]
 pub struct OrphansFound;
 

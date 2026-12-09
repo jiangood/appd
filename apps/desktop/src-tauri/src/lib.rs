@@ -1,10 +1,8 @@
-//! The Tauri app for Linux and Windows: a thin shell that hosts the
+//! The Tauri app for Windows: a thin shell that hosts the
 //! Rust core in-process and bridges it to the React UI. Commands
 //! and events are typed: `src/bindings.ts` is generated from this crate.
 //!
-//! Services are reached through `Targets`, whatever their Project's
-//! Execution Target: this machine through the shared core, a WSL distro
-//! through its `localhostd` (`targets`).
+//! Services run on this machine, through the shared core (`targets`).
 
 mod bridge;
 mod desktop;
@@ -21,9 +19,7 @@ mod perf;
 mod services;
 mod settings;
 mod targets;
-mod telemetry;
 mod tray;
-mod wsl;
 
 pub use targets::DAEMON_ARGUMENT;
 
@@ -33,7 +29,7 @@ use std::sync::{Arc, Mutex};
 use localhost_core::machine::Machines;
 use localhost_core::{
     Launcher, LocalhostError, Origin, ProjectLibrary, SecretStore, ServiceManagerOptions, SystemSecretStore, Targets,
-    Telemetry, default_storage_root,
+    default_storage_root,
 };
 use tauri::{Manager, RunEvent, WindowEvent};
 use tauri_specta::{collect_commands, collect_events};
@@ -78,8 +74,6 @@ pub struct AppState {
     lifecycle: lifecycle::Lifecycle,
     launch: Mutex<launch::Launch>,
     settings: settings::SettingsStore,
-    /// Anonymous usage data: the user's choice, the first-open notice, the open events.
-    telemetry: Arc<Telemetry>,
     perf: Option<perf::PerfSettings>,
 }
 
@@ -149,7 +143,6 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             dialogs::choose_working_directory,
             dialogs::choose_project_file,
             dialogs::choose_export_file,
-            wsl::wsl_distros,
             settings::settings,
             settings::save_settings,
             settings::onboarding,
@@ -162,10 +155,6 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             perf::finish_perf_run,
             lifecycle::quit_app,
             lifecycle::take_reveal,
-            telemetry::telemetry_enabled,
-            telemetry::set_telemetry_enabled,
-            telemetry::telemetry_notice_pending,
-            telemetry::acknowledge_telemetry_notice,
             machines::subscribe_machines,
             machines::add_machine,
             machines::rename_machine,
@@ -210,12 +199,7 @@ pub fn run() {
         // First, so a second launch only brings the window forward.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| lifecycle::show_window(app, None)))
         .plugin(tauri_plugin_dialog::init())
-        .plugin(
-            tauri_plugin_autostart::Builder::new()
-                .app_name("appd")
-                .args(["--autostart"])
-                .build(),
-        )
+        .plugin(tauri_plugin_autostart::Builder::new().app_name("appd").args(["--autostart"]).build())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
@@ -246,11 +230,6 @@ pub fn run() {
                 let _runtime = tauri::async_runtime::handle().inner().enter();
                 machines::connect_all(machines);
             }
-            let telemetry = Arc::new(Telemetry::open(&storage_root()));
-            if !is_measuring {
-                // Returns at once: the event goes out on a thread of its own, or not at all.
-                telemetry.record_app_open();
-            }
             app.manage(AppState {
                 core,
                 machines,
@@ -259,7 +238,6 @@ pub fn run() {
                 lifecycle: lifecycle::Lifecycle::default(),
                 launch: launch::Launch::new(orphans),
                 settings,
-                telemetry,
                 perf,
             });
             if let Some(window) = app.get_webview_window(lifecycle::MAIN_WINDOW) {

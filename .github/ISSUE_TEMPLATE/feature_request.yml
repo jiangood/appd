@@ -1,5 +1,5 @@
 name: Feature request
-description: Something localhost could do that it doesn't yet.
+description: Something appd could do that it doesn't yet.
 labels: [enhancement, needs-triage]
 body:
   - type: textarea

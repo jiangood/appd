@@ -8,7 +8,7 @@ import {
 } from "react";
 import type { ExecutionTarget } from "../bindings";
 import { tildePath } from "../paths";
-import { distroOf, isSameTarget, targetId, thisMachine } from "../targets";
+import { distroOf } from "../targets";
 import { useModal } from "./Dialog";
 import { CheckIcon, ChevronIcon, FolderIcon } from "./Icons";
 import styles from "./Form.module.css";
@@ -251,49 +251,6 @@ export function FolderField({ id, path, target, machine, onChoose }: FolderProps
       </span>
       <span className={`${styles.choose} secondary`}>Choose…</span>
     </button>
-  );
-}
-
-type TargetProps = {
-  id?: string;
-  target: ExecutionTarget;
-  distros: string[];
-  onChange: (target: ExecutionTarget) => void;
-};
-
-/**
- * Where a Project runs: this computer or, on Windows, one of the WSL
- * distros. Elsewhere it only shows for a Project imported from Windows,
- * which can move to this computer.
- */
-export function TargetField({ id, target, distros, onChange }: TargetProps) {
-  const options: ExecutionTarget[] = [
-    thisMachine,
-    ...distros.map((distro) => ({ kind: "wsl" as const, distro })),
-  ];
-  // A distro that is no longer installed stays shown while it is the Project's.
-  if (!options.some((option) => isSameTarget(option, target)))
-    options.push(target);
-  const label = (option: ExecutionTarget) =>
-    option.kind === "wsl" ? `${option.distro} (WSL)` : "This computer";
-  return (
-    <select
-      id={id}
-      className={`${styles.box} ${styles.select}`}
-      value={targetId(target)}
-      onChange={(event) =>
-        onChange(
-          options.find((option) => targetId(option) === event.target.value) ??
-            target,
-        )
-      }
-    >
-      {options.map((option) => (
-        <option key={targetId(option)} value={targetId(option)}>
-          {label(option)}
-        </option>
-      ))}
-    </select>
   );
 }
 

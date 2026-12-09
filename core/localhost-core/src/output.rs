@@ -7,7 +7,6 @@ use crate::Id;
 /// Where a line of a Run's output came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum OutputChannel {
     Stdout,
@@ -28,7 +27,6 @@ impl OutputChannel {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct OutputLine {
     pub channel: OutputChannel,
@@ -47,7 +45,6 @@ impl OutputLine {
 /// A line of one Service's output, in a stream that combines several Services.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct ServiceOutputLine {
     pub service_id: Id,

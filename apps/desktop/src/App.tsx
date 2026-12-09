@@ -24,14 +24,12 @@ import type { CoreView } from "./core";
 import type { Navigator } from "./palette";
 import { useWindowShortcuts } from "./shortcuts";
 import { startCore, useCore } from "./store";
-import { loadTelemetryNotice } from "./telemetry";
 import { showSheet, useUi } from "./ui";
 
 let started: Promise<void> | null = null;
 
 /**
  * Subscribes to the core, then asks the launch questions: once per window, though effects may run twice.
- * A WSL distro's Orphans are asked about when it connects, which may be later.
  */
 function start(): Promise<void> {
   started ??= Promise.all([
@@ -39,7 +37,6 @@ function start(): Promise<void> {
     loadHome(),
     startCore(),
     startMachines(),
-    loadTelemetryNotice(),
   ]).then(async () => {
     void events.orphansFound.listen(() => void askAboutFoundOrphans());
     await runLaunchChecks();

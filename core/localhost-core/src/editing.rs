@@ -23,7 +23,6 @@ use crate::{
 /// is `None` for a new one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct ProfileInput {
     pub profile_id: Option<Id>,
     pub name: String,
@@ -172,7 +171,6 @@ pub fn save_environment(
 /// A folder as a picker shows it: where it is, its parent, and what it holds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct DirectoryListing {
     /// Absolute and standardized.
@@ -187,7 +185,6 @@ pub struct DirectoryListing {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct DirectoryEntry {
     pub name: String,

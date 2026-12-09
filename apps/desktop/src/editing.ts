@@ -1,4 +1,4 @@
-import { commands, type ExecutionTarget, type Id, type ProjectFolder } from "./bindings";
+import { commands, type Id, type ProjectFolder } from "./bindings";
 import type { ShownMachine } from "./machines";
 import { chooseOnMachine } from "./remoteFolders";
 import { thisMachine } from "./targets";
@@ -68,7 +68,7 @@ export function editorCommands(machine: MachineRef | null) {
     importProject: (...[file, folder, choice]: Parameters<typeof commands.importProject>) =>
       commands.machineImportProject(id, file, folder.path, choice),
     /** A folder of the Machine, as one this app's editors take. */
-    chooseFolder: async (_target: ExecutionTarget, start: string | null): Promise<ProjectFolder | null> => {
+    chooseFolder: async (start: string | null): Promise<ProjectFolder | null> => {
       const path = await chooseOnMachine(machine, { start });
       return path === null ? null : { target: thisMachine, path };
     },

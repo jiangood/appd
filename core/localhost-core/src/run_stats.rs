@@ -13,7 +13,6 @@ use crate::process::TreeUsage;
 /// so each call to `ServiceManager::run_stats` is given the previous one.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct RunStats {
     pub run_id: Id,

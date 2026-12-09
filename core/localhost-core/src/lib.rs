@@ -1,21 +1,15 @@
-//! localhost-core: the UI-free core of localhost.
+//! localhost-core: the UI-free core of appd.
 //!
-//! Every client (the macOS app, the Windows/Linux app, the CLI) is a client of
-//! this crate. It never depends on a UI toolkit. State-changing calls take an
-//! [`Origin`], failures are a [`LocalhostError`], and changes are broadcast as
-//! events, so the core can later be hosted behind IPC without a rewrite.
+//! Every client (the Windows app, the CLI) is a client of this crate. It never
+//! depends on a UI toolkit. State-changing calls take an [`Origin`], failures
+//! are a [`LocalhostError`], and changes are broadcast as events, so the core
+//! can later be hosted behind IPC without a rewrite.
 
-#[cfg(feature = "ffi")]
-uniffi::setup_scaffolding!("localhost_core");
-
-mod agents;
 mod ansi;
 mod dependencies;
 mod detection;
 pub mod editing;
 mod error;
-#[cfg(feature = "ffi")]
-mod ffi;
 mod fold;
 mod fuzzy;
 mod id;
@@ -41,14 +35,9 @@ mod secrets;
 mod service_manager;
 mod storage;
 mod targets;
-mod telemetry;
 mod validate;
 mod yaml;
 
-pub use agents::{
-    AGENT_SKILL, AgentClient, AgentConnection, AgentSetup, AgentStatus, CommandLineState, CommandLineStatus,
-    UpdateConfirmation,
-};
 pub use ansi::{Ansi, AnsiColor, Span, StyledLine, TextStyle};
 pub use detection::{
     CargoDetector, CommandSyntax, ComposeDetector, ENVIRONMENT_FOLDER_NAMES, NodeDetector, ProjectScanner,
@@ -86,7 +75,6 @@ pub use service_manager::{
 };
 pub use storage::UnreadableProjectFile;
 pub use targets::{Connecting, FoundOrphans, Launcher, Link, Targets};
-pub use telemetry::{InstallChannel, PRIVACY_URL, Telemetry, TelemetryEvent};
 pub use validate::existing_project_folder;
 
 /// How serde writes a `SystemTime`, for the TypeScript types: specta's own

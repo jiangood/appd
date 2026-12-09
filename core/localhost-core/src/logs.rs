@@ -72,7 +72,6 @@ impl LogBuffer {
 /// Keeps Run output. The last `retained_runs_per_service` files are kept per
 /// Service; a file rotates into a `.log.1` backup so the pair stays within
 /// `max_file_size`.
-#[cfg_attr(feature = "ffi", derive(uniffi::Object))]
 pub struct LogStore {
     logs_directory: PathBuf,
     max_lines_per_run: usize,
@@ -301,7 +300,7 @@ fn run_files_newest_first(directory: &Path) -> Vec<PathBuf> {
             (path, created)
         })
         .collect();
-    runs.sort_by(|a, b| b.1.cmp(&a.1));
+    runs.sort_by_key(|a| std::cmp::Reverse(a.1));
     runs.into_iter().map(|(path, _)| path).collect()
 }
 

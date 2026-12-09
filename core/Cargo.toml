@@ -1,5 +1,5 @@
 [workspace]
-members = ["localhost-core", "localhost-cli", "localhost-daemon", "localhost-ffi"]
+members = ["localhost-core", "localhost-cli"]
 resolver = "3"
 
 [workspace.package]
@@ -8,8 +8,8 @@ edition = "2024"
 license = "MIT"
 rust-version = "1.90"
 
-# The macOS app links the core statically: whole-program optimisation keeps
-# only what the bindings reach.
+# The app links the core statically: whole-program optimisation keeps only
+# what it reaches.
 [profile.release]
 lto = true
 codegen-units = 1

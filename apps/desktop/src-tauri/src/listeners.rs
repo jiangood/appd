@@ -14,7 +14,7 @@ use crate::bridge::CommandResult;
 #[serde(rename_all = "camelCase")]
 pub struct ListenerDetails {
     pub(crate) listener: Listener,
-    /// Where it listens: this machine, or a WSL distro.
+    /// Where it listens.
     target: ExecutionTarget,
     /// Who it belongs to, e.g. "My SaaS › API", "In My SaaS", "Docker", "Unmanaged".
     owner: String,
@@ -33,7 +33,7 @@ impl ListenerDetails {
     }
 }
 
-/// Every Listener on this machine and on the WSL distros in use, scanned
+/// Every Listener on this machine, scanned
 /// now. The Ports view polls this while it is visible.
 #[tauri::command]
 #[specta::specta]

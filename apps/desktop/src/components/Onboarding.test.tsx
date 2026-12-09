@@ -14,6 +14,16 @@ const commands = vi.hoisted(() => ({
 }));
 vi.mock("../bindings", () => ({ commands }));
 
+const autostart = vi.hoisted(() => ({
+  enable: vi.fn(async () => {}),
+  disable: vi.fn(async () => {}),
+  isEnabled: vi.fn(async () => false),
+}));
+vi.mock("@tauri-apps/plugin-autostart", () => autostart);
+
+const settings = vi.hoisted(() => ({ saveSettings: vi.fn(async () => true) }));
+vi.mock("../settings", () => settings);
+
 const fresh = { hasSeenWelcome: false, isChecklistDone: false, hasStartedService: false };
 
 async function launch(onboarding = fresh) {
@@ -25,6 +35,7 @@ afterEach(() => {
   resetOnboarding();
   resetUi();
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe("Welcome", () => {
@@ -40,6 +51,31 @@ describe("Welcome", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add Project…" }));
     expect(currentUi().sheet).toEqual({ kind: "addProject" });
     expect(commands.saveOnboarding).toHaveBeenLastCalledWith({ ...fresh, hasSeenWelcome: true });
+  });
+
+  it("offers starting at login on the first run, off until turned on", async () => {
+    vi.stubEnv("DEV", false);
+    await launch();
+    render(<Welcome />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    const login = await screen.findByRole("switch", { name: "Start appd at login" });
+    expect(login.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(login);
+    await waitFor(() => expect(autostart.enable).toHaveBeenCalled());
+    expect(settings.saveSettings).toHaveBeenCalledWith({ launchAtLogin: true });
+    expect(login.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("leaves the login question out when the welcome is shown again", async () => {
+    vi.stubEnv("DEV", false);
+    await launch({ ...fresh, hasSeenWelcome: true });
+    render(<Welcome />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.queryByRole("switch", { name: "Start appd at login" })).toBeNull();
   });
 
   it("is skipped for good from any step, Escape too", async () => {

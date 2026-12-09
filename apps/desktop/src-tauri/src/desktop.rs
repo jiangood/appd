@@ -8,11 +8,8 @@
 //! user's shell finds. macOS (development builds only) uses `open`.
 //!
 //! On Windows, URLs and folders go to Explorer, and the terminal is Windows
-//! Terminal (a console window without it). A WSL Project's folder opens in
-//! a terminal of its distro (its Windows Terminal profile), in Explorer at
-//! `\\wsl.localhost\…`, and in VS Code and its kin through their WSL
-//! remote (`code --remote wsl+<distro>`). The editor command runs through
-//! `cmd.exe` there.
+//! Terminal (a console window without it). The editor command runs through
+//! `cmd.exe`.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -26,7 +23,7 @@ use tokio::process::Command;
 
 use crate::bridge::{CommandError, CommandResult};
 use crate::dialogs::ProjectFolder;
-use crate::{AppState, Core, wsl};
+use crate::{AppState, Core};
 
 /// A folder an action opens.
 #[derive(Clone, Copy, Debug, Deserialize, Type)]
@@ -92,16 +89,18 @@ pub async fn open_folder(state: tauri::State<'_, AppState>, folder: Folder, app:
             let (project, service) = core.library.service(service_id)?;
             let path = match &project.execution_target {
                 ExecutionTarget::ThisMachine => project.working_directory(&service).to_string_lossy().into_owned(),
-                ExecutionTarget::Wsl { .. } => wsl::joined(&project.path, &service.working_directory),
+                ExecutionTarget::Wsl { .. } => {
+                    return Err(LocalhostError::TargetUnavailable(
+                        "WSL Projects aren't supported in this build".into(),
+                    )
+                    .into());
+                }
             };
             ProjectFolder { target: project.execution_target, path }
         }
     };
     let Some(path) = folder.local_path() else {
-        let ExecutionTarget::Wsl { distro } = &folder.target else { unreachable!("this machine's folders are local") };
-        return Err(
-            LocalhostError::TargetUnavailable(format!("“{distro}” is reached only from the Windows app")).into()
-        );
+        return Err(LocalhostError::TargetUnavailable("WSL Projects aren't supported in this build".into()).into());
     };
     if !path.is_dir() {
         return Err(LocalhostError::WorkingDirectoryMissing(folder.path).into());
@@ -113,7 +112,7 @@ pub async fn open_folder(state: tauri::State<'_, AppState>, folder: Folder, app:
             let Some(editor) = state.settings.get().editor_command else {
                 return Err(CommandError::new(LocalhostError::CommandNotFound, "Choose an editor in Settings first."));
             };
-            open_in_editor(&editor, &editor_arguments(&editor, &folder, &path), &path).await
+            open_in_editor(&editor, &editor_arguments(&path), &path).await
         }
     }
 }
@@ -152,28 +151,12 @@ const TERMINALS: &[(&str, &[&str])] = &[
 ];
 
 #[cfg(windows)]
-fn open_terminal(folder: &ProjectFolder, path: &Path) -> CommandResult {
-    let has_windows_terminal = is_installed("wt.exe");
-    let (arguments, folder_to_start_in): (Vec<&str>, _) = match &folder.target {
-        ExecutionTarget::Wsl { distro } => {
-            if has_windows_terminal {
-                // Windows Terminal reads `;` as the start of another tab.
-                let escaped = folder.path.replace(';', r"\;");
-                let shell = ["wsl.exe", "--distribution", distro, "--cd", &escaped];
-                return spawn("wt.exe", &[&["new-tab", "--profile", distro], &shell[..]].concat(), None);
-            }
-            // `cmd.exe` can't start in a `\\wsl.localhost` folder; `--cd` gets there.
-            (vec!["wsl.exe", "--distribution", distro, "--cd", &folder.path], None)
-        }
-        ExecutionTarget::ThisMachine => {
-            if has_windows_terminal {
-                return spawn("wt.exe", &["new-tab", "--startingDirectory", &path.to_string_lossy()], None);
-            }
-            (vec!["cmd.exe"], Some(path))
-        }
-    };
+fn open_terminal(_folder: &ProjectFolder, path: &Path) -> CommandResult {
+    if is_installed("wt.exe") {
+        return spawn("wt.exe", &["new-tab", "--startingDirectory", &path.to_string_lossy()], None);
+    }
     // No Windows Terminal: `start` gives the shell a console window of its own.
-    windows::spawn_through_cmd(&format!("start \"\" {}", windows::cmd_quoted(&arguments)), folder_to_start_in)
+    windows::spawn_through_cmd(&format!("start \"\" {}", windows::cmd_quoted(&["cmd.exe"])), Some(path))
 }
 
 #[cfg(not(windows))]
@@ -201,22 +184,9 @@ fn open_terminal(folder: &ProjectFolder, _: &Path) -> CommandResult {
     spawn(program, &arguments, Some(folder))
 }
 
-/// Editors that open a distro's folder through their WSL remote; others
-/// get the folder as Windows sees it.
-const WSL_REMOTE_EDITORS: &[&str] = &["code", "code-insiders", "codium", "cursor", "windsurf"];
-
-/// What follows the editor command: the folder, or for a WSL Project in a
-/// VS Code kin, `--remote wsl+<distro> <path in the distro>`.
-fn editor_arguments(editor: &str, folder: &ProjectFolder, path: &Path) -> Vec<String> {
-    let program = editor.split_whitespace().next().unwrap_or_default();
-    let name = program.rsplit(['/', '\\']).next().unwrap_or_default().to_ascii_lowercase();
-    let name = name.trim_end_matches(".cmd").trim_end_matches(".exe");
-    match &folder.target {
-        ExecutionTarget::Wsl { distro } if WSL_REMOTE_EDITORS.contains(&name) => {
-            vec!["--remote".into(), format!("wsl+{distro}"), folder.path.clone()]
-        }
-        _ => vec![path.to_string_lossy().into_owned()],
-    }
+/// What follows the editor command: the folder as Windows sees it.
+fn editor_arguments(path: &Path) -> Vec<String> {
+    vec![path.to_string_lossy().into_owned()]
 }
 
 /// Runs `<editor> <arguments>` through the login shell (`cmd.exe` on
@@ -349,17 +319,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn opens_a_wsl_folder_in_vs_code_through_its_remote() {
-        let ubuntu =
-            ProjectFolder { target: ExecutionTarget::Wsl { distro: "Ubuntu".into() }, path: "/home/me/shop".into() };
-        let seen = Path::new(r"\\wsl.localhost\Ubuntu\home\me\shop");
-        let remote = ["--remote", "wsl+Ubuntu", "/home/me/shop"];
-        assert_eq!(editor_arguments("code", &ubuntu, seen), remote);
-        assert_eq!(editor_arguments("code.cmd --new-window", &ubuntu, seen), remote);
-        assert_eq!(editor_arguments(r"C:\Tools\Cursor.exe", &ubuntu, seen), remote);
-        assert_eq!(editor_arguments("zed", &ubuntu, seen), [r"\\wsl.localhost\Ubuntu\home\me\shop"]);
-        let here = ProjectFolder { target: ExecutionTarget::ThisMachine, path: "/home/me/shop".into() };
-        assert_eq!(editor_arguments("code", &here, Path::new("/home/me/shop")), ["/home/me/shop"]);
+    fn uses_the_folder_as_windows_sees_it() {
+        let seen = Path::new(r"C:\Code\shop");
+        assert_eq!(editor_arguments(seen), [r"C:\Code\shop"]);
     }
 
     #[cfg(not(windows))]

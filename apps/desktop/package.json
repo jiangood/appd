@@ -1,7 +1,7 @@
 {
-  "name": "localhost-desktop",
+  "name": "appd",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.6.2",
   "type": "module",
   "packageManager": "pnpm@10.19.0",
   "scripts": {

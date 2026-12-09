@@ -57,7 +57,6 @@ fn master_options() -> Vec<String> {
 /// A Port of another Machine, forwarded to a port of this one: the same,
 /// unless that one was taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Forward {
     pub port: u16,
     pub local_port: u16,

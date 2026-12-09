@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in localhost doesn't work as it should.
+description: Something in appd doesn't work as it should.
 labels: [bug, needs-triage]
 body:
   - type: textarea
@@ -23,31 +23,28 @@ body:
   - type: dropdown
     id: platform
     attributes:
-      label: Platform
+      label: Where the Project runs
       options:
-        - macOS
-        - Linux
         - Windows
         - Windows, Project in WSL
-        - The `localhost` CLI
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: localhost version
+      label: appd version
       description: The release you installed, or the commit you built.
-      placeholder: "0.1.0"
+      placeholder: "0.6.2"
     validations:
       required: true
   - type: input
     id: os
     attributes:
-      label: OS version
-      placeholder: "macOS 15.5, Ubuntu 24.04, Windows 11 24H2"
+      label: Windows version
+      placeholder: "Windows 11 24H2"
   - type: textarea
     id: logs
     attributes:
       label: Logs
-      description: The Service's log, or what localhost printed. Remove anything secret first.
+      description: The Service's log, or what appd printed. Remove anything secret first.
       render: text

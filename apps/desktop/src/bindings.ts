@@ -89,7 +89,7 @@ async runStats(serviceId: Id, previous: RunStats | null) : Promise<Result<RunSta
 }
 },
 /**
- * Every Listener on this machine and on the WSL distros in use, scanned
+ * Every Listener on this machine, scanned
  * now. The Ports view polls this while it is visible.
  */
 async listeners() : Promise<Result<ListenerDetails[], CommandError>> {
@@ -313,7 +313,7 @@ async serviceRelations(serviceId: Id) : Promise<Result<ServiceRelations, Command
 },
 /**
  * Suggestions for a folder being added as a Project, scanned where it
- * will run: in a distro, by its `localhostd`.
+ * will run.
  */
 async scanFolder(folder: ProjectFolder) : Promise<Result<ServiceSuggestion[], CommandError>> {
     try {
@@ -343,7 +343,8 @@ async mergeSuggestions(suggestions: ServiceSuggestion[]) : Promise<ServiceSugges
 },
 /**
  * The virtual environment a new Service of the Project would run in, for
- * the Service editor to fill in. A distro's folders aren't read from here.
+ * the Service editor to fill in. A Project that isn't on this machine
+ * isn't read from here.
  */
 async detectPythonEnvironment(projectId: Id, workingDirectory: string, commandLine: string) : Promise<Result<string | null, CommandError>> {
     try {
@@ -421,11 +422,10 @@ async exportProject(projectId: Id, file: string) : Promise<Result<null, CommandE
 }
 },
 /**
- * A Project's folder, starting in `start` (a path on `target`) when it
- * exists, or in a distro's `/home`.
+ * A Project's folder, starting in `start` when it exists.
  */
-async chooseFolder(target: ExecutionTarget, start: string | null) : Promise<ProjectFolder | null> {
-    return await TAURI_INVOKE("choose_folder", { target, start });
+async chooseFolder(start: string | null) : Promise<ProjectFolder | null> {
+    return await TAURI_INVOKE("choose_folder", { start });
 },
 /**
  * A folder for a Service's working directory, relative to the Project's
@@ -451,13 +451,6 @@ async chooseExportFile(projectId: Id) : Promise<Result<string | null, CommandErr
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
-},
-/**
- * The distros a Project can run in, for its editor: none without WSL, or
- * off Windows.
- */
-async wslDistros() : Promise<string[]> {
-    return await TAURI_INVOKE("wsl_distros");
 },
 async settings() : Promise<Settings> {
     return await TAURI_INVOKE("settings");
@@ -540,29 +533,6 @@ async quitApp() : Promise<void> {
  */
 async takeReveal() : Promise<Reveal | null> {
     return await TAURI_INVOKE("take_reveal");
-},
-/**
- * Whether the user lets localhost send anonymous usage data (Settings › General).
- */
-async telemetryEnabled() : Promise<boolean> {
-    return await TAURI_INVOKE("telemetry_enabled");
-},
-async setTelemetryEnabled(enabled: boolean) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_telemetry_enabled", { enabled }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Whether the sidebar should say, once, what is sent and how to turn it off.
- */
-async telemetryNoticePending() : Promise<boolean> {
-    return await TAURI_INVOKE("telemetry_notice_pending");
-},
-async acknowledgeTelemetryNotice() : Promise<void> {
-    await TAURI_INVOKE("acknowledge_telemetry_notice");
 },
 /**
  * The Machines as they are, then every change over `events` until the
@@ -1090,7 +1060,7 @@ launchdLabel: string | null; kind: ListenerKind; startTime: ProcessStartTime }
  */
 export type ListenerDetails = { listener: Listener; 
 /**
- * Where it listens: this machine, or a WSL distro.
+ * Where it listens.
  */
 target: ExecutionTarget; 
 /**
@@ -1215,32 +1185,6 @@ export type LocalhostError = { kind: "invalidKey"; detail: string } | { kind: "i
  * `["services", "web", "port"]`) on `line`, when known.
  */
 { kind: "invalidProjectFile"; detail: { problem: ProjectFileProblem; field: string[]; line: number | null } } | 
-/**
- * The agent (by name) isn't installed on this machine.
- */
-{ kind: "agentNotInstalled"; detail: string } | 
-/**
- * The agent's configuration file (`path`) can't be read, or sets the
- * `localhost` server in a way localhost doesn't edit.
- */
-{ kind: "agentConfigUnsupported"; detail: { path: string; reason: string } } | 
-/**
- * The app has no `localhost` command at this path: a build without it.
- */
-{ kind: "commandNotBundled"; detail: string } | 
-/**
- * The app runs from a temporary location (a disk image, App
- * Translocation), where agents couldn't find its command later.
- */
-{ kind: "commandInTemporaryLocation"; detail: string } | 
-/**
- * Another file is where the `localhost` link would go.
- */
-{ kind: "commandPathTaken"; detail: string } | 
-/**
- * An agent's own command (`claude mcp …`) failed: what it printed.
- */
-{ kind: "agentCommandFailed"; detail: { command: string; output: string } } | 
 /**
  * Not something `ssh` can connect to: empty, with spaces, or like an option.
  */
@@ -1444,8 +1388,7 @@ export type Origin = "mainWindow" | "menuBar" | "cli" |
  */
 "machine"
 /**
- * A target (this machine's shared core, a WSL distro) had Orphans as it
- * connected: the window asks about them.
+ * A target had Orphans as it connected: the window asks about them.
  */
 export type OrphansFound = null
 /**

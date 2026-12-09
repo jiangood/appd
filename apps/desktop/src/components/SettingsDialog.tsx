@@ -1,8 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
-import { type Appearance, commands } from "../bindings";
+import type { Appearance } from "../bindings";
 import { saveSettings, useSettings } from "../settings";
-import { PRIVACY_URL, TELEMETRY_SUMMARY } from "../telemetry";
 import { type SettingsSection, showAlert } from "../ui";
 import { Dialog, useModal } from "./Dialog";
 import { CircleHalfIcon, DesktopIcon, GearIcon, GlobeIcon } from "./Icons";
@@ -125,7 +124,6 @@ function GeneralSettings() {
         />
       </SettingsRow>
       <LoginSettings />
-      <UsageDataRow />
     </>
   );
 }
@@ -180,42 +178,7 @@ function LoginSettings() {
   );
 }
 
-/** The anonymous usage data the core sends at each open; the choice is kept by the core. */
-function UsageDataRow() {
-  const [isEnabled, setEnabled] = useState<boolean | null>(null);
-  useEffect(() => {
-    let isCurrent = true;
-    void commands.telemetryEnabled().then((enabled) => isCurrent && setEnabled(enabled));
-    return () => {
-      isCurrent = false;
-    };
-  }, []);
-  const change = async (enabled: boolean) => {
-    setEnabled(enabled);
-    const result = await commands.setTelemetryEnabled(enabled);
-    if (result.status === "error") {
-      setEnabled(!enabled);
-      showAlert({ kind: "error", message: result.error.message });
-    }
-  };
-  return (
-    <SettingsRow
-      title="Share anonymous usage data"
-      detail={
-        <>
-          {TELEMETRY_SUMMARY}{" "}
-          <button className={styles.inlineLink} onClick={() => void commands.openUrl(PRIVACY_URL)}>
-            Privacy
-          </button>
-        </>
-      }
-    >
-      {isEnabled !== null && (
-        <Switch label="Share anonymous usage data" isOn={isEnabled} onChange={(enabled) => void change(enabled)} />
-      )}
-    </SettingsRow>
-  );
-}
+
 
 function AppearanceSettings() {
   const settings = useSettings();

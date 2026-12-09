@@ -8,7 +8,6 @@ use crate::platform::signal::*;
 /// How the command's shell ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum Termination {
     Exited { code: i32 },

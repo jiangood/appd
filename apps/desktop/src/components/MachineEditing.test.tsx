@@ -26,7 +26,6 @@ const commands = vi.hoisted(() => ({
   relativeFolder: vi.fn(),
   commandLineUsesPort: vi.fn(),
   keyFromName: vi.fn(),
-  wslDistros: vi.fn(),
   chooseFolder: vi.fn(),
 }));
 vi.mock("../bindings", () => ({ commands }));
@@ -87,7 +86,6 @@ describe("editing another Machine's Projects", () => {
     commands.machineSuggestedProjectKey.mockImplementation(async (_: string, name: string) => ok(name.toLowerCase()));
     commands.machineServiceRelations.mockResolvedValue(ok({ cycles: [], dependents: [] }));
     commands.commandLineUsesPort.mockResolvedValue(true);
-    commands.wslDistros.mockResolvedValue(["Ubuntu"]);
   });
   afterEach(() => act(resetUi));
 
@@ -101,8 +99,6 @@ describe("editing another Machine's Projects", () => {
     act(() => showSheet({ kind: "addProject", machine }));
 
     expect(screen.getByText("New Project on devbox")).toBeTruthy();
-    // A Machine's Projects never run in a distro of this computer.
-    expect(commands.wslDistros).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Runs in")).toBeNull();
 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Folder" })));

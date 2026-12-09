@@ -13,7 +13,6 @@ use crate::{Id, LocalhostError, Project, ServiceStatus, service_label};
 /// started it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Listener {
     pub pid: i32,
@@ -81,7 +80,6 @@ impl Listener {
 /// start on it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct PortWarning {
     pub port: u16,
@@ -111,7 +109,6 @@ pub fn port_warnings(projects: &[Project], statuses: &[ServiceStatus], listeners
 /// Who a Listener is attributed to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum ListenerOwner {
     /// A process of a Run localhost started.
@@ -132,7 +129,6 @@ pub enum ListenerOwner {
 /// apart from the apps and system services that also listen on ports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum ListenerKind {
     /// A development server or tool: anything not recognised as below, and

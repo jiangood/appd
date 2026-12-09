@@ -142,8 +142,7 @@ async fn serve(library: ProjectLibrary, read_only: bool) -> Result<(), String> {
 }
 
 /// This machine through the shared core, started as `localhost daemon` if
-/// it isn't running, connected as `client`. A WSL distro's Projects are run
-/// by the Windows app only.
+/// it isn't running, connected as `client`.
 pub(crate) fn launcher(storage_root: &Path, client: Client) -> Launcher {
     let storage_root = storage_root.to_path_buf();
     Box::new(move |target| match target {

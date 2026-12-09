@@ -14,9 +14,8 @@ Commands:
   up <project> [service…]    Run a Project's Services, or some of them with their
                              Dependencies, until Ctrl-C stops them all
   mcp [--read-only]          Serve Projects to a coding agent over MCP, on stdin
-                             and stdout (see https://www.getlocalhost.app/docs/mcp).
-                             --read-only leaves out the tools that add, edit or
-                             remove Projects and Services
+                             and stdout. --read-only leaves out the tools that add,
+                             edit or remove Projects and Services
 
 A Project or Service is named by its Key, its name, or letters of either in
 order: `localhost up ashop web` finds Acme Shop and its Service web.

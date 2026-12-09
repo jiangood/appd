@@ -396,7 +396,7 @@ pub(crate) fn relations(project: &Project, service_id: Id) -> ServiceRelations {
 // MARK: Detection
 
 /// Suggestions for a folder being added as a Project, scanned where it
-/// will run: in a distro, by its `localhostd`.
+/// will run.
 #[tauri::command]
 #[specta::specta]
 pub async fn scan_folder(
@@ -417,7 +417,8 @@ pub async fn scan_project(state: tauri::State<'_, AppState>, project_id: Id) -> 
 }
 
 /// The virtual environment a new Service of the Project would run in, for
-/// the Service editor to fill in. A distro's folders aren't read from here.
+/// the Service editor to fill in. A Project that isn't on this machine
+/// isn't read from here.
 #[tauri::command]
 #[specta::specta]
 pub async fn detect_python_environment(

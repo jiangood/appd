@@ -1,7 +1,7 @@
 import type { Listener, ListenerDetails } from "./bindings";
 import { targetId } from "./targets";
 
-/** Tells Listeners apart: pids repeat across WSL distros and this machine. */
+/** Tells Listeners apart: pids repeat across Execution Targets. */
 export function listenerKey({ target, listener }: ListenerDetails): string {
   return `${targetId(target)}:${listener.pid}`;
 }

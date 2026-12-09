@@ -2,8 +2,8 @@
 
 localhost keeps each Project's configuration in its own storage, never in your project folder. To move a Project to another machine, keep it in a dotfiles repo or share it with a teammate, export it as a **Project file**: one YAML file per Project.
 
-- **Export Project…** (macOS: File menu; Linux and Windows: the Project's `⋯` menu) writes the selected Project to a file you choose.
-- **Import Project…** (the `+` menu in the sidebar, and on macOS the File menu) reads one, validates it, and shows what it contains before anything is added.
+- **Export Project…** (the Project's `⋯` menu) writes the selected Project to a file you choose.
+- **Import Project…** (the `+` menu in the sidebar) reads one, validates it, and shows what it contains before anything is added.
 
 You can also write a Project file by hand and import it.
 
@@ -65,7 +65,7 @@ active_profile: Development
 | `name` | yes | The display name. |
 | `key` | yes | The Project's Key: lowercase letters and digits in groups separated by single hyphens (`my-saas`), at most 64 characters. Unique among your Projects. |
 | `path` | yes | The Project's folder, absolute. `~` stands for your home folder; export writes it that way. A Windows path (`C:\Code\shop`) for a Project that runs on Windows itself. |
-| `wsl` | no | The WSL distro the Project runs in, e.g. `Ubuntu` (Windows only). `path` is then the folder inside the distro, written in full. Without it, the Project runs on this machine. |
+| `wsl` | no | The WSL distro the Project runs in, e.g. `Ubuntu`. Read for compatibility with files from WSL Projects; this build runs Projects on Windows only. |
 | `variables` | no | Environment variables for every Service: `NAME: value` lines. |
 | `secrets` | no | Names of Secrets for every Service, as a list. No values. |
 | `services` | no | The Services, keyed by their Key (below), in the order they appear in the app. |
@@ -140,7 +140,7 @@ Unknown fields are errors too, so a typo (`dependson:`) can't silently do nothin
 
 The import review shows the Project's Services, its environment and the Secrets to set, and checks the file with the same rules as the app's editors: Keys, working directories, ports, URLs, Dependencies (a Key no Service has, or a cycle such as `api → web → api`) and the active Profile. An invalid file is rejected with what is wrong and where, for example “Line 27, services › web › depends_on: No service in this file has the key “ap”.”
 
-- **Folder**: prefilled from `path`. If that folder isn't on this machine, choose where the Project is. A file from a WSL Project imported on macOS or Linux runs on this machine, in the folder you choose.
+- **Folder**: prefilled from `path`. If that folder isn't on this computer, choose where the Project is. A Project file from a WSL Project imports as a Windows Project once you choose its folder.
 - **Key already used** by one of your Projects: choose
   - **Keep both**: the import gets a free Key (`my-saas-2`); or
   - **Replace**: the existing Project takes the file's configuration and keeps its logs. Services matching by Key and Profiles matching by name keep their logs and stored Secret values; Services the file doesn't have are stopped and removed. The review lists them.

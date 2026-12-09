@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import { commands, type ExecutionTarget, type Project, type ProjectFolder } from "../bindings";
+import { useRef, useState } from "react";
+import { type ExecutionTarget, type Project, type ProjectFolder } from "../bindings";
 import { editorCommands, type MachineRef, onMachine } from "../editing";
 import { type SuggestionDraft, suggestionDrafts, suggestionEdits } from "../editors";
 import { folderName, isSameTarget, projectFolder, targetId, thisMachine } from "../targets";
 import { closeSheet } from "../ui";
-import { Field, FieldRow, FolderField, FormSheet, TargetField, TextField, useFollowingKey } from "./Form";
+import { Field, FieldRow, FolderField, FormSheet, TextField, useFollowingKey } from "./Form";
 import { FolderIcon } from "./Icons";
 import { SuggestionReview } from "./SuggestionReview";
 
@@ -21,11 +21,6 @@ type Props = {
  * When adding, the folder is scanned as soon as it is chosen and the
  * Suggestions are reviewed in the same sheet, then saved with the Project.
  *
- * On Windows it also says where the Project runs: on Windows itself (the
- * default for a new Project) or in a WSL distro. A folder picked inside a
- * distro runs there; one on a Windows drive, on Windows itself, or in the
- * chosen distro through its mount.
- *
  * On another Machine, the folder is that Machine's, picked with the remote
  * folder picker and scanned there, and the Project is saved there.
  */
@@ -33,7 +28,6 @@ export function ProjectForm({ editing, machine, onAdded }: Props) {
   const editor = editorCommands(machine ?? null);
   const [folder, setFolder] = useState<ProjectFolder | null>(editing ? projectFolder(editing) : null);
   const [target, setTarget] = useState<ExecutionTarget>(editing ? projectFolder(editing).target : thisMachine);
-  const [distros, setDistros] = useState<string[]>([]);
   const [name, setName] = useState(editing?.name ?? "");
   const key = useFollowingKey(editing?.key ?? "", editing !== undefined, async (name) => {
     const result = await editor.suggestedProjectKey(name, editing?.id ?? null);
@@ -46,30 +40,14 @@ export function ProjectForm({ editing, machine, onAdded }: Props) {
   /** The folder the shown Suggestions are for, so a late scan of an earlier folder is ignored. */
   const scannedFolder = useRef("");
 
-  useEffect(() => {
-    // A Machine's Projects run on it, never in a distro of this computer.
-    if (!machine) void commands.wslDistros().then(setDistros);
-  }, [machine]);
-
   const changeName = (value: string) => {
     setName(value);
     key.follow(value);
   };
 
-  /** Another target: a folder chosen on the previous one no longer applies. */
-  const changeTarget = (next: ExecutionTarget) => {
-    setTarget(next);
-    if (folder && !isSameTarget(folder.target, next)) {
-      setFolder(editing ? { target: next, path: "" } : null);
-      scannedFolder.current = "";
-      setDrafts([]);
-      setIsScanning(false);
-    }
-  };
-
   const chooseFolder = async () => {
     const start = folder?.path && isSameTarget(folder.target, target) ? folder.path : null;
-    const chosen = await editor.chooseFolder(target, start);
+    const chosen = await editor.chooseFolder(start);
     if (chosen === null) return;
     setFolder(chosen);
     setTarget(chosen.target);
@@ -108,7 +86,6 @@ export function ProjectForm({ editing, machine, onAdded }: Props) {
   };
 
   const path = folder?.path ?? "";
-  const moves = editing !== undefined && !isSameTarget(projectFolder(editing).target, target);
   const count = drafts.filter((draft) => draft.isChecked).length;
   const hint = editing ? "↩ to save" : count === 0 ? "↩ to add" : `↩ to add with ${count} service${count === 1 ? "" : "s"}`;
   return (
@@ -124,11 +101,6 @@ export function ProjectForm({ editing, machine, onAdded }: Props) {
       onCancel={closeSheet}
       onSubmit={() => void save()}
     >
-      {(distros.length > 0 || target.kind === "wsl") && (
-        <Field title="Runs in" hint={moves ? "Its services are stopped first, and their logs where it ran are removed." : null}>
-          {(id) => <TargetField id={id} target={target} distros={distros} onChange={changeTarget} />}
-        </Field>
-      )}
       <Field title="Folder">
         {(id) => (
           <FolderField id={id} path={path} target={folder?.target} machine={machine?.name} onChoose={() => void chooseFolder()} />

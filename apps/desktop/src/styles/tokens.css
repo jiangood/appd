@@ -1,10 +1,9 @@
-/* "Graded glass" tokens (AGENTS.md, Design), the same
- * values as the macOS app's Theme (apps/macos/App/Views/Theme.swift): keep them in step.
+/* "Graded glass" tokens (AGENTS.md, Design).
  * Green, orange and red are for Service State only; the accent marks primary
  * actions. Text colours reach WCAG AA (4.5:1) on the surfaces below, glyphs 3:1,
  * also on a selected row and on field fills. To reach it on these solid
  * surfaces, secondary and tertiary text, the quiet selection and the text on
- * a destructive button differ from macOS.
+ * a destructive button differ from the original localhost theme.
  *
  * The theme comes from Settings: `data-theme` on the root is "light" or
  * "dark", resolved from the desktop's style when Settings say System. */

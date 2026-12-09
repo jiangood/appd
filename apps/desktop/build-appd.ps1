@@ -7,7 +7,7 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
 }
 
 # Builds the Windows installer only: appd, no CLI sidecar, no updater artifacts.
-# The result is src-tauri/target/release/bundle/nsis/appd_0.6.2_x64-setup.exe.
+# The result is src-tauri/target/release/bundle/nsis/appd_<version>_x64-setup.exe.
 
 pnpm install
-pnpm tauri build --bundles nsis --config tauri.appd.conf.json
+pnpm tauri build --bundles nsis

@@ -19,8 +19,8 @@ const REFRESH_INTERVAL = 2_000;
 type Group = { target: ExecutionTarget; development: ListenerDetails[]; others: ListenerDetails[] };
 
 /**
- * This machine's Listeners, then each WSL distro's (Windows only; this
- * machine's are left out when it has none).
+ * This machine's Listeners; a legacy WSL target is kept apart if one is
+ * ever present.
  */
 function grouped(all: ListenerDetails[]): Group[] {
   const groups = new Map<string, Group>([["thisMachine", { target: { kind: "thisMachine" }, development: [], others: [] }]]);
@@ -38,9 +38,9 @@ function grouped(all: ListenerDetails[]): Group[] {
 }
 
 /**
- * Every Listener on this machine and in the WSL distros in use, rescanned
+ * Every Listener on this machine, rescanned
  * every 2 seconds while visible: development servers and Docker first,
- * apps and system services folded below, grouped by distro on Windows.
+ * apps and system services folded below.
  * The selected one's process is shown in full on the right.
  */
 export function PortsView({ view }: { view: CoreView }) {

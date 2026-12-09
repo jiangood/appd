@@ -16,7 +16,6 @@ import { Menu, type MenuItem, useContextMenu } from "./Menu";
 import { machinePlace, projectMenuItems } from "./ServicesColumn";
 import { ShortcutBadge } from "./ShortcutBadge";
 import { StateGlyph } from "./StateGlyph";
-import { TelemetryNotice } from "./TelemetryNotice";
 import styles from "./Sidebar.module.css";
 
 type Props = {
@@ -158,7 +157,6 @@ export function Sidebar({ view, machines = [], selection, onSelect }: Props) {
         selectedProjectId={selection?.kind === "project" ? selection.projectId : null}
         onSelectProject={(projectId) => onSelect({ kind: "project", projectId })}
       />
-      <TelemetryNotice />
       <footer className={styles.footer}>
         <div className={styles.footerButtons}>
           <button

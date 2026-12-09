@@ -1,6 +1,7 @@
 import type { ExecutionTarget, Project, ProjectFolder } from "./bindings";
 
-// Execution Targets as the UI shows them: this machine, or a WSL distro
+// Execution Targets as the UI shows them: this machine, or another Machine's
+// Project edited through this app. A stored WSL target is legacy and can't run.
 // (Windows only), where a Project's folder, Services and Listeners are.
 
 export const thisMachine: ExecutionTarget = { kind: "thisMachine" };

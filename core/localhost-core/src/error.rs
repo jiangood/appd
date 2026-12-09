@@ -8,7 +8,6 @@ use crate::{Id, Key, Listener, MachineProblem, ProjectFileProblem};
 /// never flattened into strings inside the core.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Error))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum LocalhostError {
     // Validation
@@ -105,28 +104,6 @@ pub enum LocalhostError {
         problem: ProjectFileProblem,
         field: Vec<String>,
         line: Option<usize>,
-    },
-
-    // Coding agents
-    /// The agent (by name) isn't installed on this machine.
-    AgentNotInstalled(String),
-    /// The agent's configuration file (`path`) can't be read, or sets the
-    /// `localhost` server in a way localhost doesn't edit.
-    AgentConfigUnsupported {
-        path: String,
-        reason: String,
-    },
-    /// The app has no `localhost` command at this path: a build without it.
-    CommandNotBundled(String),
-    /// The app runs from a temporary location (a disk image, App
-    /// Translocation), where agents couldn't find its command later.
-    CommandInTemporaryLocation(String),
-    /// Another file is where the `localhost` link would go.
-    CommandPathTaken(String),
-    /// An agent's own command (`claude mcp …`) failed: what it printed.
-    AgentCommandFailed {
-        command: String,
-        output: String,
     },
 
     // Machines
@@ -226,26 +203,16 @@ impl LocalhostError {
                 format!("{path} was saved by a newer version of localhost (schema {version}).")
             }
             PersistenceFailed { path, reason } => format!("Could not read or write {path}: {reason}"),
-            AgentNotInstalled(name) => format!("{name} isn’t installed on this computer."),
-            AgentConfigUnsupported { path, reason } => {
-                format!("localhost can’t edit {path}: {reason}. Fix the file, or set up the server by hand.")
+            InvalidMachineDestination(raw) => {
+                format!("“{raw}” isn’t something ssh can connect to. Use a Host from ~/.ssh/config, or user@host.")
             }
-            CommandNotBundled(path) => format!(
-                "This build of localhost has no localhost command ({path}). Install localhost from a release to connect agents."
-            ),
-            CommandInTemporaryLocation(_) => "localhost is running from a temporary location. Move it to Applications, open it from there, and try again.".into(),
-            AgentCommandFailed { command, output } => {
-                format!("`{command}` failed: {output}. Try again, or set up the server by hand.")
-            }
-            CommandPathTaken(path) => format!("{path} already exists and isn’t localhost’s. Remove it first, or leave it."),
-            InvalidMachineDestination(raw) => format!(
-                "“{raw}” isn’t something ssh can connect to. Use a Host from ~/.ssh/config, or user@host."
-            ),
             DuplicateMachine(destination) => format!("{destination} is already one of your Machines."),
             MachineNotFound(_) => "The Machine no longer exists.".into(),
             MachineUnavailable { machine, problem } => problem.message(machine),
             ForwardFailed { port, reason } => format!("Port {port} couldn’t be forwarded: {reason}."),
-            Unsupported => "The other Machine runs an older localhost that can’t do this. Update localhost there.".into(),
+            Unsupported => {
+                "The other Machine runs an older localhost that can’t do this. Update localhost there.".into()
+            }
             MachineNeedsUpdate { machine } => format!("Update localhost on {machine} to manage its Projects."),
             FolderUnreadable { path, reason } => format!("{path} can’t be opened: {reason}."),
             InvalidProjectFile { problem, field, line } => {

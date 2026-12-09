@@ -1,8 +1,11 @@
-import { type CSSProperties, Fragment, useId, useRef, useState } from "react";
+import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
+import { type CSSProperties, Fragment, useEffect, useId, useRef, useState } from "react";
 import { announce } from "../announce";
-import { updateOnboarding, WELCOME_STEPS, WELCOME_TITLE } from "../onboarding";
-import { closeSheet, showSheet } from "../ui";
+import { updateOnboarding, useOnboarding, WELCOME_STEPS, WELCOME_TITLE } from "../onboarding";
+import { saveSettings } from "../settings";
+import { closeSheet, showAlert, showSheet } from "../ui";
 import { useModal } from "./Dialog";
+import { SwitchRow } from "./Form";
 import { FolderIcon } from "./Icons";
 import { serviceColor } from "./ServicesColumn";
 import { StateGlyph } from "./StateGlyph";
@@ -19,8 +22,11 @@ export function Welcome() {
   const titleId = useId();
   const bodyId = useId();
   const primary = useRef<HTMLButtonElement>(null);
+  const onboarding = useOnboarding();
   const step = WELCOME_STEPS[index];
   const isLast = index === WELCOME_STEPS.length - 1;
+  // The login question is the first run's only; Help › Show Welcome… leaves it out.
+  const isFirstRun = onboarding !== null && !onboarding.hasSeenWelcome;
   // Focus stays on the step's main button, and a screen reader hears the new step.
   const go = (next: number) => {
     setIndex(next);
@@ -61,6 +67,7 @@ export function Welcome() {
           <p id={bodyId} className={`${styles.body} secondary`}>
             <WithCode text={step.body} />
           </p>
+          {isLast && <LoginAtLaunch isFirstRun={isFirstRun} />}
         </div>
         <footer className={styles.footer}>
           <button className={styles.skip} onClick={() => finish(false)}>
@@ -88,6 +95,49 @@ export function Welcome() {
           </span>
         </footer>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The first run asks once whether appd should start with the computer.
+ * Off unless the user turns it on, and no service starts with it: the
+ * welcome only offers what Settings otherwise hides.
+ */
+function LoginAtLaunch({ isFirstRun }: { isFirstRun: boolean }) {
+  const [atLogin, setAtLogin] = useState(false);
+  // A development build's exe isn't one to start at login.
+  const isDev = import.meta.env.DEV;
+
+  useEffect(() => {
+    if (isDev || !isFirstRun) return;
+    // The Run entry is the truth, as in Settings.
+    void isEnabled()
+      .then(setAtLogin)
+      .catch(() => {});
+  }, [isDev, isFirstRun]);
+
+  if (isDev || !isFirstRun) return null;
+
+  const toggle = async (on: boolean) => {
+    setAtLogin(on);
+    try {
+      await (on ? enable() : disable());
+      await saveSettings({ launchAtLogin: on });
+    } catch (error) {
+      setAtLogin(!on);
+      showAlert({ kind: "error", message: String(error) });
+    }
+  };
+
+  return (
+    <div className={styles.login}>
+      <SwitchRow
+        title="Start appd at login"
+        detail="appd waits in the notification area when you sign in; no service starts with it."
+        isOn={atLogin}
+        onChange={(on) => void toggle(on)}
+      />
     </div>
   );
 }

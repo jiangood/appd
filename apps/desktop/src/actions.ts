@@ -88,7 +88,7 @@ export async function runLaunchChecks() {
   if ((await startOnboarding(core.view.projects.length)) && !currentUi().sheet) showSheet({ kind: "welcome" });
 }
 
-/** A WSL distro found Orphans as it connected: asks about them, unless the question is already up. */
+/** A target found Orphans as it connected: asks about them, unless the question is already up. */
 export async function askAboutFoundOrphans() {
   if (isAskingAboutOrphans()) return;
   const result = await commands.launchChecks();

@@ -16,7 +16,6 @@ use crate::{
 /// A change to the Project Configuration, tagged with the Origin that caused it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum ProjectLibraryEvent {
     ProjectAdded {
@@ -37,7 +36,6 @@ pub enum ProjectLibraryEvent {
 /// What to do when an imported Project's Key is already used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 pub enum KeyClash {
     /// Swap the imported Configuration into the Project with that Key,
     /// keeping its identity (and so its logs), sort order and favourite.
@@ -49,13 +47,11 @@ pub enum KeyClash {
 /// The fields of a Project to change; `None` leaves a field as it is.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct ProjectChanges {
     pub name: Option<String>,
     pub key: Option<Key>,
     /// Validated against the Execution Target the Project ends up with.
     pub path: Option<String>,
-    #[cfg_attr(feature = "ffi", uniffi(default = None))]
     pub execution_target: Option<ExecutionTarget>,
     pub is_favorite: Option<bool>,
     pub variables: Option<Vec<VariableInput>>,
@@ -66,7 +62,6 @@ pub struct ProjectChanges {
 /// removes the value.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct ServiceChanges {
     pub name: Option<String>,
     pub key: Option<Key>,
@@ -81,10 +76,8 @@ pub struct ServiceChanges {
     pub url: Option<Option<String>>,
     pub port_can_change: Option<bool>,
     #[serde(with = "double_option", skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ffi", uniffi(default = None))]
     pub python_environment: Option<Option<String>>,
     #[serde(with = "double_option", skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ffi", uniffi(default = None))]
     pub run_before: Option<Option<String>>,
 }
 
@@ -110,7 +103,6 @@ mod double_option {
 /// The fields of an Environment Profile to change; `None` leaves a field as it is.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct ProfileChanges {
     pub name: Option<String>,
     pub variables: Option<Vec<VariableInput>>,
@@ -126,7 +118,6 @@ pub struct ProfileChanges {
 /// Secret values go to the [`SecretStore`], never into the Project files:
 /// clients learn a Secret's name and whether it is set, and read its value
 /// only to reveal it.
-#[cfg_attr(feature = "ffi", derive(uniffi::Object))]
 pub struct ProjectLibrary {
     /// `None` for a mirror: its Projects are kept elsewhere.
     storage: Option<ProjectStorage>,

@@ -26,7 +26,6 @@ const REFERENCE_DATE_OFFSET: f64 = 978_307_200.0;
 /// Running: they can only be stopped or left alone.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Orphan {
     pub run_id: Id,
     pub service_id: Id,
@@ -59,7 +58,6 @@ struct Record {
 }
 
 /// Call `orphans()` at launch: Runs recorded by this session are never reported.
-#[cfg_attr(feature = "ffi", derive(uniffi::Object))]
 pub struct RunRegistry {
     directory: PathBuf,
     session_run_ids: Mutex<HashSet<Id>>,

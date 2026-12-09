@@ -1,9 +1,6 @@
 //! The system's file pickers, for the editors: a Project's folder, a
 //! Service's working directory, and the Project files of Import and Export.
 //! Each returns `None` when the user cancels.
-//!
-//! On Windows a WSL Project's folder is picked where Windows sees it,
-//! `\\wsl.localhost\<distro>\…`, and kept as the distro's own path (`wsl`).
 
 use std::path::{Component, Path, PathBuf};
 
@@ -14,8 +11,8 @@ use tauri::WebviewWindow;
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 use tokio::sync::oneshot;
 
+use crate::AppState;
 use crate::bridge::CommandResult;
-use crate::{AppState, wsl};
 
 const PROJECT_FILE_TYPES: &[&str] = &["yaml", "yml"];
 
@@ -28,17 +25,8 @@ pub struct ProjectFolder {
 }
 
 impl ProjectFolder {
-    /// The folder the picker returned, on the target it belongs to. A
-    /// distro's own folder runs in that distro. A Windows drive's folder
-    /// runs in `target`'s distro, through the distro's mount of the drive,
-    /// or on this machine.
-    fn picked(picked: &str, target: &ExecutionTarget) -> ProjectFolder {
-        if let Some((distro, path)) = wsl::linux_path(picked) {
-            return ProjectFolder { target: ExecutionTarget::Wsl { distro }, path };
-        }
-        if let (ExecutionTarget::Wsl { .. }, Some(path)) = (target, wsl::mounted_path(picked)) {
-            return ProjectFolder { target: target.clone(), path };
-        }
+    /// The folder the picker returned, on this machine.
+    fn picked(picked: &str) -> ProjectFolder {
         ProjectFolder { target: ExecutionTarget::ThisMachine, path: picked.to_string() }
     }
 
@@ -47,31 +35,22 @@ impl ProjectFolder {
         self.local_path().is_some_and(|path| path.is_dir())
     }
 
-    /// Where this app sees it (see `wsl::local_path`).
+    /// Where this app sees it: only a folder on this machine.
     pub fn local_path(&self) -> Option<PathBuf> {
-        wsl::local_path(&self.target, &self.path)
+        self.target.is_this_machine().then(|| PathBuf::from(&self.path))
     }
 }
 
-/// A Project's folder, starting in `start` (a path on `target`) when it
-/// exists, or in a distro's `/home`.
+/// A Project's folder, starting in `start` when it exists.
 #[tauri::command]
 #[specta::specta]
-pub async fn choose_folder(
-    window: WebviewWindow,
-    target: ExecutionTarget,
-    start: Option<String>,
-) -> Option<ProjectFolder> {
+pub async fn choose_folder(window: WebviewWindow, start: Option<String>) -> Option<ProjectFolder> {
     let mut dialog = picker(&window).set_title("Choose a Folder");
-    let home = (!target.is_this_machine()).then(|| "/home".to_string());
-    let start = [start, home].into_iter().flatten().find_map(|start| {
-        ProjectFolder { target: target.clone(), path: start }.local_path().filter(|path| path.is_dir())
-    });
-    if let Some(start) = start {
+    if let Some(start) = start.filter(|start| Path::new(start).is_dir()) {
         dialog = dialog.set_directory(start);
     }
     let folder = pick(|send| dialog.pick_folder(send)).await?;
-    Some(ProjectFolder::picked(&folder.to_string_lossy(), &target))
+    Some(ProjectFolder::picked(&folder.to_string_lossy()))
 }
 
 /// A folder for a Service's working directory, relative to the Project's
@@ -85,7 +64,7 @@ pub async fn choose_working_directory(window: WebviewWindow, project: ProjectFol
         dialog = dialog.set_directory(start);
     }
     let folder = pick(|send| dialog.pick_folder(send)).await?;
-    let picked = ProjectFolder::picked(&folder.to_string_lossy(), &project.target);
+    let picked = ProjectFolder::picked(&folder.to_string_lossy());
     if picked.target != project.target {
         return None;
     }
@@ -166,20 +145,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_picked_folder_runs_where_it_is() {
-        let ubuntu = ExecutionTarget::Wsl { distro: "Ubuntu".into() };
-        let folder = |target: &ExecutionTarget, path: &str| ProjectFolder { target: target.clone(), path: path.into() };
-        let this_machine = ExecutionTarget::ThisMachine;
+    fn a_picked_folder_runs_on_this_machine() {
         assert_eq!(
-            ProjectFolder::picked(r"\\wsl.localhost\Ubuntu\home\me\shop", &this_machine),
-            folder(&ubuntu, "/home/me/shop")
+            ProjectFolder::picked(r"C:\Users\me\shop"),
+            ProjectFolder { target: ExecutionTarget::ThisMachine, path: r"C:\Users\me\shop".into() }
         );
-        assert_eq!(ProjectFolder::picked(r"C:\Users\me\shop", &ubuntu), folder(&ubuntu, "/mnt/c/Users/me/shop"));
-        assert_eq!(
-            ProjectFolder::picked(r"C:\Users\me\shop", &this_machine),
-            folder(&this_machine, r"C:\Users\me\shop")
-        );
-        assert_eq!(ProjectFolder::picked("/home/me/shop", &ubuntu), folder(&this_machine, "/home/me/shop"));
     }
 
     #[test]

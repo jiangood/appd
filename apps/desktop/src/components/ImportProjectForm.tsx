@@ -39,7 +39,7 @@ export function ImportProjectForm({ file, preview, machine, onImported }: Props)
   const isReplacing = clash !== null && choice === "replace";
 
   const chooseFolder = async () => {
-    const chosen = await editor.chooseFolder(folder.target, folderExists ? folder.path : null);
+    const chosen = await editor.chooseFolder(folderExists ? folder.path : null);
     if (chosen === null) return;
     setFolder(chosen);
     setFolderExists(true);

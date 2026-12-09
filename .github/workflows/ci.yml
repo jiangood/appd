@@ -1,8 +1,9 @@
 name: CI
 
 # appd is Windows-only: its installer is NSIS, and the desktop app is the
-# only thing this fork ships. Upstream's macOS, Linux, CLI, site and release
-# workflows are intentionally not carried over.
+# only thing this fork builds. Upstream's macOS, Linux, CLI and site
+# workflows are intentionally not carried over; the Release workflow is
+# .github/workflows/release.yml.
 
 on:
   push:

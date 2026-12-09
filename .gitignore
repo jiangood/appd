@@ -1,27 +1,6 @@
-# macOS
+# OS
 .DS_Store
-
-# Xcode
-xcuserdata/
-*.xcuserstate
-*.xcscmblueprint
-DerivedData/
-build/
-*.ipa
-*.dSYM.zip
-*.dSYM
-
-# SwiftPM
-.build/
-.swiftpm/
-apps/macos/LocalhostCoreFFI/Package.resolved
+Thumbs.db
 
 # Cargo
 core/target/
-
-# Rust core built for the app (scripts/build-core.sh)
-apps/macos/LocalhostCoreFFI/Generated/
-apps/macos/LocalhostCoreFFI/Sources/LocalhostCore/Generated/
-
-# Site
-site/.env

@@ -18,7 +18,6 @@ use crate::{Id, Key};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Project {
     pub id: Id,
@@ -119,7 +118,6 @@ impl Project {
 /// `localhostd` runs them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum ExecutionTarget {
     #[default]
@@ -164,7 +162,6 @@ pub fn service_label(projects: &[Project], service_id: Id) -> Option<String> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Service {
     pub id: Id,
@@ -200,13 +197,11 @@ pub struct Service {
     /// folder goes first on `PATH` and it is `VIRTUAL_ENV`, as `activate`
     /// would do; the command line stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ffi", uniffi(default = None))]
     pub python_environment: Option<String>,
     /// A command line run first, in the same shell, so what it sets (`nvm
     /// use`, `source env.sh`) applies to the command. If it fails, the
     /// command doesn't run and the Run is Failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ffi", uniffi(default = None))]
     pub run_before: Option<String>,
 }
 
@@ -238,7 +233,6 @@ impl Service {
 /// Suggestion. It has no variables yet.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct NewService {
     pub name: String,
     pub key: Key,
@@ -255,10 +249,8 @@ pub struct NewService {
     #[serde(default)]
     pub dependency_keys: Vec<Key>,
     #[serde(default)]
-    #[cfg_attr(feature = "ffi", uniffi(default = None))]
     pub python_environment: Option<String>,
     #[serde(default)]
-    #[cfg_attr(feature = "ffi", uniffi(default = None))]
     pub run_before: Option<String>,
 }
 
@@ -286,7 +278,6 @@ impl NewService {
 /// whose values never leave the `SecretStore`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Variables {
     pub values: BTreeMap<String, String>,
@@ -311,7 +302,6 @@ impl Variables {
 /// `SecretStore`; it is never kept in the Project Configuration. It crosses
 /// the Machine protocol to the Machine whose Secret it is, and no further.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct VariableInput {
     pub name: String,
     pub value: VariableValue,
@@ -319,7 +309,6 @@ pub struct VariableInput {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "camelCase", rename_all_fields = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 pub enum VariableValue {
     Plain(String),
     Secret(String),
@@ -363,7 +352,6 @@ impl VariableInput {
 /// Which layer of a Run's environment variables belong to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "id", rename_all = "camelCase")]
-#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum VariableLayer {
     Project(Id),
@@ -388,7 +376,6 @@ impl VariableLayer {
 /// Testing) applying to all its Services; at most one is active at a time.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
-#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct EnvironmentProfile {
     pub id: Id,
