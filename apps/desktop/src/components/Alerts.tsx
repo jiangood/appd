@@ -222,21 +222,6 @@ function AlertDialog({ alert, view }: { alert: Alert; view: CoreView }) {
         </Dialog>
       );
 
-    case "upToDate":
-      return (
-        <Dialog
-          title="localhost is up to date"
-          onCancel={close}
-          actions={
-            <button className="button accent" onClick={close} data-autofocus>
-              OK
-            </button>
-          }
-        >
-          <p>Version {alert.version} is the latest.</p>
-        </Dialog>
-      );
-
     case "settings":
       return alert.forEditor ? (
         <ChooseEditorDialog onChosen={alert.forEditor} onClose={close} />
@@ -270,7 +255,7 @@ export function blockedStartMessage(blocked: BlockedStart): string[] {
     paragraphs.push(`It is held by ${processDescription(holder.listener)}\n(${holder.owner}).`);
     if (holder.reasonNotStoppable) paragraphs.push(holder.reasonNotStoppable);
   } else {
-    paragraphs.push("Another process, which localhost can’t inspect, is listening on it.");
+    paragraphs.push("Another process, which appd can’t inspect, is listening on it.");
   }
   if (blocked.nextFreePort === null) {
     paragraphs.push("No free port was found within 100 ports above it.");

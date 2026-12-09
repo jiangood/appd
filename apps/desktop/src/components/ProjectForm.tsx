@@ -115,7 +115,7 @@ export function ProjectForm({ editing, machine, onAdded }: Props) {
     <FormSheet
       icon={<FolderIcon size={16} />}
       title={editing ? `Edit ${editing.name}` : `New Project${onMachine(machine)}`}
-      subtitle={machine ? `A folder on ${machine.name} whose services localhost runs there.` : "A folder whose services localhost runs."}
+      subtitle={machine ? `A folder on ${machine.name} whose services appd runs there.` : "A folder whose services appd runs."}
       hint={hint}
       error={error}
       primaryTitle={editing ? "Save" : "Add Project"}

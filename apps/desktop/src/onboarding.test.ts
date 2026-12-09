@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentStatus, Onboarding } from "./bindings";
+import type { Onboarding } from "./bindings";
 import { viewFromSnapshot } from "./core";
 import {
   checklistItems,
-  isAnyAgentConnected,
   isChecklistShown,
   isWelcomeDue,
   onboardingAtLaunch,
@@ -80,34 +79,25 @@ describe("the Get started checklist", () => {
   it("ticks each row from what is true", () => {
     const shop = project("Shop", 0, [service("Web")]);
     const stopped = viewFromSnapshot({ projects: [shop], statuses: [], projectStates: [] });
-    expect(ticks(checklistItems(stopped, fresh, false))).toEqual([
+    expect(ticks(checklistItems(stopped, fresh))).toEqual([
       ["project", true],
       ["service", true],
       ["start", false],
-      ["agents", false],
     ]);
 
     const running = viewFromSnapshot({ projects: [shop], statuses: [status(shop.services[0].id, "running")], projectStates: [] });
-    expect(ticks(checklistItems(running, fresh, true))).toEqual([
+    expect(ticks(checklistItems(running, fresh))).toEqual([
       ["project", true],
       ["service", true],
       ["start", true],
-      ["agents", true],
     ]);
   });
 
   it("keeps Start ticked once a Service has been Running, and Starting doesn't count", () => {
     const shop = project("Shop", 0, [service("Web")]);
     const starting = viewFromSnapshot({ projects: [shop], statuses: [status(shop.services[0].id, "starting")], projectStates: [] });
-    const start = (onboarding: Onboarding) => checklistItems(starting, onboarding, false)[2].isDone;
+    const start = (onboarding: Onboarding) => checklistItems(starting, onboarding)[2].isDone;
     expect(start(fresh)).toBe(false);
     expect(start({ ...fresh, hasStartedService: true })).toBe(true);
-  });
-
-  it("counts an agent with localhost's server, even an older entry", () => {
-    const agent = (connection: AgentStatus["connection"]) => ({ connection }) as AgentStatus;
-    expect(isAnyAgentConnected([agent("notConnected"), agent("notInstalled")])).toBe(false);
-    expect(isAnyAgentConnected([agent("notConnected"), agent("needsUpdate")])).toBe(true);
-    expect(isAnyAgentConnected([agent("connected")])).toBe(true);
   });
 });

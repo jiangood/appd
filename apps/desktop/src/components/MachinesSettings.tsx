@@ -91,7 +91,7 @@ function MachineRow({ shown }: { shown: ShownMachine }) {
         <div className={settings.rowText}>
           <span>Remove “{machine.name}”?</span>
           <span className={settings.detail}>
-            localhost stops showing it here and closes its forwarded ports. Nothing changes on {machine.name}: its projects
+            appd stops showing it here and closes its forwarded ports. Nothing changes on {machine.name}: its projects
             and services stay as they are.
           </span>
         </div>
@@ -205,7 +205,7 @@ function AddMachine({ onDone }: { onDone: () => void }) {
         </datalist>
       </label>
       <p id={hintId} className={settings.detail}>
-        A host from ~/.ssh/config, or user@host:port. localhost connects as ssh does, with your keys and settings.
+        A host from ~/.ssh/config, or user@host:port. appd connects as ssh does, with your keys and settings.
       </p>
       <label className={styles.label}>
         Name

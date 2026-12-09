@@ -11,7 +11,6 @@ import { Welcome } from "./Welcome";
 const commands = vi.hoisted(() => ({
   onboarding: vi.fn(),
   saveOnboarding: vi.fn(async () => null),
-  agentStatuses: vi.fn(async () => [] as { connection: string }[]),
 }));
 vi.mock("../bindings", () => ({ commands }));
 
@@ -36,7 +35,7 @@ describe("Welcome", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(screen.getByRole("heading", { name: "A service is a command that keeps running" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(screen.getByRole("heading", { name: "The port tells localhost it’s up" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "The port tells appd it’s up" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Add Project…" }));
     expect(currentUi().sheet).toEqual({ kind: "addProject" });
@@ -61,16 +60,13 @@ describe("GetStarted", () => {
     const view = viewFromSnapshot({ projects: [blog], statuses: [], projectStates: [] });
     render(<GetStarted view={view} selectedProjectId={blog.id} onSelectProject={vi.fn()} />);
 
-    expect(screen.getByText("1 of 4")).toBeTruthy();
+    expect(screen.getByText("1 of 3")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add a service" }));
     expect(currentUi().sheet).toEqual({ kind: "detectServices", projectId: blog.id });
-    fireEvent.click(screen.getByRole("button", { name: "Connect your agents (optional)" }));
-    expect(currentUi().sheet).toEqual({ kind: "connectAgents" });
   });
 
   it("remembers the first Running Service, and goes away once every row is ticked", async () => {
     await launch({ ...fresh, hasSeenWelcome: true });
-    commands.agentStatuses.mockResolvedValue([{ connection: "connected" }]);
     const view = viewFromSnapshot({ projects: [shop], statuses: [status(shop.services[0].id, "running")], projectStates: [] });
     const { container } = render(<GetStarted view={view} selectedProjectId={null} onSelectProject={vi.fn()} />);
 
@@ -119,7 +115,6 @@ describe("Help", () => {
 
   it("brings back the checklist, ticked from what is true, until closed again", async () => {
     commands.onboarding.mockResolvedValue({ onboarding: used, hasOpenedBefore: true });
-    commands.agentStatuses.mockResolvedValue([{ connection: "connected" }]);
     await act(() => startOnboarding(1));
     const view = viewFromSnapshot({ projects: [shop], statuses: [status(shop.services[0].id, "running")], projectStates: [] });
     const { container } = render(<GetStarted view={view} selectedProjectId={null} onSelectProject={vi.fn()} />);
@@ -128,9 +123,9 @@ describe("Help", () => {
     act(() => help("Show Get Started Checklist").onSelect());
     expect(commands.saveOnboarding).toHaveBeenLastCalledWith({ ...used, isChecklistDone: false });
     // Every row is ticked, yet it stays: it was asked for.
-    await waitFor(() => expect(screen.getByText("4 of 4")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("3 of 3")).toBeTruthy());
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    expect(screen.getByText("4 of 4")).toBeTruthy();
+    expect(screen.getByText("3 of 3")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Hide Get Started" }));
     expect(container.innerHTML).toBe("");
@@ -143,6 +138,6 @@ describe("Help", () => {
     const view = viewFromSnapshot({ projects: [shop], statuses: [], projectStates: [] });
     render(<GetStarted view={view} selectedProjectId={null} onSelectProject={vi.fn()} />);
     act(() => showChecklistAgain());
-    expect(screen.getByText("2 of 4")).toBeTruthy();
+    expect(screen.getByText("2 of 3")).toBeTruthy();
   });
 });

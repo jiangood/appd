@@ -62,7 +62,7 @@ describe("PortsView", () => {
     fireEvent.click(screen.getAllByRole("option")[1]);
     const detail = screen.getByRole("region", { name: "python3 process" });
     expect(detail.textContent).toContain("/usr/bin/python3 --port 8000");
-    expect(detail.textContent).toContain("localhost didn’t start this process");
+    expect(detail.textContent).toContain("appd didn’t start this process");
   });
 
   it("groups each WSL distro's Listeners under it, telling a pid used in both apart", async () => {

@@ -269,7 +269,7 @@ function ListenerDetail({ details, isStopping }: { details: ListenerDetails; isS
         )}
       </dl>
       {listener.owner.kind === "unmanaged" && listener.kind === "development" && (
-        <p className={styles.footnote}>localhost didn’t start this process and it isn’t inside a project folder.</p>
+        <p className={styles.footnote}>appd didn’t start this process and it isn’t inside a project folder.</p>
       )}
       {details.target.kind === "wsl" && (
         <p className={styles.footnote}>

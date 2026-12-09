@@ -56,7 +56,7 @@ pub fn distro_names(output: &[u8]) -> Vec<String> {
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn decode(output: &[u8]) -> String {
     let text = if output.contains(&0) {
-        let units: Vec<u16> = output.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+        let units: Vec<u16> = output.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair)).collect();
         String::from_utf16_lossy(&units)
     } else {
         String::from_utf8_lossy(output).into_owned()

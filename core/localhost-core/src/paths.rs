@@ -1,7 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 
 /// Where localhost keeps its data on this platform:
-/// `~/Library/Application Support/localhost` on macOS, `%APPDATA%\localhost`
+/// `~/Library/Application Support/localhost` on macOS, `%APPDATA%\appd`
 /// on Windows, and `$XDG_DATA_HOME/localhost` (by default
 /// `~/.local/share/localhost`) elsewhere.
 pub fn default_storage_root() -> PathBuf {
@@ -10,8 +10,8 @@ pub fn default_storage_root() -> PathBuf {
     }
     if cfg!(windows) {
         return match std::env::var_os("APPDATA") {
-            Some(data) if Path::new(&data).is_absolute() => PathBuf::from(data).join("localhost"),
-            _ => home_directory().join("AppData").join("Roaming").join("localhost"),
+            Some(data) if Path::new(&data).is_absolute() => PathBuf::from(data).join("appd"),
+            _ => home_directory().join("AppData").join("Roaming").join("appd"),
         };
     }
     match std::env::var_os("XDG_DATA_HOME") {

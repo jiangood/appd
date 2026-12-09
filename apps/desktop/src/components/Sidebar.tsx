@@ -10,7 +10,6 @@ import type { ShownMachine } from "../machines";
 import { isActive, isStoppable, projectServicesSummary } from "../status";
 import { showChecklistAgain } from "../onboarding";
 import { showAlert, showSheet } from "../ui";
-import { useUpdate } from "../updates";
 import { GetStarted } from "./GetStarted";
 import { ClearIcon, GearIcon, GlobeIcon, HelpIcon, PlusIcon, SearchIcon } from "./Icons";
 import { Menu, type MenuItem, useContextMenu } from "./Menu";
@@ -18,7 +17,6 @@ import { machinePlace, projectMenuItems } from "./ServicesColumn";
 import { ShortcutBadge } from "./ShortcutBadge";
 import { StateGlyph } from "./StateGlyph";
 import { TelemetryNotice } from "./TelemetryNotice";
-import { UpdateNotice } from "./UpdateNotice";
 import styles from "./Sidebar.module.css";
 
 type Props = {
@@ -31,12 +29,10 @@ type Props = {
 
 /**
  * The wordmark and project search, Ports and the Projects, then each other
- * Machine's, a newer version when there is one, and a footer with Settings,
- * Help and how many Services run.
+ * Machine's, and a footer with Settings, Help and how many Services run.
  */
 export function Sidebar({ view, machines = [], selection, onSelect }: Props) {
   const [search, setSearch] = useState("");
-  const update = useUpdate();
   const query = search.trim().toLowerCase();
   const matching = (projects: Project[]) =>
     query ? projects.filter((p) => p.name.toLowerCase().includes(query) || p.key.includes(query)) : projects;
@@ -58,8 +54,8 @@ export function Sidebar({ view, machines = [], selection, onSelect }: Props) {
   return (
     <nav className={styles.sidebar} aria-label="Sidebar" data-column="sidebar">
       <header className={styles.header}>
-        <span className={styles.wordmark} aria-label="localhost">
-          localhost<span className={styles.colon}>:</span>
+        <span className={styles.wordmark} aria-label="appd">
+          appd<span className={styles.colon}>:</span>
         </span>
         <div className={styles.searchRow}>
           <label className={styles.search}>
@@ -163,7 +159,6 @@ export function Sidebar({ view, machines = [], selection, onSelect }: Props) {
         onSelectProject={(projectId) => onSelect({ kind: "project", projectId })}
       />
       <TelemetryNotice />
-      <UpdateNotice update={update} />
       <footer className={styles.footer}>
         <div className={styles.footerButtons}>
           <button

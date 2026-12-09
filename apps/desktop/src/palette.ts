@@ -10,7 +10,6 @@ import type { ServiceSelection } from "./selection";
 import { isStoppable } from "./status";
 import { showChecklistAgain } from "./onboarding";
 import { showAlert, showSheet } from "./ui";
-import { checkForUpdates } from "./updates";
 
 // What the command palette (Ctrl+K) offers: jumps to Projects and Services,
 // and actions on them.
@@ -23,7 +22,7 @@ export type Navigator = {
 };
 
 export type PaletteIcon =
-  | { kind: "symbol"; name: "folder" | "service" | "play" | "stop" | "restart" | "browser" | "terminal" | "editor" | "ports" | "new" | "keyboard" | "agents" | "help" }
+  | { kind: "symbol"; name: "folder" | "service" | "play" | "stop" | "restart" | "browser" | "terminal" | "editor" | "ports" | "new" | "keyboard" | "help" }
   /** A Service: its colour (by position) and state glyph. */
   | { kind: "service"; index: number; state: ServiceState };
 
@@ -96,13 +95,6 @@ export function paletteItems(
     run: () => showAlert({ kind: "keyboardShortcuts" }),
   });
   items.push({
-    id: "connect-agents",
-    title: "Connect Agents…",
-    icon: { kind: "symbol", name: "agents" },
-    keywords: "mcp claude cursor codex agent skill path terminal cli",
-    run: () => showSheet({ kind: "connectAgents" }),
-  });
-  items.push({
     id: "other:show-welcome",
     title: "Show Welcome…",
     icon: { kind: "symbol", name: "help" },
@@ -115,13 +107,6 @@ export function paletteItems(
     icon: { kind: "symbol", name: "help" },
     keywords: "help onboarding get started first run",
     run: showChecklistAgain,
-  });
-  items.push({
-    id: "other:check-for-updates",
-    title: "Check for Updates…",
-    icon: { kind: "symbol", name: "new" },
-    keywords: "update upgrade version release",
-    run: () => void checkForUpdates(),
   });
   // Only reachable by typing: other Projects' Services and actions.
   for (const project of view.projects) {

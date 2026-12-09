@@ -21,7 +21,6 @@ import {
   GlobeIcon,
   HelpIcon,
   KeyboardIcon,
-  LinkIcon,
   PlayIcon,
   PlusIcon,
   SearchIcon,
@@ -201,8 +200,6 @@ function ItemIcon({ icon }: { icon: PaletteIcon }) {
       return <PlusIcon size={12} />;
     case "keyboard":
       return <KeyboardIcon size={13} />;
-    case "agents":
-      return <LinkIcon size={13} />;
     case "help":
       return <HelpIcon size={13} />;
     case "play":

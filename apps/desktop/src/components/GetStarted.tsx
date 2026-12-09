@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { commands, type Id } from "../bindings";
+import { useEffect } from "react";
+import type { Id } from "../bindings";
 import type { CoreView } from "../core";
 import {
   CHECKLIST_TITLE,
@@ -7,13 +7,12 @@ import {
   checklistItems,
   hasRunningService,
   hideChecklist,
-  isAnyAgentConnected,
   isChecklistShown,
   updateOnboarding,
   useIsChecklistReplayed,
   useOnboarding,
 } from "../onboarding";
-import { showSheet, useUi } from "../ui";
+import { showSheet } from "../ui";
 import { CheckIcon, ClearIcon } from "./Icons";
 import styles from "./GetStarted.module.css";
 
@@ -34,9 +33,8 @@ export function GetStarted({ view, selectedProjectId, onSelectProject }: Props) 
   const onboarding = useOnboarding();
   const isReplayed = useIsChecklistReplayed();
   const isShown = onboarding !== null && isChecklistShown(onboarding, view);
-  const hasConnectedAgent = useHasConnectedAgent(isShown);
   const isRunning = hasRunningService(view);
-  const items = onboarding ? checklistItems(view, onboarding, hasConnectedAgent) : [];
+  const items = onboarding ? checklistItems(view, onboarding) : [];
   const isComplete = items.length > 0 && items.every((item) => item.isDone);
 
   useEffect(() => {
@@ -49,10 +47,6 @@ export function GetStarted({ view, selectedProjectId, onSelectProject }: Props) 
   if (!isShown || (isComplete && !isReplayed)) return null;
   const doneCount = items.filter((item) => item.isDone).length;
   const act = (item: ChecklistItem) => {
-    if (item.step === "agents") {
-      showSheet({ kind: "connectAgents" });
-      return;
-    }
     const selected = view.projects.find((project) => project.id === selectedProjectId);
     if (item.step === "service") {
       const target = selected?.services.length === 0 ? selected : view.projects.find((project) => project.services.length === 0);
@@ -108,21 +102,3 @@ export function GetStarted({ view, selectedProjectId, onSelectProject }: Props) 
   );
 }
 
-/**
- * Whether any agent has localhost's server, read while the checklist shows
- * and again each time a sheet closes, as Connect your agents is one.
- */
-function useHasConnectedAgent(isShown: boolean): boolean {
-  const { sheet } = useUi();
-  const [isConnected, setIsConnected] = useState(false);
-  const isSheetOpen = sheet !== null;
-  useEffect(() => {
-    if (!isShown || isSheetOpen) return;
-    let isCurrent = true;
-    void commands.agentStatuses().then((agents) => isCurrent && setIsConnected(isAnyAgentConnected(agents)));
-    return () => {
-      isCurrent = false;
-    };
-  }, [isShown, isSheetOpen]);
-  return isConnected;
-}

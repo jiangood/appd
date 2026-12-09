@@ -9,7 +9,8 @@ let current: Settings = {
   automaticPortMove: true,
   appearance: "system",
   logFontSize: 12,
-  automaticUpdateChecks: true,
+  launchAtLogin: false,
+  startAllOnLogin: false,
 };
 const listeners = new Set<() => void>();
 const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");

@@ -95,7 +95,7 @@ function Picker({ pick }: { pick: RemotePick }) {
     <FormSheet
       icon={isFile ? <ImportIcon size={16} /> : <FolderIcon size={16} />}
       title={title}
-      subtitle={isFile ? "A localhost Project file (YAML) on that machine." : "Folders on that machine, as its localhost sees them."}
+      subtitle={isFile ? "An appd Project file (YAML) on that machine." : "Folders on that machine, as its appd sees them."}
       hint={isFile ? "↩ opens a folder or picks a file" : selectedEntry ? "↩ opens the folder" : null}
       error={error}
       primaryTitle={isFile ? "Choose" : selectedEntry?.isDirectory ? `Choose “${selectedEntry.name}”` : "Choose"}

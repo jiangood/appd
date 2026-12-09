@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { type AgentStatus, commands, type Onboarding } from "./bindings";
+import { type Onboarding, commands } from "./bindings";
 import type { CoreView } from "./core";
 
 // The first run: a short welcome, then a Get started checklist until the
@@ -10,29 +10,29 @@ import type { CoreView } from "./core";
 /** One step of the welcome. `body` marks commands with backticks. */
 export type WelcomeStep = { title: string; body: string };
 
-export const WELCOME_TITLE = "Welcome to localhost";
+export const WELCOME_TITLE = "Welcome to appd";
 
 /** The empty states' one line about what they ask for. */
-export const PROJECT_CONCEPT = "A project is a folder on this computer. Add one and localhost suggests the services that run it.";
+export const PROJECT_CONCEPT = "A project is a folder on this computer. Add one and appd suggests the services that run it.";
 export const SERVICE_CONCEPT = "A service is a command that keeps running in this project, like “pnpm dev” or “docker compose up”.";
 
 export const WELCOME_STEPS: readonly WelcomeStep[] = [
   {
     title: "A project is a folder",
-    body: "Add a project folder once. localhost remembers how it runs, so you start it from here instead of a row of terminal tabs.",
+    body: "Add a project folder once. appd remembers how it runs, so you start it from here instead of a row of terminal tabs.",
   },
   {
     title: "A service is a command that keeps running",
-    body: "Like `pnpm dev` or `docker compose up`. When you add a folder, localhost suggests its services for you to review.",
+    body: "Like `pnpm dev` or `docker compose up`. When you add a folder, appd suggests its services for you to review.",
   },
   {
-    title: "The port tells localhost it’s up",
+    title: "The port tells appd it’s up",
     body: "Give a service the port it listens on. Once the port answers, the service is Running, and Open in Browser goes straight to it.",
   },
 ];
 
 /** The checklist's rows, in order. */
-export type ChecklistStep = "project" | "service" | "start" | "agents";
+export type ChecklistStep = "project" | "service" | "start";
 
 export type ChecklistItem = { step: ChecklistStep; title: string; isDone: boolean; isOptional: boolean };
 
@@ -55,7 +55,7 @@ export function isWelcomeDue(onboarding: Onboarding, projectCount: number): bool
 }
 
 /** Each row, ticked from what is true now; "Start" stays ticked once a Service has been Running. */
-export function checklistItems(view: CoreView, onboarding: Onboarding, hasConnectedAgent: boolean): ChecklistItem[] {
+export function checklistItems(view: CoreView, onboarding: Onboarding): ChecklistItem[] {
   return [
     { step: "project", title: "Add a project", isDone: view.projects.length > 0, isOptional: false },
     {
@@ -70,7 +70,6 @@ export function checklistItems(view: CoreView, onboarding: Onboarding, hasConnec
       isDone: onboarding.hasStartedService || hasRunningService(view),
       isOptional: false,
     },
-    { step: "agents", title: "Connect your agents", isDone: hasConnectedAgent, isOptional: true },
   ];
 }
 
@@ -81,11 +80,6 @@ export function isChecklistShown(onboarding: Onboarding, view: CoreView): boolea
 
 export function hasRunningService(view: CoreView): boolean {
   return [...view.statuses.values()].some((status) => status.state === "running");
-}
-
-/** An agent counts once its configuration has localhost, even an older entry. */
-export function isAnyAgentConnected(agents: readonly AgentStatus[]): boolean {
-  return agents.some((agent) => agent.connection === "connected" || agent.connection === "needsUpdate");
 }
 
 // The saved state, for the window. `null` until the launch has decided,

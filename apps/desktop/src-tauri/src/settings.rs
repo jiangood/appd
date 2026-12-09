@@ -1,6 +1,6 @@
 //! The app's own settings, kept in its config folder
-//! (`~/.config/io.github.marcellosso.localhost.desktop/settings.json`, on Windows
-//! `%APPDATA%\io.github.marcellosso.localhost.desktop\settings.json`). They are app
+//! (`~/.config/io.github.jiangood.appd/settings.json`, on Windows
+//! `%APPDATA%\io.github.jiangood.appd\settings.json`). They are app
 //! state, not part of the core.
 
 use std::path::PathBuf;
@@ -24,8 +24,10 @@ pub struct Settings {
     pub appearance: Appearance,
     /// Points, for the log and the commands in Service rows.
     pub log_font_size: u8,
-    /// Whether localhost checks for a new version at launch and every few hours.
-    pub automatic_update_checks: bool,
+    /// Whether appd starts by itself when the user signs in to Windows.
+    pub launch_at_login: bool,
+    /// Whether a start at login also runs Start All for every Project.
+    pub start_all_on_login: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, Type)]
@@ -48,7 +50,8 @@ impl Default for Settings {
             automatic_port_move: true,
             appearance: Appearance::System,
             log_font_size: 12,
-            automatic_update_checks: true,
+            launch_at_login: false,
+            start_all_on_login: false,
         }
     }
 }
@@ -222,7 +225,7 @@ mod tests {
             automatic_port_move: false,
             appearance: Appearance::Dark,
             log_font_size: 14,
-            automatic_update_checks: false,
+            ..Settings::default()
         };
         store.save(changed.clone()).unwrap();
         assert_eq!(SettingsStore::open(Some(path)).get(), changed);

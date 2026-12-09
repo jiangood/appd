@@ -55,7 +55,7 @@ fn launcher_with(storage_root: &Path, localhostd: Option<PathBuf>) -> Launcher {
 fn executable() -> PathBuf {
     match std::env::var_os("APPIMAGE") {
         Some(appimage) => appimage.into(),
-        None => std::env::current_exe().unwrap_or_else(|_| "localhost-app".into()),
+        None => std::env::current_exe().unwrap_or_else(|_| "appd".into()),
     }
 }
 

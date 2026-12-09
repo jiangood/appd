@@ -70,7 +70,7 @@ pub fn show_window(app: &AppHandle, reveal: Option<Reveal>) {
         && let Ok(builder) = WebviewWindowBuilder::from_config(app, config)
         && let Ok(window) = builder.build()
     {
-        prepare(&window);
+        prepare(&window, true);
         let _ = window.set_focus();
     }
 }
@@ -110,13 +110,16 @@ fn fit_to_screen(window: &WebviewWindow) {
 
 /// Readies a new main window, sized to its screen, and shows it (it is
 /// created hidden, so it doesn't appear at one size and jump to another).
+/// A start at login passes `show` as false and stays in the notification area.
 /// On Windows, in release builds, WebView2's
 /// browser keys are turned off: F5 and Ctrl+R reload, Ctrl+P prints, Ctrl+F
 /// finds in the page, Alt+← goes back, F12 opens the developer tools.
 /// Debug builds keep them, for the developer tools.
-pub fn prepare(window: &WebviewWindow) {
+pub fn prepare(window: &WebviewWindow, show: bool) {
     fit_to_screen(window);
-    let _ = window.show();
+    if show {
+        let _ = window.show();
+    }
     #[cfg(all(windows, not(debug_assertions)))]
     let _ = window.with_webview(|webview| {
         use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
@@ -153,10 +156,10 @@ pub fn quit(app: &AppHandle, origin: Origin) {
     let title =
         if count == 1 { "Stop 1 service and quit?".to_string() } else { format!("Stop {count} services and quit?") };
     let message = if on_machines == 0 {
-        "Running services are stopped before localhost quits."
+        "Running services are stopped before appd quits."
     } else {
-        "Running services are stopped before localhost quits. Those started from here on other machines stop too, \
-         unless localhost is open on them."
+        "Running services are stopped before appd quits. Those started from here on other machines stop too, \
+         unless appd is open on them."
     };
     let mut dialog = app
         .dialog()
@@ -191,11 +194,11 @@ fn exit(app: &AppHandle, origin: Origin) {
 
 /// What the first close says: where localhost is now, and how to quit it.
 #[cfg(windows)]
-const CLOSE_NOTE: &str = "Its services keep running. Open localhost or quit it from its icon in the notification area \
+const CLOSE_NOTE: &str = "Its services keep running. Open appd or quit it from its icon in the notification area \
      on the taskbar, which may be hidden under ^.";
 #[cfg(not(windows))]
 const CLOSE_NOTE: &str =
-    "Its services keep running. Open localhost or quit it from its tray icon, or launch localhost again to open it.";
+    "Its services keep running. Open appd or quit it from its tray icon, or launch appd again to open it.";
 
 /// The first time the main window is closed, holds the close and says
 /// that localhost keeps running, once. The window closes when the note is
@@ -217,7 +220,7 @@ pub fn close_requested(window: &Window, api: &CloseRequestApi) {
     window
         .dialog()
         .message(CLOSE_NOTE)
-        .title("localhost is still running")
+        .title("appd is still running")
         .kind(MessageDialogKind::Info)
         .buttons(MessageDialogButtons::Ok)
         .parent(&window)
@@ -233,12 +236,6 @@ pub fn close_requested(window: &Window, api: &CloseRequestApi) {
 pub fn exit_now(app: &AppHandle) {
     app.state::<AppState>().lifecycle.is_exiting.store(true, Ordering::SeqCst);
     app.exit(0);
-}
-
-/// Lets the next exit through without asking, e.g. the restart that
-/// installs an update, once it has stopped every Run itself.
-pub fn allow_exit(app: &AppHandle) {
-    app.state::<AppState>().lifecycle.is_exiting.store(true, Ordering::SeqCst);
 }
 
 /// Whether an exit Tauri is about to make may go ahead. `code` is `None`

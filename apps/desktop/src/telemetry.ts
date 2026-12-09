@@ -6,7 +6,7 @@ export const PRIVACY_URL = "https://www.getlocalhost.app/privacy";
 
 /** What the app sends when it opens, worded once for the notice and Settings. */
 export const TELEMETRY_SUMMARY =
-  "When localhost opens it sends a random id, its version, your OS and architecture, and how it was installed. Never your projects, commands, paths or logs.";
+  "When appd opens it sends a random id, its version, your OS and architecture, and how it was installed. Never your projects, commands, paths or logs.";
 
 let isNoticePending = false;
 const listeners = new Set<() => void>();

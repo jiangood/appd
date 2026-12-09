@@ -101,7 +101,7 @@ impl ProjectSection {
                 .is_some_and(|status| status.state.is_active() || status.state == ServiceState::Failed)
         });
         let mut actions =
-            vec![("Show in localhost", Action::Show(Reveal::Project { project_id: project.id, service_id: None }))];
+            vec![("Show in appd", Action::Show(Reveal::Project { project_id: project.id, service_id: None }))];
         if !project.services.is_empty() {
             actions.push(("Start All", Action::StartAll(project.id)));
         }
@@ -116,7 +116,7 @@ impl ProjectSection {
                 let state = status.map_or(ServiceState::Stopped, |status| status.state);
                 let is_live = matches!(state, ServiceState::Starting | ServiceState::Running);
                 let reveal = Reveal::Project { project_id: project.id, service_id: Some(service.id) };
-                let mut actions = vec![("Show in localhost", Action::Show(reveal))];
+                let mut actions = vec![("Show in appd", Action::Show(reveal))];
                 if is_live && service.url_to_open(status.and_then(|status| status.run.as_ref())).is_some() {
                     actions.push(("Open in Browser", Action::OpenUrl(service.id)));
                 }
@@ -193,7 +193,7 @@ pub fn install(app: &App) -> tauri::Result<()> {
     let tray = TrayIconBuilder::with_id("main")
         .icon(icon(look))
         .icon_as_template(true)
-        .tooltip("localhost")
+        .tooltip("appd")
         .show_menu_on_left_click(!cfg!(windows))
         .on_menu_event(move |app, event| {
             let action = handler_actions.lock().unwrap().get(event.id().as_ref()).cloned();
@@ -302,8 +302,8 @@ fn render(app: &AppHandle, tray: &TrayIcon, actions: &Actions, menu: &TrayMenu) 
         }
     }
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
-    items.push(Box::new(item("Open localhost", Action::OpenWindow)?));
-    items.push(Box::new(item("Quit localhost", Action::Quit)?));
+    items.push(Box::new(item("Open appd", Action::OpenWindow)?));
+    items.push(Box::new(item("Quit appd", Action::Quit)?));
 
     let references: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(|item| item.as_ref()).collect();
     let native = Menu::with_items(app, &references)?;
@@ -513,14 +513,14 @@ mod tests {
         let labels: Vec<&str> = menu.projects.iter().map(|project| project.label.as_str()).collect();
         assert_eq!(labels, ["Shop", "Docs ★"]);
         assert!(!menu.has_failure);
-        assert_eq!(titles(&menu.projects[0].actions), ["Show in localhost", "Start All", "Stop All"]);
+        assert_eq!(titles(&menu.projects[0].actions), ["Show in appd", "Start All", "Stop All"]);
         let web = &menu.projects[0].services[0];
         assert_eq!(web.label, "● Web — Running");
-        assert_eq!(titles(&web.actions), ["Show in localhost", "Restart", "Stop"]);
+        assert_eq!(titles(&web.actions), ["Show in appd", "Restart", "Stop"]);
         let api = &menu.projects[0].services[1];
         assert_eq!(api.label, "○ API — Stopped");
         assert_eq!(api.actions[1], ("Start", Action::Start(shop.services[1].id)));
-        assert_eq!(titles(&menu.projects[1].actions), ["Show in localhost", "Start All"], "nothing to stop");
+        assert_eq!(titles(&menu.projects[1].actions), ["Show in appd", "Start All"], "nothing to stop");
     }
 
     #[test]

@@ -22,12 +22,10 @@ export type Alert =
   | { kind: "removeProject"; projectId: Id; machine?: MachineRef }
   | { kind: "removeService"; serviceId: Id; dependents: string[]; machine?: MachineRef }
   /** A Project file that can't be imported, and why. */
-  | { kind: "importFailure"; fileName: string; message: string }
-  /** Check for Updates found nothing newer than `version`. */
-  | { kind: "upToDate"; version: string };
+  | { kind: "importFailure"; fileName: string; message: string };
 
 /** The sections of Settings, in the rail's order. */
-export type SettingsSection = "general" | "appearance" | "ports" | "machines" | "agents";
+export type SettingsSection = "general" | "appearance" | "ports" | "machines";
 
 /**
  * An editor over the main window, one at a time. With `machine`, it edits
@@ -42,8 +40,6 @@ export type Sheet =
   | { kind: "environment"; projectId: Id; machine?: MachineRef }
   /** The review step of an import, before anything is saved; `file` is the Machine's with `machine`. */
   | { kind: "importProject"; file: string; preview: ImportPreview; machine?: MachineRef }
-  /** Connect your agents: Claude Code, Cursor and Codex, and the command in terminals. */
-  | { kind: "connectAgents" }
   /** The first launch's welcome, ending in Add Project…; also Help › Show Welcome…. */
   | { kind: "welcome" };
 

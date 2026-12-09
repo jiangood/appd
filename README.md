@@ -1,3 +1,11 @@
+<!-- appd: Windows-only fork note -->
+> **appd** is a Windows-only fork of [localhost](https://github.com/marcellosso/localhost).
+> It starts your local app services when you sign in to Windows, stays in the tray, and installs with an NSIS installer.
+> The desktop coding-agent integration and automatic updates are removed. It is not a bootloader and not a CI runner.
+>
+> The sections below that cover macOS, Linux, coding agents (MCP) and updates describe upstream localhost and do not apply to this fork.
+> Upstream is MIT licensed; see [LICENSE](LICENSE).
+
 <h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/wordmark-dark.png">

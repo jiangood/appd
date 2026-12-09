@@ -1,0 +1,10 @@
+{
+  "version": "0.6.2",
+  "bundle": {
+    "publisher": "jiangood",
+    "homepage": "https://github.com/jiangood/appd",
+    "shortDescription": "appd 应用启动器：登录时启动本地服务",
+    "longDescription": "appd 是一个 Windows 应用启动器：登录后自动启动本地项目服务，并提供托盘控制。",
+    "copyright": "Copyright © 2026 Marcel Losso. MIT License. Fork changes by jiangood."
+  }
+}

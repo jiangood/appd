@@ -6,7 +6,6 @@
 //! Execution Target: this machine through the shared core, a WSL distro
 //! through its `localhostd` (`targets`).
 
-mod agents;
 mod bridge;
 mod desktop;
 mod dialogs;
@@ -24,7 +23,6 @@ mod settings;
 mod targets;
 mod telemetry;
 mod tray;
-mod updates;
 mod wsl;
 
 pub use targets::DAEMON_ARGUMENT;
@@ -69,8 +67,8 @@ impl Core {
 }
 
 /// What the commands share: the core, or why it couldn't be opened (the UI
-/// says so), the open log streams, the launch questions, the settings, the
-/// update on offer and the app's lifetime.
+/// says so), the open log streams, the launch questions, the settings and
+/// the app's lifetime.
 pub struct AppState {
     core: Result<Core, LocalhostError>,
     /// The other Machines, or why their list couldn't be read.
@@ -80,7 +78,6 @@ pub struct AppState {
     lifecycle: lifecycle::Lifecycle,
     launch: Mutex<launch::Launch>,
     settings: settings::SettingsStore,
-    updates: updates::Updates,
     /// Anonymous usage data: the user's choice, the first-open notice, the open events.
     telemetry: Arc<Telemetry>,
     perf: Option<perf::PerfSettings>,
@@ -165,21 +162,10 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             perf::finish_perf_run,
             lifecycle::quit_app,
             lifecycle::take_reveal,
-            updates::update_state,
-            updates::check_for_updates,
-            updates::put_off_update,
-            updates::download_update,
-            updates::install_update,
             telemetry::telemetry_enabled,
             telemetry::set_telemetry_enabled,
             telemetry::telemetry_notice_pending,
             telemetry::acknowledge_telemetry_notice,
-            agents::agent_statuses,
-            agents::connect_agent,
-            agents::disconnect_agent,
-            agents::command_line_status,
-            agents::add_command_to_path,
-            agents::remove_command_from_path,
             machines::subscribe_machines,
             machines::add_machine,
             machines::rename_machine,
@@ -214,7 +200,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             machine_editors::machine_read_project_file,
             machine_editors::machine_import_project,
         ])
-        .events(collect_events![lifecycle::Reveal, launch::OrphansFound, updates::UpdateState])
+        .events(collect_events![lifecycle::Reveal, launch::OrphansFound])
 }
 
 pub fn run() {
@@ -224,10 +210,16 @@ pub fn run() {
         // First, so a second launch only brings the window forward.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| lifecycle::show_window(app, None)))
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name("appd")
+                .args(["--autostart"])
+                .build(),
+        )
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
+            let launched_at_login = std::env::args().any(|arg| arg == "--autostart");
             let core = tauri::async_runtime::block_on(async {
                 match &perf {
                     Some(settings) => perf::open_core(settings),
@@ -267,18 +259,24 @@ pub fn run() {
                 lifecycle: lifecycle::Lifecycle::default(),
                 launch: launch::Launch::new(orphans),
                 settings,
-                updates: updates::Updates::default(),
                 telemetry,
                 perf,
             });
             if let Some(window) = app.get_webview_window(lifecycle::MAIN_WINDOW) {
-                lifecycle::prepare(&window);
+                // A start at login stays in the notification area; the tray opens it.
+                lifecycle::prepare(&window, !launched_at_login);
             }
             tray::install(app)?;
-            agents::prepare();
             launch::watch_found_orphans(app.handle());
-            if !is_measuring {
-                updates::watch(app.handle());
+            if launched_at_login && app.state::<AppState>().settings.get().start_all_on_login {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let state = handle.state::<AppState>();
+                    let Ok(core) = state.core() else { return };
+                    for project in core.library.projects() {
+                        let _ = core.targets.start_all(project.id, Origin::MainWindow).await;
+                    }
+                });
             }
             Ok(())
         })
@@ -293,7 +291,7 @@ pub fn run() {
             _ => {}
         })
         .build(tauri::generate_context!())
-        .expect("error while building localhost")
+        .expect("error while building appd")
         .run(|app, event| match event {
             // Closing the window keeps the app running; quitting asks first (`lifecycle`).
             RunEvent::ExitRequested { code, api, .. } if !lifecycle::should_exit(app, code) => api.prevent_exit(),

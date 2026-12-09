@@ -25,7 +25,6 @@ import type { Navigator } from "./palette";
 import { useWindowShortcuts } from "./shortcuts";
 import { startCore, useCore } from "./store";
 import { loadTelemetryNotice } from "./telemetry";
-import { startUpdates } from "./updates";
 import { showSheet, useUi } from "./ui";
 
 let started: Promise<void> | null = null;
@@ -40,7 +39,6 @@ function start(): Promise<void> {
     loadHome(),
     startCore(),
     startMachines(),
-    startUpdates(),
     loadTelemetryNotice(),
   ]).then(async () => {
     void events.orphansFound.listen(() => void askAboutFoundOrphans());
@@ -61,7 +59,7 @@ export function App() {
   if (core.phase === "failed") {
     return (
       <main className="failed" role="alert">
-        <EmptyState icon={<FolderIcon size={40} />} title="localhost couldn’t open its data" description={core.message} />
+        <EmptyState icon={<FolderIcon size={40} />} title="appd couldn’t open its data" description={core.message} />
       </main>
     );
   }
@@ -170,7 +168,7 @@ function MainWindow({ view }: { view: CoreView }) {
           </>
         ) : (
           <>
-            <Toolbar title="localhost" />
+            <Toolbar title="appd" />
             <section className="emptyColumn" data-column="list">
               <EmptyState
                 icon={<FolderIcon size={40} />}
@@ -178,7 +176,6 @@ function MainWindow({ view }: { view: CoreView }) {
                 description={PROJECT_CONCEPT}
                 links={[
                   { label: "Import Project…", onClick: () => void importProject() },
-                  { label: "Connect Your Agents…", onClick: () => showSheet({ kind: "connectAgents" }) },
                 ]}
                 tip={
                   <KeyTip

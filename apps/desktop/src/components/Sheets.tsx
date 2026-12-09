@@ -4,7 +4,6 @@ import { type CoreView, findService } from "../core";
 import type { MachineRef } from "../editing";
 import { useMachines } from "../machines";
 import { closeSheet, type Sheet, useUi } from "../ui";
-import { ConnectAgentsSheet } from "./ConnectAgents";
 import { EnvironmentForm } from "./EnvironmentForm";
 import { ImportProjectForm } from "./ImportProjectForm";
 import { ProjectForm } from "./ProjectForm";
@@ -103,8 +102,6 @@ function sheetContent(
           onImported={(imported) => onSelectProject(imported.id)}
         />
       );
-    case "connectAgents":
-      return <ConnectAgentsSheet onClose={closeSheet} />;
     case "welcome":
       return <Welcome />;
   }

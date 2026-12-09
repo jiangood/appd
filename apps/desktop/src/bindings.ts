@@ -542,40 +542,6 @@ async takeReveal() : Promise<Reveal | null> {
     return await TAURI_INVOKE("take_reveal");
 },
 /**
- * The notice's current state, e.g. for a window that just opened.
- */
-async updateState() : Promise<UpdateState> {
-    return await TAURI_INVOKE("update_state");
-},
-/**
- * Check for Updates: checks now, and shows the notice again even for a
- * version put off with Later.
- */
-async checkForUpdates() : Promise<UpdateCheck> {
-    return await TAURI_INVOKE("check_for_updates");
-},
-/**
- * Later: hides the notice until a newer version, or Check for Updates.
- */
-async putOffUpdate() : Promise<void> {
-    await TAURI_INVOKE("put_off_update");
-},
-/**
- * Update Now: downloads the update in the background and verifies its
- * signature. Nothing is installed until Restart to Update.
- */
-async downloadUpdate() : Promise<void> {
-    await TAURI_INVOKE("download_update");
-},
-/**
- * Restart to Update: asks first if any Service is active or any coding
- * agent is connected, since the restart stops the Services and
- * disconnects the agents, then installs and relaunches.
- */
-async installUpdate() : Promise<void> {
-    await TAURI_INVOKE("install_update");
-},
-/**
  * Whether the user lets localhost send anonymous usage data (Settings › General).
  */
 async telemetryEnabled() : Promise<boolean> {
@@ -597,56 +563,6 @@ async telemetryNoticePending() : Promise<boolean> {
 },
 async acknowledgeTelemetryNotice() : Promise<void> {
     await TAURI_INVOKE("acknowledge_telemetry_notice");
-},
-/**
- * Each agent and where it stands.
- */
-async agentStatuses() : Promise<AgentStatus[]> {
-    return await TAURI_INVOKE("agent_statuses");
-},
-/**
- * Adds or updates the `localhost` server in the agent's configuration, and its skill.
- */
-async connectAgent(client: AgentClient) : Promise<Result<AgentStatus, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("connect_agent", { client }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Removes localhost's entries from the agent's configuration.
- */
-async disconnectAgent(client: AgentClient) : Promise<Result<AgentStatus, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("disconnect_agent", { client }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Whether terminals find the `localhost` command.
- */
-async commandLineStatus() : Promise<CommandLineStatus> {
-    return await TAURI_INVOKE("command_line_status");
-},
-async addCommandToPath() : Promise<Result<CommandLineStatus, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("add_command_to_path") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async removeCommandFromPath() : Promise<Result<CommandLineStatus, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("remove_command_from_path") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
 },
 /**
  * The Machines as they are, then every change over `events` until the
@@ -966,12 +882,10 @@ async machineImportProject(machineId: Id, file: string, path: string, choice: Im
 
 export const events = __makeEvents__<{
 orphansFound: OrphansFound,
-reveal: Reveal,
-updateState: UpdateState
+reveal: Reveal
 }>({
 orphansFound: "orphans-found",
-reveal: "reveal",
-updateState: "update-state"
+reveal: "reveal"
 })
 
 /** user-defined constants **/
@@ -980,76 +894,6 @@ updateState: "update-state"
 
 /** user-defined types **/
 
-/**
- * A coding agent localhost can connect to its MCP server.
- */
-export type AgentClient = "claudeCode" | "cursor" | "codex"
-/**
- * Where an agent stands with localhost.
- */
-export type AgentConnection = 
-/**
- * Its configuration folder isn't on this machine.
- */
-"notInstalled" | 
-/**
- * It has no `localhost` MCP server.
- */
-"notConnected" | 
-/**
- * Its `localhost` server runs this app's command, and the skill is installed.
- */
-"connected" | 
-/**
- * Its `localhost` server runs another `localhost` command, one that is
- * gone, or the skill is missing or older: Connect updates it.
- */
-"needsUpdate" | 
-/**
- * Its configuration file can't be read, or sets the server in a way
- * localhost doesn't edit.
- */
-"unreadable"
-/**
- * One agent, as the Connect screen shows it: where it stands, and exactly
- * what Connect would write.
- */
-export type AgentStatus = { client: AgentClient; name: string; connection: AgentConnection; 
-/**
- * What is the case and what to do next, in a sentence or two.
- */
-summary: string; 
-/**
- * The configuration file holding its MCP servers.
- */
-configPath: string; 
-/**
- * The `localhost` server as Connect writes it in that file.
- */
-entry: string; 
-/**
- * The command Connect and Disconnect run to change that file, when the
- * agent has one (Claude Code's `claude mcp`), instead of editing it.
- */
-viaCommand: string | null; 
-/**
- * Where Connect installs the localhost-mcp skill.
- */
-skillPath: string; 
-/**
- * The agent whose skill folder, at `skill_path`, this one reads the
- * skill from instead of a copy of its own (Cursor reads Claude Code's
- * and Codex's).
- */
-skillSharedFrom: string | null; 
-/**
- * The command its `localhost` server runs now, if it has one.
- */
-configuredCommand: string | null; isSkillInstalled: boolean; 
-/**
- * The configuration file as it was before localhost first changed it.
- */
-backupPath: string | null }
 /**
  * A colour from an ANSI SGR sequence. Clients map indexed colours to their theme.
  */
@@ -1084,32 +928,6 @@ dependents: string[] }
  * A command's failure: the core's typed error, and its message for the user.
  */
 export type CommandError = { error: LocalhostError; message: string }
-export type CommandLineState = 
-/**
- * localhost put it there; Remove takes it away.
- */
-"added" | "notAdded" | 
-/**
- * It is there without localhost's help, e.g. the Linux packages' `/usr/bin/localhost`.
- */
-"alreadyOnPath" | 
-/**
- * Another file is where the link would go; localhost leaves it alone.
- */
-"taken"
-export type CommandLineStatus = { state: CommandLineState; 
-/**
- * The link (macOS, Linux), or the folder added to the user's `Path` (Windows).
- */
-path: string; 
-/**
- * The command it runs.
- */
-command: string; 
-/**
- * What is the case and what to do next.
- */
-summary: string }
 export type CoreEvent = { kind: "library"; event: ProjectLibraryEvent } | 
 /**
  * A Service's state changed (Runs starting and ending show up here too),
@@ -1986,9 +1804,13 @@ automaticPortMove: boolean; appearance: Appearance;
  */
 logFontSize: number; 
 /**
- * Whether localhost checks for a new version at launch and every few hours.
+ * Whether appd starts by itself when the user signs in to Windows.
  */
-automaticUpdateChecks: boolean }
+launchAtLogin: boolean; 
+/**
+ * Whether a start at login also runs Start All for every Project.
+ */
+startAllOnLogin: boolean }
 /**
  * Everything the UI shows, at the moment it subscribed.
  */
@@ -2047,39 +1869,6 @@ export type Termination = { kind: "exited"; code: number } | { kind: "signaled";
  * The text attributes set by ANSI SGR sequences.
  */
 export type TextStyle = { foreground: AnsiColor | null; background: AnsiColor | null; isBold: boolean; isDim: boolean; isItalic: boolean; isUnderlined: boolean; isInverse: boolean; isStrikethrough: boolean }
-/**
- * What Check for Updates found.
- */
-export type UpdateCheck = 
-/**
- * The notice shows it.
- */
-{ kind: "available"; version: string } | { kind: "upToDate"; version: string } | 
-/**
- * The check couldn't be made, or this build doesn't update itself.
- */
-{ kind: "failed"; message: string }
-/**
- * What the update notice shows; also the event sent when it changes.
- */
-export type UpdateState = 
-/**
- * No newer version known, or the notice was put off with Later.
- */
-{ kind: "none" } | 
-/**
- * A newer version. `can_install` is false where a package manager
- * installs it (`.deb`, `.rpm`); `problem` says why a download failed.
- */
-{ kind: "available"; version: string; notesUrl: string; canInstall: boolean; problem: string | null } | 
-/**
- * `progress` is from 0 to 1, `None` while the size isn't known.
- */
-{ kind: "downloading"; version: string; notesUrl: string; progress: number | null } | 
-/**
- * Downloaded and verified: restarting installs it.
- */
-{ kind: "ready"; version: string; notesUrl: string }
 /**
  * The kind of value a Project file field takes.
  */
