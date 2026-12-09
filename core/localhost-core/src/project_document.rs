@@ -97,9 +97,6 @@ impl From<&Project> for ProjectDocument {
 }
 
 impl ProjectDocument {
-    /// The `localhost:` value of files this version writes and reads.
-    pub const FORMAT_VERSION: i64 = 1;
-
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -152,11 +149,8 @@ impl ProjectDocument {
     /// The Project file. Fields with their default value are left out, and
     /// variables are sorted, so the same Configuration always gives the same text.
     pub fn to_yaml(&self) -> String {
-        let mut lines = vec![
-            format!("localhost: {}", Self::FORMAT_VERSION),
-            format!("name: {}", write_scalar(&self.name)),
-            format!("key: {}", write_scalar(self.key.as_str())),
-        ];
+        let mut lines =
+            vec![format!("name: {}", write_scalar(&self.name)), format!("key: {}", write_scalar(self.key.as_str()))];
         match &self.execution_target {
             ExecutionTarget::ThisMachine => {
                 lines.push(format!("path: {}", write_scalar(&abbreviate_tilde(&self.path))));
@@ -220,33 +214,7 @@ impl ProjectDocument {
     /// [`LocalhostError::InvalidProjectFile`], naming the field and line.
     pub fn from_yaml(text: &str) -> Result<ProjectDocument, LocalhostError> {
         let root = YamlValue::parse(text)?;
-        let version = match &root.kind {
-            YamlKind::Mapping(entries) => entries.iter().find(|entry| entry.key == "localhost"),
-            _ => None,
-        };
-        let Some(version) = version else {
-            return Err(LocalhostError::InvalidProjectFile {
-                problem: ProjectFileProblem::NotAProjectFile,
-                field: Vec::new(),
-                line: None,
-            });
-        };
-        let version_error = |problem| LocalhostError::InvalidProjectFile {
-            problem,
-            field: vec!["localhost".into()],
-            line: Some(version.line),
-        };
-        let number = match &version.value.kind {
-            YamlKind::Scalar(raw) => raw.parse::<i64>().ok().filter(|number| *number >= 1),
-            _ => None,
-        }
-        .ok_or_else(|| version_error(ProjectFileProblem::Expected(ValueKind::Number)))?;
-        if number > Self::FORMAT_VERSION {
-            return Err(version_error(ProjectFileProblem::NewerFormat(number)));
-        }
-
         let mut file = Fields::new(&root, Vec::new(), None)?;
-        file.entry("localhost");
         let name = file.required("name", |raw| Ok(validate::name(raw)?))?;
         let key = file.required("key", |raw| Ok(Key::new(raw)?))?;
         let execution_target = file
@@ -548,10 +516,6 @@ impl<'a> Fields<'a> {
 #[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum ProjectFileProblem {
-    /// The file has no `localhost:` version line.
-    NotAProjectFile,
-    /// Written by a newer localhost, in this format version.
-    NewerFormat(i64),
     ExpectedKeyValue,
     UnexpectedIndentation,
     UnterminatedQuote,
@@ -592,10 +556,6 @@ impl ProjectFileProblem {
     pub fn message(&self) -> String {
         use ProjectFileProblem::*;
         match self {
-            NotAProjectFile => "This isn’t a localhost project file: it has no “localhost: 1” line.".into(),
-            NewerFormat(version) => {
-                format!("This file was written by a newer version of localhost (format {version}).")
-            }
             ExpectedKeyValue => "Expected “key: value” or “- item”.".into(),
             UnexpectedIndentation => "The indentation doesn’t match the lines around it.".into(),
             UnterminatedQuote => "A quoted value isn’t closed.".into(),

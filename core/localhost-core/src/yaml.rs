@@ -528,9 +528,9 @@ mod tests {
             "! x",
         ];
         for value in values {
-            let yaml = format!("localhost: 1\nkey: {}\n", write_scalar(value));
+            let yaml = format!("key: {}\n", write_scalar(value));
             let YamlKind::Mapping(entries) = YamlValue::parse(&yaml).unwrap().kind else { panic!("Not a mapping") };
-            assert_eq!(entries[1].value.kind, YamlKind::Scalar(value.to_string()), "{value:?}");
+            assert_eq!(entries[0].value.kind, YamlKind::Scalar(value.to_string()), "{value:?}");
         }
     }
 

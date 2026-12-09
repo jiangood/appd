@@ -280,7 +280,7 @@ mod tests {
         for folder in ["web", "Api", ".git"] {
             std::fs::create_dir(root.path().join(folder)).unwrap();
         }
-        std::fs::write(root.path().join("shop.yaml"), "localhost: 1\n").unwrap();
+        std::fs::write(root.path().join("shop.yaml"), "name: Shop\n").unwrap();
         let path = root.path().to_str().unwrap();
 
         let names = |listing: DirectoryListing| listing.entries.into_iter().map(|entry| entry.name).collect::<Vec<_>>();

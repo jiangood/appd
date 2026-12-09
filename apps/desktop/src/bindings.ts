@@ -992,15 +992,7 @@ activeProfileID?: Id | null }
 /**
  * What is wrong in a Project file; see [`LocalhostError::InvalidProjectFile`].
  */
-export type ProjectFileProblem = 
-/**
- * The file has no `localhost:` version line.
- */
-{ kind: "notAProjectFile" } | 
-/**
- * Written by a newer localhost, in this format version.
- */
-{ kind: "newerFormat"; detail: number } | { kind: "expectedKeyValue" } | { kind: "unexpectedIndentation" } | { kind: "unterminatedQuote" } | { kind: "invalidEscape" } | 
+export type ProjectFileProblem = { kind: "expectedKeyValue" } | { kind: "unexpectedIndentation" } | { kind: "unterminatedQuote" } | { kind: "invalidEscape" } | 
 /**
  * YAML this reader doesn't take, e.g. "anchors and aliases".
  */

@@ -122,7 +122,7 @@ These are product rules, not implementation details. A change that breaks one ne
 - Detectors (Node, Compose, Python, Cargo) are small and independent and return plain command lines. Every Suggestion is reviewed: likely ones checked, the rest folded away, each editable before anything is saved.
 
 **Project files**
-- One YAML file per Project, `localhost: 1` at the top, written by a built-in emitter and read by a strict built-in reader (`docs/configuration.md`). Same Configuration, same file; unknown fields are errors; export → import → export is identical.
+- One YAML file per Project, written by a built-in emitter and read by a strict built-in reader (`docs/configuration.md`). Same Configuration, same file; unknown fields are errors; export → import → export is identical.
 - Import always goes through a review. On a Key clash: Replace (keeps the Project's identity, logs and matching Secrets) or Keep both (a free Key such as `my-saas-2`).
 
 **Coding agents**

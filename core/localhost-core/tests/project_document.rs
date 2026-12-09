@@ -86,7 +86,6 @@ fn writes_every_field_with_the_home_folder_as_a_tilde_and_secrets_by_name_only()
     assert_eq!(
         yaml,
         "\
-localhost: 1
 name: My SaaS
 key: my-saas
 path: ~/Code/my-saas
@@ -179,7 +178,6 @@ fn export_import_export_gives_the_same_file_and_the_same_project_but_for_identit
 fn reads_a_hand_written_file_like_the_specs_example() {
     let document = ProjectDocument::from_yaml(
         r#"# Written by hand.
-localhost: 1
 name: "My SaaS"
 key: my-saas
 path: ~/Code/my-saas
@@ -228,89 +226,87 @@ fn rejects_an_invalid_file_naming_the_line_and_field() {
     use ProjectFileProblem as P;
     let invalid = |error: LocalhostError| P::Invalid(Box::new(error));
     let cases: Vec<(&str, P, &[&str], Option<usize>)> = vec![
-        ("name: x\n", P::NotAProjectFile, &[], None),
-        ("localhost: 2\nname: x\n", P::NewerFormat(2), &["localhost"], Some(1)),
-        ("localhost: one\n", P::Expected(ValueKind::Number), &["localhost"], Some(1)),
-        ("localhost: 1\nkey: a\npath: /a\n", P::Missing, &["name"], Some(1)),
-        ("localhost: 1\nname: A\nkey: A B\npath: /a\n", invalid(E::InvalidKey("A B".into())), &["key"], Some(3)),
-        ("localhost: 1\nname: A\nkey: a\npath: a\n", invalid(E::InvalidProjectPath("a".into())), &["path"], Some(4)),
-        ("localhost: 1\nname: A\nkey: a\npath: /a\ncolour: red\n", P::UnknownField, &["colour"], Some(5)),
-        ("localhost: 1\nname: A\nname: B\n", P::Duplicate, &["name"], Some(3)),
-        ("localhost: 1\nname: |\n  A\n", P::UnsupportedYaml("block scalars (| and >)".into()), &[], Some(2)),
-        ("localhost: 1\nname: \"A\n", P::UnterminatedQuote, &[], Some(2)),
-        ("localhost: 1\nname: A\n   key: a\n", P::UnexpectedIndentation, &[], Some(3)),
-        ("localhost: 1\njust words\n", P::ExpectedKeyValue, &[], Some(2)),
+        ("localhost: 1\nname: A\nkey: a\npath: /a\n", P::UnknownField, &["localhost"], Some(1)),
+        ("key: a\npath: /a\n", P::Missing, &["name"], Some(1)),
+        ("name: A\nkey: A B\npath: /a\n", invalid(E::InvalidKey("A B".into())), &["key"], Some(2)),
+        ("name: A\nkey: a\npath: a\n", invalid(E::InvalidProjectPath("a".into())), &["path"], Some(3)),
+        ("name: A\nkey: a\npath: /a\ncolour: red\n", P::UnknownField, &["colour"], Some(4)),
+        ("name: A\nname: B\n", P::Duplicate, &["name"], Some(2)),
+        ("name: |\n  A\n", P::UnsupportedYaml("block scalars (| and >)".into()), &[], Some(1)),
+        ("name: \"A\n", P::UnterminatedQuote, &[], Some(1)),
+        ("name: A\n   key: a\n", P::UnexpectedIndentation, &[], Some(2)),
+        ("just words\n", P::ExpectedKeyValue, &[], Some(1)),
         (
-            "localhost: 1\nname: A\nkey: a\npath: /a\nservices:\n  web:\n    cwd: web\n",
+            "name: A\nkey: a\npath: /a\nservices:\n  web:\n    cwd: web\n",
             P::Missing,
             &["services", "web", "command"],
-            Some(6),
+            Some(5),
         ),
         (
-            "localhost: 1\nname: A\nkey: a\npath: /a\nservices:\n  Web:\n    command: x\n",
+            "name: A\nkey: a\npath: /a\nservices:\n  Web:\n    command: x\n",
             invalid(E::InvalidKey("Web".into())),
             &["services", "Web"],
-            Some(6),
+            Some(5),
         ),
         (
-            "localhost: 1\nname: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    port: 70000\n",
+            "name: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    port: 70000\n",
             invalid(E::InvalidPort(70000)),
             &["services", "web", "port"],
-            Some(8),
+            Some(7),
         ),
         (
-            "localhost: 1\nname: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    port: auto\n",
+            "name: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    port: auto\n",
             P::Expected(ValueKind::Number),
             &["services", "web", "port"],
-            Some(8),
+            Some(7),
         ),
         (
-            "localhost: 1\nname: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    cwd: /abs\n",
+            "name: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    cwd: /abs\n",
             invalid(E::InvalidWorkingDirectory("/abs".into())),
             &["services", "web", "cwd"],
-            Some(8),
+            Some(7),
         ),
         (
-            "localhost: 1\nname: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    start_all: no\n",
+            "name: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    start_all: no\n",
             P::Expected(ValueKind::Boolean),
             &["services", "web", "start_all"],
+            Some(7),
+        ),
+        (
+            "name: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    depends_on:\n      - db\n",
+            P::UnknownDependency("db".into()),
+            &["services", "web", "depends_on"],
             Some(8),
         ),
         (
-            "localhost: 1\nname: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    depends_on:\n      - db\n",
-            P::UnknownDependency("db".into()),
-            &["services", "web", "depends_on"],
-            Some(9),
-        ),
-        (
-            "localhost: 1\nname: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    depends_on: [api]\n  api:\n    command: y\n    depends_on: [web]\n",
+            "name: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    depends_on: [api]\n  api:\n    command: y\n    depends_on: [web]\n",
             invalid(E::DependencyCycle(vec![key("api"), key("web"), key("api")])),
             &["services", "api", "depends_on"],
-            Some(11),
+            Some(10),
         ),
         (
-            "localhost: 1\nname: A\nkey: a\npath: /a\nvariables:\n  9LIVES: x\n",
+            "name: A\nkey: a\npath: /a\nvariables:\n  9LIVES: x\n",
             invalid(E::InvalidEnvironmentVariableName("9LIVES".into())),
             &["variables", "9LIVES"],
+            Some(5),
+        ),
+        (
+            "name: A\nkey: a\npath: /a\nvariables:\n  TOKEN: x\nsecrets:\n  - TOKEN\n",
+            invalid(E::DuplicateVariableName("TOKEN".into())),
+            &["secrets"],
+            Some(7),
+        ),
+        (
+            "name: A\nkey: a\npath: /a\nprofiles:\n  Dev: {}\nactive_profile: Prod\n",
+            P::UnknownProfile("Prod".into()),
+            &["active_profile"],
             Some(6),
         ),
         (
-            "localhost: 1\nname: A\nkey: a\npath: /a\nvariables:\n  TOKEN: x\nsecrets:\n  - TOKEN\n",
-            invalid(E::DuplicateVariableName("TOKEN".into())),
-            &["secrets"],
-            Some(8),
-        ),
-        (
-            "localhost: 1\nname: A\nkey: a\npath: /a\nprofiles:\n  Dev: {}\nactive_profile: Prod\n",
-            P::UnknownProfile("Prod".into()),
-            &["active_profile"],
-            Some(7),
-        ),
-        (
-            "localhost: 1\nname: A\nkey: a\npath: /a\nprofiles:\n  Dev:\n  \" Dev\": {}\n",
+            "name: A\nkey: a\npath: /a\nprofiles:\n  Dev:\n  \" Dev\": {}\n",
             invalid(E::DuplicateProfileName("Dev".into())),
             &["profiles", " Dev"],
-            Some(7),
+            Some(6),
         ),
     ];
     for (yaml, problem, field, line) in cases {
@@ -417,7 +413,7 @@ fn a_project_in_a_wsl_distro_names_it_and_keeps_its_path_as_is() {
     let project =
         library.add_project_on(wsl.clone(), "Shop", key("shop"), "/home/dev/shop", vec![], Origin::MainWindow).unwrap();
     let text = ProjectDocument::from(&project).to_yaml();
-    assert_eq!(text, "localhost: 1\nname: Shop\nkey: shop\nwsl: Ubuntu-24.04\npath: /home/dev/shop\n");
+    assert_eq!(text, "name: Shop\nkey: shop\nwsl: Ubuntu-24.04\npath: /home/dev/shop\n");
 
     let mut document = ProjectDocument::from_yaml(&text).unwrap();
     assert_eq!(document.execution_target(), &wsl);
@@ -430,15 +426,14 @@ fn a_project_in_a_wsl_distro_names_it_and_keeps_its_path_as_is() {
 
 #[test]
 fn rejects_a_wsl_distro_name_that_cant_be_one() {
-    let error = ProjectDocument::from_yaml("localhost: 1\nname: A\nkey: a\nwsl: my distro\npath: /a\n").unwrap_err();
+    let error = ProjectDocument::from_yaml("name: A\nkey: a\nwsl: my distro\npath: /a\n").unwrap_err();
     assert_eq!(error.message(), "Line 4, wsl: “my distro” is not the name of a WSL distro.");
 }
 
 #[test]
 fn imports_into_the_folder_the_review_picked() {
     let fixture = Fixture::new();
-    let mut document =
-        ProjectDocument::from_yaml("localhost: 1\nname: A\nkey: a\npath: /Users/someone-else/a\n").unwrap();
+    let mut document = ProjectDocument::from_yaml("name: A\nkey: a\npath: /Users/someone-else/a\n").unwrap();
     document.set_path("~/Elsewhere/a/");
 
     let imported = fixture.library().import_project(&document, None, Origin::MainWindow).unwrap();

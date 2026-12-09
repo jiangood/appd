@@ -263,11 +263,5 @@ mod tests {
             error.message(),
             "Line 8, services › web › port: 70000 is not a valid port. Use a number from 1 to 65535."
         );
-        let error = LocalhostError::InvalidProjectFile {
-            problem: ProjectFileProblem::NotAProjectFile,
-            field: vec![],
-            line: None,
-        };
-        assert_eq!(error.message(), "This isn’t a localhost project file: it has no “localhost: 1” line.");
     }
 }

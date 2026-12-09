@@ -10,7 +10,6 @@ You can also write a Project file by hand and import it.
 ## Example
 
 ```yaml
-localhost: 1
 name: My SaaS
 key: my-saas
 path: ~/Code/my-saas
@@ -60,7 +59,6 @@ active_profile: Development
 
 | Field | Required | Value |
 |---|---|---|
-| `localhost` | yes | The format version: `1`. A file without it isn't a Project file. |
 | `name` | yes | The display name. |
 | `key` | yes | The Project's Key: lowercase letters and digits in groups separated by single hyphens (`my-saas`), at most 64 characters. Unique among your Projects. |
 | `path` | yes | The Project's folder, absolute. `~` stands for your home folder; export writes it that way. A Windows path (`C:\Code\shop`) for a Project that runs on Windows itself. |
@@ -139,8 +137,8 @@ The import review shows the Project's Services, its environment and the Secrets 
 
 Nothing is ever overwritten without choosing Replace.
 
-## Versions
+## Files from earlier versions
 
-`localhost: 1` is the only format version so far. A file with a newer version than your localhost knows is refused with a message saying so; update localhost to import it.
+Earlier versions wrote a `localhost: 1` line at the top. It is no longer a field of the format, so importing such a file fails on it as an unknown field. Delete that line; the other fields are unchanged.
 
-Fields added to version 1 later, such as `run_before`, are only written when set. A file that has them is refused by an older localhost, which doesn't know them (unknown fields are errors); update localhost there, or remove the fields.
+Fields added later, such as `run_before`, are only written when set. A file that has them is refused by an older localhost, which doesn't know them (unknown fields are errors); update localhost there, or remove the fields.
