@@ -24,7 +24,7 @@ import {
   suggestionDrafts,
   suggestionEdits,
 } from "../editors";
-import { portVariable, projectFolder } from "../targets";
+import { projectFolder } from "../targets";
 import { closeSheet } from "../ui";
 import {
   ChipList,
@@ -36,7 +36,6 @@ import {
   FormCard,
   FormSheet,
   ProjectContext,
-  SwitchRow,
   TextField,
   Working,
   cardRow,
@@ -451,18 +450,6 @@ function SuggestionRow(props: RowProps) {
               />
             )}
           </Field>
-          {draft.port.trim() !== "" && (
-            <SwitchRow
-              title="Port can change"
-              detail={
-                draft.portCanChange
-                  ? `If the port is in use, a run may start on the next free one (passed as ${portVariable(project.target)}).`
-                  : "The port is fixed by the command or a Compose file, so it can’t move."
-              }
-              isOn={draft.portCanChange}
-              onChange={(portCanChange) => onChange({ portCanChange })}
-            />
-          )}
           {draft.isChecked && startsAfter.length > 0 && (
             <Field
               title="Starts after"

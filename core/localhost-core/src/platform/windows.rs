@@ -16,10 +16,12 @@ use std::ptr;
 
 use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
 use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_MORE_DATA, FILETIME, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Globalization::{GetOEMCP, MultiByteToWideChar};
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
 };
 use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
+use windows_sys::Win32::System::Console::GetConsoleOutputCP;
 use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -117,6 +119,26 @@ fn processes() -> Vec<ProcessEntry> {
         found = unsafe { Process32NextW(snapshot.as_raw_handle(), &mut entry) } != 0;
     }
     processes
+}
+
+/// Text written in the console's code page: cmd.exe and most console programs
+/// answer in the system's language (CP936 on a Chinese Windows), not in UTF-8,
+/// since their output isn't a terminal. The console's output code page is what
+/// they wrote with; the system OEM code page stands in when there is none.
+pub(super) fn decode_console(bytes: &[u8]) -> String {
+    let console = unsafe { GetConsoleOutputCP() };
+    let code_page = if console != 0 { console } else { unsafe { GetOEMCP() } };
+    let length = unsafe { MultiByteToWideChar(code_page, 0, bytes.as_ptr(), bytes.len() as i32, ptr::null_mut(), 0) };
+    let mut text = vec![0u16; length.max(0) as usize];
+    let written = if length == 0 {
+        0
+    } else {
+        unsafe { MultiByteToWideChar(code_page, 0, bytes.as_ptr(), bytes.len() as i32, text.as_mut_ptr(), length) }
+    };
+    if written <= 0 {
+        return String::from_utf8_lossy(bytes).into_owned();
+    }
+    String::from_utf16_lossy(&text[..written as usize])
 }
 
 /// Text from UTF-16, up to the first NUL.
@@ -352,7 +374,7 @@ pub(super) fn parents() -> HashMap<Pid, Pid> {
 
 /// What Windows runs and would start again, which localhost never stops:
 /// every Windows service's process, labelled with its services' names, and
-/// (unless localhost itself runs there, e.g. over SSH) every other process
+/// (unless localhost itself runs there) every other process
 /// of session 0, where services live, labelled with its executable's name.
 pub(super) fn managed_jobs() -> HashMap<Pid, String> {
     let mut jobs = services();

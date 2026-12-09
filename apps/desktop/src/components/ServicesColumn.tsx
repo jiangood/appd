@@ -1,14 +1,12 @@
 import { type CSSProperties, useId, useState } from "react";
 import { openFolder, openUrl, restart, start, startAll, stop, stopAll } from "../actions";
-import type { Folder, Id, Project, Service, StatusView } from "../bindings";
-import { machineRef, type MachineRef } from "../editing";
+import type { Folder, Project, Service, StatusView } from "../bindings";
 import { exportProject, requestRemoveService, setActiveProfile, setFavorite } from "../editors";
-import type { ShownMachine } from "../machines";
 import { type CoreView, serviceStatus } from "../core";
 import type { ServiceSelection } from "../selection";
 import { isActive, isManual, isStoppable, isWarning, projectServicesSummary, rowSummary, rowSummaryHelp, serviceRowLabel } from "../status";
 import { SHORTCUTS, shortcutLabel } from "../keyboard";
-import { SERVICE_CONCEPT } from "../onboarding";
+import { SERVICE_CONCEPT } from "../concepts";
 import { showAlert, showSheet } from "../ui";
 import { EmptyState } from "./EmptyState";
 import { ArrowUpRightIcon, LayersIcon, PlayIcon, PlusIcon, StopIcon, TerminalIcon } from "./Icons";
@@ -19,68 +17,34 @@ import { StateGlyph } from "./StateGlyph";
 import { ProjectStats } from "./Stats";
 import styles from "./ServicesColumn.module.css";
 
-/**
- * Where a Project is: this computer (`machineId` null), or another Machine,
- * whose Services are controlled while it is connected, and whose Projects
- * are edited there unless `editProblem` says why not.
- */
-export type Place = {
-  machineId: Id | null;
-  isReachable: boolean;
-  machine?: MachineRef;
-  editProblem?: string | null;
-};
-
-export const thisComputer: Place = { machineId: null, isReachable: true };
-
-/** Where another Machine's Projects are. */
-export function machinePlace(shown: ShownMachine): Place {
-  return {
-    machineId: shown.machine.id,
-    isReachable: shown.isConnected,
-    machine: machineRef(shown),
-    editProblem: shown.editProblem,
-  };
-}
-
-/** Why the Place's Projects can't be changed now; `null` when they can. */
-function editProblem(place: Place): string | null {
-  return place.machineId ? (place.editProblem ?? null) : null;
-}
-
 type Props = {
   project: Project;
   view: CoreView;
   selection: ServiceSelection;
   onSelect: (selection: ServiceSelection) => void;
-  place?: Place;
 };
 
 /** The selected Project's Services with their state and actions, the combined stream on top. */
-export function ServicesColumn({ project, view, selection, onSelect, place = thisComputer }: Props) {
-  const machine = place.machine;
-  const problem = editProblem(place);
+export function ServicesColumn({ project, view, selection, onSelect }: Props) {
   if (project.services.length === 0) {
     return (
       <section className={styles.column} aria-label={`${project.name} services`} data-column="list">
         <EmptyState
           icon={<TerminalIcon size={40} />}
           title="No Services"
-          description={problem ?? (machine ? `${SERVICE_CONCEPT} They run on ${machine.name}.` : SERVICE_CONCEPT)}
+          description={SERVICE_CONCEPT}
         >
-          {!problem && (
-            <>
-              <button
-                className="button accent"
-                onClick={() => showSheet({ kind: "detectServices", projectId: project.id, machine })}
-              >
-                Detect Services…
-              </button>
-              <button className="button" onClick={() => showSheet({ kind: "addService", projectId: project.id, machine })}>
-                Add Service…
-              </button>
-            </>
-          )}
+          <>
+            <button
+              className="button accent"
+              onClick={() => showSheet({ kind: "detectServices", projectId: project.id })}
+            >
+              Detect Services…
+            </button>
+            <button className="button" onClick={() => showSheet({ kind: "addService", projectId: project.id })}>
+              Add Service…
+            </button>
+          </>
         </EmptyState>
       </section>
     );
@@ -134,76 +98,63 @@ export function ServicesColumn({ project, view, selection, onSelect, place = thi
             id={optionId(service.id)}
             isSelected={selection.kind === "service" && selection.serviceId === service.id}
             onSelect={() => onSelect({ kind: "service", serviceId: service.id })}
-            place={place}
           />
         ))}
       </ul>
-      {problem ? (
-        <p className={`${styles.addService} ${styles.editProblem} secondary`}>{problem}</p>
-      ) : (
-        <button
-          className={`${styles.addService} secondary`}
-          onClick={() => showSheet({ kind: "addService", projectId: project.id, machine })}
-        >
-          <PlusIcon size={11} />
-          <span className={styles.addServiceTitle}>Add Service</span>
-          <span className="keyHint">{shortcutLabel(SHORTCUTS.newService)}</span>
-        </button>
-      )}
+      <button
+        className={`${styles.addService} secondary`}
+        onClick={() => showSheet({ kind: "addService", projectId: project.id })}
+      >
+        <PlusIcon size={11} />
+        <span className={styles.addServiceTitle}>Add Service</span>
+        <span className="keyHint">{shortcutLabel(SHORTCUTS.newService)}</span>
+      </button>
     </section>
   );
 }
 
 /**
  * The selected Project's toolbar actions: its Environment Profile once it
- * has one, Start All, Stop All, and the rest in `⋯`. Another Machine's are
- * the same, changed there, without Stats and the folder's actions, which
- * are this computer's.
+ * has one, Start All, Stop All, and the rest in `⋯`.
  */
-export function ProjectActions({ project, view, place = thisComputer }: { project: Project; view: CoreView; place?: Place }) {
+export function ProjectActions({ project, view }: { project: Project; view: CoreView }) {
   const anyStoppable = project.services.some((service) => isStoppable(serviceStatus(view, service.id).state));
   const [showsStats, setShowsStats] = useState(false);
   return (
     <>
-      {(project.profiles ?? []).length > 0 && <ProfileMenu project={project} place={place} />}
+      {(project.profiles ?? []).length > 0 && <ProfileMenu project={project} />}
       <button
         className="button accent"
-        disabled={project.services.length === 0 || !place.isReachable}
+        disabled={project.services.length === 0}
         title={`Start every service except Manual ones (${shortcutLabel(SHORTCUTS.startAll)})`}
-        onClick={() => void startAll(project.id, place.machineId)}
+        onClick={() => void startAll(project.id)}
       >
         <PlayIcon size={11} />
         Start All
       </button>
       <button
         className="button"
-        disabled={!anyStoppable || !place.isReachable}
+        disabled={!anyStoppable}
         title={`Stop All (${shortcutLabel(SHORTCUTS.stopAll)})`}
-        onClick={() => void stopAll(project.id, place.machineId)}
+        onClick={() => void stopAll(project.id)}
       >
         <StopIcon size={11} />
         Stop All
       </button>
-      {place.machineId ? (
-        <Menu label={`More actions for ${project.name}`} items={projectMenuItems(project, true, place)} />
-      ) : (
-        <span className={styles.statsAnchor}>
-          <Menu
-            label={`More actions for ${project.name}`}
-            items={[{ label: "Stats…", onSelect: () => setShowsStats(true) }, "separator", ...projectMenuItems(project, true)]}
-          />
-          {showsStats && <ProjectStats project={project} view={view} onClose={() => setShowsStats(false)} />}
-        </span>
-      )}
+      <span className={styles.statsAnchor}>
+        <Menu
+          label={`More actions for ${project.name}`}
+          items={[{ label: "Stats…", onSelect: () => setShowsStats(true) }, "separator", ...projectMenuItems(project, true)]}
+        />
+        {showsStats && <ProjectStats project={project} view={view} onClose={() => setShowsStats(false)} />}
+      </span>
     </>
   );
 }
 
 /** Switches the active Environment Profile; opens the Environment editor. */
-function ProfileMenu({ project, place }: { project: Project; place: Place }) {
+function ProfileMenu({ project }: { project: Project }) {
   const profiles = project.profiles ?? [];
-  const { machineId, machine } = place;
-  const disabledReason = editProblem(place);
   const active = profiles.find((profile) => profile.id === project.activeProfileID);
   return (
     <Menu
@@ -221,20 +172,17 @@ function ProfileMenu({ project, place }: { project: Project; place: Place }) {
         {
           label: "No Profile",
           isChecked: !active,
-          disabledReason,
-          onSelect: () => void setActiveProfile(project.id, null, machineId),
+          onSelect: () => void setActiveProfile(project.id, null),
         },
         ...profiles.map((profile) => ({
           label: profile.name,
           isChecked: profile.id === active?.id,
-          disabledReason,
-          onSelect: () => void setActiveProfile(project.id, profile.id, machineId),
+          onSelect: () => void setActiveProfile(project.id, profile.id),
         })),
         "separator",
         {
           label: "Edit Environment…",
-          disabledReason,
-          onSelect: () => showSheet({ kind: "environment", projectId: project.id, machine }),
+          onSelect: () => showSheet({ kind: "environment", projectId: project.id }),
         },
       ]}
     />
@@ -243,34 +191,10 @@ function ProfileMenu({ project, place }: { project: Project; place: Place }) {
 
 /**
  * A Project's actions, in the toolbar's `⋯` (with Detect Services…) and the
- * sidebar's context menu. Another Machine's are made there, and say why not
- * while they can't be; its folder isn't one here to open or export to.
+ * sidebar's context menu.
  */
-export function projectMenuItems(project: Project, withDetect = false, place: Place = thisComputer): MenuItem[] {
+export function projectMenuItems(project: Project, withDetect = false): MenuItem[] {
   const projectId = project.id;
-  if (place.machineId) {
-    const { machineId, machine } = place;
-    const disabledReason = editProblem(place);
-    return [
-      { label: "Edit Project…", disabledReason, onSelect: () => showSheet({ kind: "editProject", projectId, machine }) },
-      { label: "Edit Environment…", disabledReason, onSelect: () => showSheet({ kind: "environment", projectId, machine }) },
-      ...(withDetect
-        ? [{ label: "Detect Services…", disabledReason, onSelect: () => showSheet({ kind: "detectServices", projectId, machine }) }]
-        : []),
-      {
-        label: project.isFavorite ? "Unfavorite" : "Favorite",
-        disabledReason,
-        onSelect: () => void setFavorite(project, !project.isFavorite, machineId),
-      },
-      "separator",
-      {
-        label: "Remove Project…",
-        isDestructive: true,
-        disabledReason,
-        onSelect: () => showAlert({ kind: "removeProject", projectId, machine }),
-      },
-    ];
-  }
   return [
     { label: "Edit Project…", onSelect: () => showSheet({ kind: "editProject", projectId }) },
     { label: "Edit Environment…", onSelect: () => showSheet({ kind: "environment", projectId }) },
@@ -295,44 +219,25 @@ type RowProps = {
   id: string;
   isSelected: boolean;
   onSelect: () => void;
-  place: Place;
 };
 
 /** A Service: a rail in its colour, its state, name and Port, its command, and, while selected, its actions. */
-function ServiceRow({ project, service, status, index, id, isSelected, onSelect, place }: RowProps) {
+function ServiceRow({ project, service, status, index, id, isSelected, onSelect }: RowProps) {
   const state = status.state;
   // The active Run's port, which may have moved, else the Service's Port.
   const port = isActive(state) ? (status.run?.port ?? service.port) : service.port;
   const summary = rowSummary(project, service, status);
   const summaryClass = state === "failed" ? styles.failed : isWarning(status) ? styles.warning : "secondary";
-  const problem = editProblem(place);
-  const edit = () => {
-    if (!problem) showSheet({ kind: "editService", serviceId: service.id, machine: place.machine });
-  };
-  const context = useContextMenu(`${service.name} actions`, () =>
-    place.machineId
-      ? [
-          ...stateMenuItems(service, status, place),
-          "separator",
-          { label: "Edit Service…", disabledReason: problem, onSelect: edit },
-          "separator",
-          {
-            label: "Remove Service…",
-            isDestructive: true,
-            disabledReason: problem,
-            onSelect: () => void requestRemoveService(service.id, place.machine ?? null),
-          },
-        ]
-      : [
-          ...stateMenuItems(service, status, place),
-          "separator",
-          { label: "Edit Service…", onSelect: edit },
-          "separator",
-          ...folderMenuItems({ kind: "service", serviceId: service.id }),
-          "separator",
-          { label: "Remove Service…", isDestructive: true, onSelect: () => void requestRemoveService(service.id) },
-        ],
-  );
+  const edit = () => showSheet({ kind: "editService", serviceId: service.id });
+  const context = useContextMenu(`${service.name} actions`, () => [
+    ...stateMenuItems(service, status),
+    "separator",
+    { label: "Edit Service…", onSelect: edit },
+    "separator",
+    ...folderMenuItems({ kind: "service", serviceId: service.id }),
+    "separator",
+    { label: "Remove Service…", isDestructive: true, onSelect: () => void requestRemoveService(service.id) },
+  ]);
   return (
     <li
       id={id}
@@ -354,7 +259,7 @@ function ServiceRow({ project, service, status, index, id, isSelected, onSelect,
         </span>
       </div>
       <div className={`${styles.command} mono secondary`}>{service.commandLine}</div>
-      {isSelected && <ServiceActions service={service} status={status} place={place} />}
+      {isSelected && <ServiceActions service={service} status={status} />}
       <ShortcutBadge kind="services" index={index} />
       {context.menu}
     </li>
@@ -362,9 +267,7 @@ function ServiceRow({ project, service, status, index, id, isSelected, onSelect,
 }
 
 /** Open (or Restart) and Stop while live, Start (and Dismiss when Failed) otherwise; the main one tinted. */
-function ServiceActions({ service, status, place }: { service: Service; status: StatusView; place: Place }) {
-  const machineId = place.machineId;
-  const disabled = !place.isReachable;
+function ServiceActions({ service, status }: { service: Service; status: StatusView }) {
   const act = (action: () => Promise<void>) => (event: React.MouseEvent) => {
     event.stopPropagation();
     void action();
@@ -378,8 +281,7 @@ function ServiceActions({ service, status, place }: { service: Service; status: 
             className="button compact prominent"
             title={`Open ${url} (${shortcutLabel(SHORTCUTS.openUrl)})`}
             aria-label={`Open ${service.name} in Browser`}
-            disabled={disabled}
-            onClick={act(() => openUrl(service.id, machineId))}
+            onClick={act(() => openUrl(service.id))}
           >
             Open <ArrowUpRightIcon size={9} />
           </button>
@@ -388,8 +290,7 @@ function ServiceActions({ service, status, place }: { service: Service; status: 
           className={`button compact ${url ? "" : "prominent"}`}
           title={`Restart (${shortcutLabel(SHORTCUTS.startOrRestart)})`}
           aria-label={`Restart ${service.name}`}
-          disabled={disabled}
-          onClick={act(() => restart(service.id, machineId))}
+          onClick={act(() => restart(service.id))}
         >
           Restart
         </button>
@@ -397,8 +298,7 @@ function ServiceActions({ service, status, place }: { service: Service; status: 
           className="button compact"
           title={`Stop (${shortcutLabel(SHORTCUTS.stop)})`}
           aria-label={`Stop ${service.name}`}
-          disabled={disabled}
-          onClick={act(() => stop(service.id, machineId))}
+          onClick={act(() => stop(service.id))}
         >
           Stop
         </button>
@@ -418,8 +318,7 @@ function ServiceActions({ service, status, place }: { service: Service; status: 
         className="button compact prominent"
         title={`Start (${shortcutLabel(SHORTCUTS.startOrRestart)})`}
         aria-label={`Start ${service.name}`}
-        disabled={disabled}
-        onClick={act(() => start(service.id, null, machineId))}
+        onClick={act(() => start(service.id, null))}
       >
         Start
       </button>
@@ -428,18 +327,16 @@ function ServiceActions({ service, status, place }: { service: Service; status: 
           className="button compact"
           title={`Mark Stopped, keeping the log (${shortcutLabel(SHORTCUTS.stop)})`}
           aria-label={`Dismiss ${service.name}`}
-          disabled={disabled}
-          onClick={act(() => stop(service.id, machineId))}
+          onClick={act(() => stop(service.id))}
         >
           Dismiss
         </button>
       )}
       <button
         className="button compact"
-        title={editProblem(place) ?? "Edit Service"}
+        title="Edit Service"
         aria-label={`Edit ${service.name}…`}
-        disabled={editProblem(place) !== null}
-        onClick={act(async () => showSheet({ kind: "editService", serviceId: service.id, machine: place.machine }))}
+        onClick={act(async () => showSheet({ kind: "editService", serviceId: service.id }))}
       >
         Edit…
       </button>
@@ -448,32 +345,29 @@ function ServiceActions({ service, status, place }: { service: Service; status: 
 }
 
 /** What a Service's context menu offers for its state, like its buttons. */
-function stateMenuItems(service: Service, status: StatusView, place: Place): MenuItem[] {
-  const machineId = place.machineId;
-  if (!place.isReachable) return [];
+function stateMenuItems(service: Service, status: StatusView): MenuItem[] {
   switch (status.state) {
     case "starting":
     case "running":
       return [
-        ...(status.urlToOpen ? [{ label: "Open in Browser", onSelect: () => void openUrl(service.id, machineId) }] : []),
-        { label: "Restart", onSelect: () => void restart(service.id, machineId) },
-        { label: "Stop", onSelect: () => void stop(service.id, machineId) },
+        ...(status.urlToOpen ? [{ label: "Open in Browser", onSelect: () => void openUrl(service.id) }] : []),
+        { label: "Restart", onSelect: () => void restart(service.id) },
+        { label: "Stop", onSelect: () => void stop(service.id) },
       ];
     case "stopping":
       return [];
     default:
       return [
-        { label: "Start", onSelect: () => void start(service.id, null, machineId) },
-        ...(status.state === "failed" ? [{ label: "Dismiss", onSelect: () => void stop(service.id, machineId) }] : []),
+        { label: "Start", onSelect: () => void start(service.id, null) },
+        ...(status.state === "failed" ? [{ label: "Dismiss", onSelect: () => void stop(service.id) }] : []),
       ];
   }
 }
 
-/** Open the folder in the file manager, the editor or a terminal. */
+/** Open the folder in the file manager or a terminal. */
 export function folderMenuItems(folder: Folder): MenuItem[] {
   return [
     { label: "Open in File Manager", onSelect: () => void openFolder(folder, "fileManager") },
-    { label: "Open in Editor", onSelect: () => void openFolder(folder, "editor") },
     { label: "Open in Terminal", onSelect: () => void openFolder(folder, "terminal") },
   ];
 }

@@ -62,7 +62,6 @@ export const SHORTCUTS = {
   stopAll: { code: "Period", shift: true },
   previousService: { code: "BracketLeft" },
   nextService: { code: "BracketRight" },
-  settings: { code: "Comma" },
   keyboardShortcuts: { code: "Slash" },
   closeWindow: { code: "KeyW" },
   quit: { code: "KeyQ" },

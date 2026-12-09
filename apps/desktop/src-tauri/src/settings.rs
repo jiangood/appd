@@ -16,11 +16,6 @@ use crate::bridge::CommandResult;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
-    /// The command that opens a folder in the user's editor, e.g. `code`.
-    /// Picked once; there is no default.
-    pub editor_command: Option<String>,
-    /// Whether a Service may move to a free port when its Port is taken.
-    pub automatic_port_move: bool,
     pub appearance: Appearance,
     /// Points, for the log and the commands in Service rows.
     pub log_font_size: u8,
@@ -46,8 +41,6 @@ pub const LOG_FONT_SIZES: [u8; 6] = [10, 11, 12, 13, 14, 16];
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
-            editor_command: None,
-            automatic_port_move: true,
             appearance: Appearance::System,
             log_font_size: 12,
             launch_at_login: false,
@@ -182,17 +175,13 @@ pub fn settings(state: tauri::State<'_, AppState>) -> Settings {
 #[tauri::command]
 #[specta::specta]
 pub fn save_settings(state: tauri::State<'_, AppState>, settings: Settings) -> CommandResult {
-    let editor_command = settings.editor_command.as_deref().map(str::trim).filter(|command| !command.is_empty());
     let log_font_size = if LOG_FONT_SIZES.contains(&settings.log_font_size) {
         settings.log_font_size
     } else {
         Settings::default().log_font_size
     };
-    let settings = Settings { editor_command: editor_command.map(String::from), log_font_size, ..settings };
+    let settings = Settings { log_font_size, ..settings };
     state.settings.save(settings.clone())?;
-    if let Ok(core) = state.core() {
-        core.targets.set_automatic_port_move(settings.automatic_port_move);
-    }
     Ok(())
 }
 
@@ -220,13 +209,7 @@ mod tests {
         let store = SettingsStore::open(Some(path.clone()));
         assert_eq!(store.get(), Settings::default());
 
-        let changed = Settings {
-            editor_command: Some("code".into()),
-            automatic_port_move: false,
-            appearance: Appearance::Dark,
-            log_font_size: 14,
-            ..Settings::default()
-        };
+        let changed = Settings { appearance: Appearance::Dark, log_font_size: 14, ..Settings::default() };
         store.save(changed.clone()).unwrap();
         assert_eq!(SettingsStore::open(Some(path)).get(), changed);
         let _ = std::fs::remove_dir_all(folder);
@@ -240,7 +223,7 @@ mod tests {
         assert!(!store.has_explained_close());
 
         store.set_explained_close();
-        let changed = Settings { editor_command: Some("code".into()), ..Settings::default() };
+        let changed = Settings { log_font_size: 14, ..Settings::default() };
         store.save(changed.clone()).unwrap();
         let reopened = SettingsStore::open(Some(path));
         assert!(reopened.has_explained_close());
@@ -277,7 +260,7 @@ mod tests {
 
     #[test]
     fn missing_fields_take_their_defaults() {
-        let settings: Settings = serde_json::from_str(r#"{"editorCommand":"zed"}"#).unwrap();
-        assert_eq!(settings, Settings { editor_command: Some("zed".into()), ..Settings::default() });
+        let settings: Settings = serde_json::from_str(r#"{"editorCommand":"zed","automaticPortMove":false}"#).unwrap();
+        assert_eq!(settings, Settings::default());
     }
 }

@@ -2,7 +2,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Id, Key, Listener, MachineProblem, ProjectFileProblem};
+use crate::{Id, Key, Listener, ProjectFileProblem};
 
 /// Every failure the core reports. Clients match on these cases; they are
 /// never flattened into strings inside the core.
@@ -106,30 +106,6 @@ pub enum LocalhostError {
         line: Option<usize>,
     },
 
-    // Machines
-    /// Not something `ssh` can connect to: empty, with spaces, or like an option.
-    InvalidMachineDestination(String),
-    /// Another Machine is already reached at this destination.
-    DuplicateMachine(String),
-    MachineNotFound(Id),
-    /// Another Machine (by name) can't be reached over SSH, or the
-    /// connection to it was lost.
-    MachineUnavailable {
-        machine: String,
-        problem: MachineProblem,
-    },
-    /// The Port can't be forwarded from another Machine: SSH's reason.
-    ForwardFailed {
-        port: u16,
-        reason: String,
-    },
-    /// The other end runs an older localhost, which can't do this.
-    Unsupported,
-    /// The Machine (by name) runs a localhost too old to change its
-    /// Projects from here; they can still be viewed and run.
-    MachineNeedsUpdate {
-        machine: String,
-    },
     /// A folder exists but can't be listed: the system's reason.
     FolderUnreadable {
         path: String,
@@ -203,17 +179,6 @@ impl LocalhostError {
                 format!("{path} was saved by a newer version of localhost (schema {version}).")
             }
             PersistenceFailed { path, reason } => format!("Could not read or write {path}: {reason}"),
-            InvalidMachineDestination(raw) => {
-                format!("“{raw}” isn’t something ssh can connect to. Use a Host from ~/.ssh/config, or user@host.")
-            }
-            DuplicateMachine(destination) => format!("{destination} is already one of your Machines."),
-            MachineNotFound(_) => "The Machine no longer exists.".into(),
-            MachineUnavailable { machine, problem } => problem.message(machine),
-            ForwardFailed { port, reason } => format!("Port {port} couldn’t be forwarded: {reason}."),
-            Unsupported => {
-                "The other Machine runs an older localhost that can’t do this. Update localhost there.".into()
-            }
-            MachineNeedsUpdate { machine } => format!("Update localhost on {machine} to manage its Projects."),
             FolderUnreadable { path, reason } => format!("{path} can’t be opened: {reason}."),
             InvalidProjectFile { problem, field, line } => {
                 let line = line.map(|line| format!("Line {line}"));

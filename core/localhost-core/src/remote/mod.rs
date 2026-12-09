@@ -35,7 +35,6 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 pub use client::Remote;
-pub(crate) use server::forward_batches;
 pub use server::serve;
 
 use crate::{

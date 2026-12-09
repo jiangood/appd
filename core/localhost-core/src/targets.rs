@@ -20,7 +20,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::task::Poll;
 use std::time::SystemTime;
@@ -79,10 +79,7 @@ struct Inner {
     /// Locked before `hub` whenever both are.
     feeds: Mutex<Vec<Feed>>,
     hub: Mutex<Hub>,
-    automatic_port_move: AtomicBool,
     next_source: AtomicU64,
-    /// Where tasks go when a call comes from outside the runtime.
-    runtime: tokio::runtime::Handle,
 }
 
 struct Local {
@@ -143,7 +140,6 @@ impl Targets {
         options: ServiceManagerOptions,
         launcher: Launcher,
     ) -> Targets {
-        let automatic_port_move = AtomicBool::new(options.automatic_port_move);
         let mut library_events = library.events();
         let inner = Arc::new(Inner {
             library,
@@ -154,9 +150,7 @@ impl Targets {
             slots: Mutex::new(HashMap::new()),
             feeds: Mutex::new(Vec::new()),
             hub: Mutex::new(Hub::default()),
-            automatic_port_move,
             next_source: AtomicU64::new(0),
-            runtime: tokio::runtime::Handle::current(),
         });
 
         // Sends changed Projects to every connected target, so a Run there
@@ -334,20 +328,6 @@ impl Targets {
     fn shared_core(&self) -> Option<Remote> {
         let shared = self.inner.connected().into_iter().find(|(target, _)| *target == ExecutionTarget::ThisMachine);
         shared.map(|(_, remote)| remote)
-    }
-
-    /// An app setting, on by default; a target connected later gets it too.
-    /// May be called outside the runtime.
-    pub fn set_automatic_port_move(&self, is_enabled: bool) {
-        self.inner.automatic_port_move.store(is_enabled, Ordering::Relaxed);
-        if let Some(local) = self.inner.local.get() {
-            local.manager.set_automatic_port_move(is_enabled);
-        }
-        for (_, remote) in self.inner.connected() {
-            self.inner.runtime.spawn(async move {
-                let _ = remote.set_automatic_port_move(is_enabled).await;
-            });
-        }
     }
 
     // MARK: Listeners
@@ -624,7 +604,6 @@ impl Inner {
             Link::Remote(connecting) => connecting,
         };
         let remote = connecting.await?;
-        remote.set_automatic_port_move(self.automatic_port_move.load(Ordering::Relaxed)).await?;
         self.send_projects(target, &remote, starting.unwrap_or_default()).await?;
         let orphans = remote.orphans().await?;
         self.attach(remote.subscribe(), Some(target.clone()));

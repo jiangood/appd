@@ -46,7 +46,7 @@ pub fn definitions() -> Vec<Value> {
             "working_directory": { "type": "string", "description": "Where the command runs, relative to the Project's folder, e.g. \"apps/web\". \".\" (the default) is the folder itself." },
             "port": { "type": ["integer", "null"], "minimum": 1, "maximum": 65535, "description": "The TCP port it listens on: it is running once the port accepts connections, and its command gets it as $PORT. Leave out for none." },
             "url": { "type": ["string", "null"], "description": "Where to open it, e.g. \"http://localhost:3000/admin\". Leave out to use http://localhost:<port>." },
-            "port_can_change": { "type": "boolean", "description": "Whether a Run may move to the next free port when the Port is taken. Turn off for commands that ignore $PORT. Default true." },
+            "port_can_change": { "type": "boolean", "description": "Kept for compatibility; Ports are never moved. Default true." },
             "run_before": { "type": ["string", "null"], "description": "A command run first in the same shell, e.g. \"nvm use\" or \"source env.sh\", so what it sets applies to command_line. If it fails, the command doesn't run and the Service fails. Leave out for none." },
             "in_start_all": { "type": "boolean", "description": "Whether start_project starts it. Default true." },
             "dependencies": { "type": "array", "items": { "type": "string" }, "description": "Keys of Services of the same Project that must be running (or have exited) before it starts." },

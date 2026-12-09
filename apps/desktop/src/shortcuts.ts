@@ -15,7 +15,6 @@ import {
   trackBadgeModifiers,
 } from "./keyboard";
 import type { Navigator } from "./palette";
-import type { Place } from "./components/ServicesColumn";
 import type { ServiceSelection } from "./selection";
 import { isStoppable } from "./status";
 import { currentUi, setPaletteOpen, showAlert, showSheet } from "./ui";
@@ -25,9 +24,6 @@ export type ShortcutContext = {
   view: CoreView;
   /** The selected Project; none while Ports is shown. */
   selected: Project | undefined;
-  /** Where the selected Project is, and the view its statuses are in. */
-  place: Place;
-  selectedView: CoreView;
   selection: ServiceSelection;
   setSelection: (selection: ServiceSelection) => void;
   navigator: Navigator;
@@ -40,7 +36,7 @@ export type ShortcutContext = {
  *   selected Project's Services, Ctrl+[ / Ctrl+] the previous / next row.
  * - Ctrl+R starts (or restarts) the selected Service, Ctrl+. stops it,
  *   Ctrl+Shift+O opens its URL; Ctrl+Shift+R / Ctrl+Shift+. Start / Stop All.
- * - Ctrl+N New Project, Ctrl+Shift+N New Service, Ctrl+, Settings, Ctrl+/ Keyboard Shortcuts.
+ * - Ctrl+N New Project, Ctrl+Shift+N New Service, Ctrl+/ Keyboard Shortcuts.
  * - Ctrl+W closes the window (Services keep running), Ctrl+Q quits; these
  *   work under sheets and alerts too.
  * - Across the columns (sidebar → Services → log): → (and ↩ in the sidebar)
@@ -87,41 +83,30 @@ export function useWindowShortcuts(context: ShortcutContext) {
 
 /** Runs the shortcut the event is, if any. */
 function runShortcut(event: KeyboardEvent, context: ShortcutContext): boolean {
-  const { view, selected, selection, setSelection, navigator, place, selectedView } = context;
+  const { view, selected, selection, setSelection, navigator } = context;
   const is = (shortcut: Parameters<typeof isShortcut>[1]) => isShortcut(event, shortcut);
   const service =
     selection.kind === "service" ? selected?.services.find((service) => service.id === selection.serviceId) : undefined;
-  const state = service ? serviceStatus(selectedView, service.id).state : null;
+  const state = service ? serviceStatus(view, service.id).state : null;
   const isLive = state === "starting" || state === "running";
-  const machineId = place.machineId;
-  // Another Machine's controls wait for it to be connected.
-  const canControl = place.isReachable;
 
   if (is(SHORTCUTS.palette)) setPaletteOpen(true);
   else if (is(SHORTCUTS.ports)) navigator.selectPorts();
-  else if (is(SHORTCUTS.settings)) showAlert({ kind: "settings" });
   else if (is(SHORTCUTS.keyboardShortcuts)) showAlert({ kind: "keyboardShortcuts" });
-  // With another Machine's Project selected, they add there, once it can.
-  else if (is(SHORTCUTS.newProject)) {
-    if (!machineId) showSheet({ kind: "addProject" });
-    else if (place.editProblem) showAlert({ kind: "error", message: place.editProblem });
-    else showSheet({ kind: "addProject", machine: place.machine });
-  } else if (is(SHORTCUTS.newService)) {
-    if (selected && machineId && place.editProblem) showAlert({ kind: "error", message: place.editProblem });
-    else if (selected) showSheet({ kind: "addService", projectId: selected.id, machine: place.machine });
+  else if (is(SHORTCUTS.newProject)) showSheet({ kind: "addProject" });
+  else if (is(SHORTCUTS.newService)) {
+    if (selected) showSheet({ kind: "addService", projectId: selected.id });
   } else if (is(SHORTCUTS.startOrRestart)) {
-    if (service && canControl && state !== "stopping") {
-      void (isLive ? restart(service.id, machineId) : start(service.id, null, machineId));
-    }
+    if (service && state !== "stopping") void (isLive ? restart(service.id) : start(service.id, null));
   } else if (is(SHORTCUTS.stop)) {
-    if (service && canControl && (isLive || state === "failed")) void stop(service.id, machineId);
+    if (service && (isLive || state === "failed")) void stop(service.id);
   } else if (is(SHORTCUTS.openUrl)) {
-    if (service && canControl && isLive && serviceStatus(selectedView, service.id).urlToOpen) void openUrl(service.id, machineId);
+    if (service && isLive && serviceStatus(view, service.id).urlToOpen) void openUrl(service.id);
   } else if (is(SHORTCUTS.startAll)) {
-    if (selected && canControl && selected.services.length > 0) void startAll(selected.id, machineId);
+    if (selected && selected.services.length > 0) void startAll(selected.id);
   } else if (is(SHORTCUTS.stopAll)) {
-    const anyStoppable = selected?.services.some((service) => isStoppable(serviceStatus(selectedView, service.id).state));
-    if (selected && canControl && anyStoppable) void stopAll(selected.id, machineId);
+    const anyStoppable = selected?.services.some((service) => isStoppable(serviceStatus(view, service.id).state));
+    if (selected && anyStoppable) void stopAll(selected.id);
   } else if (is(SHORTCUTS.previousService) || is(SHORTCUTS.nextService)) {
     if (selected) setSelection(adjacentRow(selected, selection, is(SHORTCUTS.nextService) ? 1 : -1));
   } else {
@@ -130,9 +115,7 @@ function runShortcut(event: KeyboardEvent, context: ShortcutContext): boolean {
     const index = Number(digit[1]) - 1;
     if (event.altKey) {
       const target = selected?.services[index];
-      // The navigator selects this computer's Projects; another Machine's stays selected.
-      if (selected && target && machineId) setSelection({ kind: "service", serviceId: target.id });
-      else if (selected && target) navigator.selectService(selected.id, target.id);
+      if (selected && target) navigator.selectService(selected.id, target.id);
     } else {
       const target = view.projects[index];
       if (target) navigator.selectProject(target.id);

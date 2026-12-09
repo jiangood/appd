@@ -228,6 +228,20 @@ fn is_inside_on(directory: &str, folder: &str, windows: bool) -> bool {
     }
 }
 
+/// Text from a Run's output bytes that aren't UTF-8: on Windows, the console's
+/// code page, which is what cmd.exe and most console programs write; elsewhere
+/// the invalid bytes become U+FFFD.
+#[cfg(windows)]
+pub(crate) fn decode_console(bytes: &[u8]) -> String {
+    imp::decode_console(bytes)
+}
+
+/// Elsewhere a Run is expected to write UTF-8; what isn't is replaced.
+#[cfg(not(windows))]
+pub(crate) fn decode_console(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
 fn normalized(mut ports: Vec<u16>) -> Vec<u16> {
     ports.sort_unstable();
     ports.dedup();

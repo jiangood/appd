@@ -284,12 +284,6 @@ async addServices(projectId: Id, services: SuggestionEdit[]) : Promise<Result<Se
 }
 },
 /**
- * Whether the command line mentions `$PORT` (`%PORT%` on Windows), so a moved port reaches it.
- */
-async commandLineUsesPort(commandLine: string) : Promise<boolean> {
-    return await TAURI_INVOKE("command_line_uses_port", { commandLine });
-},
-/**
  * Stops the Service, then removes it and its logs.
  */
 async removeService(serviceId: Id) : Promise<Result<null, CommandError>> {
@@ -464,12 +458,11 @@ async saveOnboarding(onboarding: Onboarding) : Promise<void> {
 },
 /**
  * Streams `source` over `batches`: what is buffered first, then new
- * lines; on another Machine (`machine_id`), through its connection.
- * Returns the id to close it with.
+ * lines. Returns the id to close it with.
  */
-async openLog(source: LogSource, machineId: Id | null, batches: TAURI_CHANNEL<LogBatch>) : Promise<Result<number, CommandError>> {
+async openLog(source: LogSource, batches: TAURI_CHANNEL<LogBatch>) : Promise<Result<number, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("open_log", { source, machineId, batches }) };
+    return { status: "ok", data: await TAURI_INVOKE("open_log", { source, batches }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -522,311 +515,17 @@ async takeReveal() : Promise<Reveal | null> {
     return await TAURI_INVOKE("take_reveal");
 },
 /**
- * The Machines as they are, then every change over `events` until the
- * window goes away.
+ * The folder this session reads and writes; `LOCALHOST_STORAGE_ROOT` moves it.
  */
-async subscribeMachines(events: TAURI_CHANNEL<MachineEvent>) : Promise<Result<MachineView[], CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("subscribe_machines", { events }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
+async storageFolder() : Promise<string> {
+    return await TAURI_INVOKE("storage_folder");
 },
 /**
- * Connects to the Machine `ssh` reaches as `destination`, and only once
- * that works keeps it. Fails with why it can't be reached.
+ * Opens that folder in File Explorer, creating it if nothing has been saved yet.
  */
-async addMachine(destination: string, name: string | null) : Promise<Result<Machine, CommandError>> {
+async openStorageFolder() : Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("add_machine", { destination, name }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async renameMachine(machineId: Id, name: string) : Promise<Result<Machine, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("rename_machine", { machineId, name }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Disconnects and forgets the Machine. Nothing changes on it.
- */
-async removeMachine(machineId: Id) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("remove_machine", { machineId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Connects again now: at once if it was waiting, else anew.
- */
-async reconnectMachine(machineId: Id) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("reconnect_machine", { machineId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * The hosts named in `~/.ssh/config`, to suggest as a destination. Only read.
- */
-async sshHosts() : Promise<string[]> {
-    return await TAURI_INVOKE("ssh_hosts");
-},
-async machineStartService(machineId: Id, serviceId: Id) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_start_service", { machineId, serviceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async machineStopService(machineId: Id, serviceId: Id) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_stop_service", { machineId, serviceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async machineRestartService(machineId: Id, serviceId: Id) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_restart_service", { machineId, serviceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async machineStartAll(machineId: Id, projectId: Id) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_start_all", { machineId, projectId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async machineStopAll(machineId: Id, projectId: Id) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_stop_all", { machineId, projectId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Open in Browser: forwards the Service's Port to the same port here,
- * then opens its URL. Fails with `PortConflict` when that port is taken here.
- */
-async machineOpenService(machineId: Id, serviceId: Id) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_open_service", { machineId, serviceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * A folder of the Machine, for the folder picker: its folders, and with
- * `include_files` its files. `None` is the home folder there.
- */
-async machineListDirectory(machineId: Id, path: string | null, showHidden: boolean, includeFiles: boolean) : Promise<Result<DirectoryListing, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_list_directory", { machineId, path, showHidden, includeFiles }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * `path` relative to the Project's folder `base`, e.g. `web` or
- * `../shared`, for a working directory picked on a Machine.
- */
-async relativeFolder(path: string, base: string) : Promise<string | null> {
-    return await TAURI_INVOKE("relative_folder", { path, base });
-},
-async machineSuggestedProjectKey(machineId: Id, name: string, excluding: Id | null) : Promise<Result<Key, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_suggested_project_key", { machineId, name, excluding }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async machineSuggestedServiceKey(machineId: Id, projectId: Id, name: string, excluding: Id | null) : Promise<Result<Key, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_suggested_service_key", { machineId, projectId, name, excluding }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Adds a Project in the Machine's folder `path`, with the reviewed
- * Suggestions as its first Services.
- */
-async machineAddProject(machineId: Id, name: string, key: string, path: string, services: SuggestionEdit[]) : Promise<Result<Project, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_add_project", { machineId, name, key, path, services }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async machineEditProject(machineId: Id, projectId: Id, name: string, key: string, path: string) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_edit_project", { machineId, projectId, name, key, path }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async machineSetFavorite(machineId: Id, projectId: Id, isFavorite: boolean) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_set_favorite", { machineId, projectId, isFavorite }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Stops the Project's Services there, then removes it and their logs. Its
- * folder is not touched.
- */
-async machineRemoveProject(machineId: Id, projectId: Id) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_remove_project", { machineId, projectId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async machineAddService(machineId: Id, projectId: Id, service: ServiceEdit) : Promise<Result<Service, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_add_service", { machineId, projectId, service }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async machineEditService(machineId: Id, serviceId: Id, service: ServiceEdit) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_edit_service", { machineId, serviceId, service }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async machineAddServices(machineId: Id, projectId: Id, services: SuggestionEdit[]) : Promise<Result<Service[], CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_add_services", { machineId, projectId, services }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Stops the Service there, then removes it and its logs.
- */
-async machineRemoveService(machineId: Id, serviceId: Id) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_remove_service", { machineId, serviceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * The Dependencies the Service can't have, and who depends on it.
- */
-async machineServiceRelations(machineId: Id, serviceId: Id) : Promise<Result<ServiceRelations, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_service_relations", { machineId, serviceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Suggestions for a folder of the Machine, scanned there.
- */
-async machineScanFolder(machineId: Id, path: string) : Promise<Result<ServiceSuggestion[], CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_scan_folder", { machineId, path }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async machineScanProject(machineId: Id, projectId: Id) : Promise<Result<ServiceSuggestion[], CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_scan_project", { machineId, projectId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async machineDetectPythonEnvironment(machineId: Id, projectId: Id, workingDirectory: string, commandLine: string) : Promise<Result<string | null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_detect_python_environment", { machineId, projectId, workingDirectory, commandLine }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async machineSaveEnvironment(machineId: Id, projectId: Id, variables: VariableEdit[], profiles: ProfileEdit[], active: number | null) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_save_environment", { machineId, projectId, variables, profiles, active }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async machineSetActiveProfile(machineId: Id, projectId: Id, profileId: Id | null) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_set_active_profile", { machineId, projectId, profileId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * A Secret's value there, to reveal it in the editor. Not kept here.
- */
-async machineSecretValue(machineId: Id, name: string, layer: VariableLayer) : Promise<Result<string | null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_secret_value", { machineId, name, layer }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Reads a Project file of the Machine for the import's review, among the
- * Machine's Projects.
- */
-async machineReadProjectFile(machineId: Id, file: string) : Promise<Result<ImportPreview, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_read_project_file", { machineId, file }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Imports the Machine's Project file into its folder `path` there, read
- * again as Import is pressed.
- */
-async machineImportProject(machineId: Id, file: string, path: string, choice: ImportChoice | null) : Promise<Result<Project, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("machine_import_project", { machineId, file, path, choice }) };
+    return { status: "ok", data: await TAURI_INVOKE("open_storage_folder") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -896,27 +595,6 @@ export type CoreEvent = { kind: "library"; event: ProjectLibraryEvent } |
  */
 { kind: "projectState"; event: ProjectState }
 export type Cycle = { serviceId: Id; message: string }
-export type DirectoryEntry = { name: string; isDirectory: boolean }
-/**
- * A folder as a picker shows it: where it is, its parent, and what it holds.
- */
-export type DirectoryListing = { 
-/**
- * Absolute and standardized.
- */
-path: string; 
-/**
- * `None` at the root.
- */
-parent: string | null; 
-/**
- * The user's home folder, where a picker starts.
- */
-home: string; 
-/**
- * Folders first, then files; each sorted by name, ignoring case.
- */
-entries: DirectoryEntry[] }
 /**
  * A named set of environment variables for a Project (e.g. Development,
  * Testing) applying to all its Services; at most one is active at a time.
@@ -943,7 +621,7 @@ export type Folder =
  * The Service's working directory.
  */
 { kind: "service"; serviceId: Id }
-export type FolderApp = "fileManager" | "terminal" | "editor"
+export type FolderApp = "fileManager" | "terminal"
 /**
  * The identity of a Project, Service, Profile or Run.
  * 
@@ -1173,32 +851,6 @@ export type LocalhostError = { kind: "invalidKey"; detail: string } | { kind: "i
  */
 { kind: "invalidProjectFile"; detail: { problem: ProjectFileProblem; field: string[]; line: number | null } } | 
 /**
- * Not something `ssh` can connect to: empty, with spaces, or like an option.
- */
-{ kind: "invalidMachineDestination"; detail: string } | 
-/**
- * Another Machine is already reached at this destination.
- */
-{ kind: "duplicateMachine"; detail: string } | { kind: "machineNotFound"; detail: Id } | 
-/**
- * Another Machine (by name) can't be reached over SSH, or the
- * connection to it was lost.
- */
-{ kind: "machineUnavailable"; detail: { machine: string; problem: MachineProblem } } | 
-/**
- * The Port can't be forwarded from another Machine: SSH's reason.
- */
-{ kind: "forwardFailed"; detail: { port: number; reason: string } } | 
-/**
- * The other end runs an older localhost, which can't do this.
- */
-{ kind: "unsupported" } | 
-/**
- * The Machine (by name) runs a localhost too old to change its
- * Projects from here; they can still be viewed and run.
- */
-{ kind: "machineNeedsUpdate"; detail: { machine: string } } | 
-/**
  * A folder exists but can't be listed: the system's reason.
  */
 { kind: "folderUnreadable"; detail: { path: string; reason: string } }
@@ -1241,112 +893,6 @@ export type LogSource =
  * The latest Runs of these Services, and any they start later, in one stream.
  */
 { kind: "services"; serviceIds: Id[] }
-/**
- * Another Machine, as this app remembers it.
- */
-export type Machine = { id: Id; 
-/**
- * What the app calls it: by default its destination.
- */
-name: string; 
-/**
- * What `ssh` connects to: a `Host` of `~/.ssh/config`, or `user@host`.
- */
-destination: string }
-export type MachineEvent = 
-/**
- * Every Machine afresh: one was added, removed or renamed, or its
- * state, Projects or statuses changed as a whole.
- */
-{ kind: "machines"; machines: MachineView[] } | 
-/**
- * A Service's state changed there.
- */
-{ kind: "status"; machineId: Id; status: StatusView } | 
-/**
- * Sent after the status that changed it.
- */
-{ kind: "projectState"; machineId: Id; projectState: ProjectState }
-/**
- * Why another Machine can't be reached, as the app explains it.
- */
-export type MachineProblem = 
-/**
- * There is no `ssh` command on this computer.
- */
-{ kind: "sshNotInstalled" } | 
-/**
- * Its host key isn't in `known_hosts` yet. localhost never trusts one
- * on the user's behalf.
- */
-{ kind: "hostKeyNotTrusted" } | 
-/**
- * Its host key differs from the one in `known_hosts`.
- */
-{ kind: "hostKeyChanged" } | 
-/**
- * SSH would have to ask for a password or passphrase, and can't.
- */
-{ kind: "signInNeedsPrompt" } | { kind: "hostNotFound" } | 
-/**
- * The network refused or timed out: SSH's words.
- */
-{ kind: "unreachable"; detail: string } | 
-/**
- * No `localhost` command there, or not on the `PATH` SSH gives.
- */
-{ kind: "notInstalled" } | 
-/**
- * Its localhost has no `localhost remote` (the version it reported, if any).
- */
-{ kind: "tooOld"; detail: string | null } | 
-/**
- * localhost there started but couldn't serve this app, in its own
- * words, e.g. its shared core is another version's.
- */
-{ kind: "cantServe"; detail: string } | 
-/**
- * It was connected and the connection ended.
- */
-{ kind: "lost" } | 
-/**
- * Anything else SSH said, e.g. a mistake in `~/.ssh/config`. Not
- * tried again on its own.
- */
-{ kind: "other"; detail: string }
-/**
- * Where the app is with one Machine.
- */
-export type MachineState = { kind: "notConnected" } | { kind: "connecting" } | 
-/**
- * Connected to the localhost of this version there. Without
- * `manages_projects`, it is too old for its Projects to be changed from
- * here: they are shown and run only.
- */
-{ kind: "connected"; detail: { version: string; managesProjects?: boolean } } | 
-/**
- * Not connected, for this reason. `is_retrying`: another attempt comes
- * on its own.
- */
-{ kind: "unavailable"; detail: { problem: MachineProblem; isRetrying: boolean } }
-/**
- * One Machine as the UI shows it. Its Projects and statuses are those of
- * its last connection, kept while it reconnects.
- */
-export type MachineView = { machine: Machine; state: MachineState; 
-/**
- * How it is, in the core's words: "Connected · localhost 0.5.0", or why not.
- */
-summary: string; isConnected: boolean; 
-/**
- * It waits for the user to connect it again.
- */
-needsUser: boolean; 
-/**
- * Why its Projects can't be added, edited or removed now: it isn't
- * connected, or its localhost is too old. `None` when they can.
- */
-editProblem: string | null; projects: Project[]; statuses: StatusView[]; projectStates: ProjectState[] }
 /**
  * Where the user is in the first run: whether the welcome was finished
  * or skipped, whether the Get started checklist is over (dismissed,
@@ -1703,16 +1249,7 @@ detail: string;
  * offer one Service per Compose service instead of the whole file.
  */
 composeServices?: string[] }
-export type Settings = { 
-/**
- * The command that opens a folder in the user's editor, e.g. `code`.
- * Picked once; there is no default.
- */
-editorCommand: string | null; 
-/**
- * Whether a Service may move to a free port when its Port is taken.
- */
-automaticPortMove: boolean; appearance: Appearance; 
+export type Settings = { appearance: Appearance; 
 /**
  * Points, for the log and the commands in Service rows.
  */

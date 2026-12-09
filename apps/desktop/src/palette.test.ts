@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { viewFromSnapshot } from "./core";
 import { emptyQueryResults, paletteItems, rankItems } from "./palette";
 import { project, service, status } from "./test/fixtures";
-import { currentUi, resetUi } from "./ui";
 
 const commands = vi.hoisted(() => ({ fuzzyScores: vi.fn() }));
 vi.mock("./bindings", () => ({ commands }));
@@ -23,12 +22,10 @@ describe("palette", () => {
       ["Stop Web", "Ctrl+."],
       ["Open Web in Browser", "Ctrl+Shift+O"],
       ["Open Web in Terminal", ""],
-      ["Open Web in Editor", ""],
       ["Web", "Ctrl+Alt+1"],
       ["API", "Ctrl+Alt+2"],
       ["Start All in Shop", "Ctrl+Shift+R"],
       ["Stop All in Shop", "Ctrl+Shift+."],
-      ["Open Shop in Editor", ""],
       ["Open Shop in Terminal", ""],
       ["Open Shop in File Manager", ""],
       ["Blog", "Ctrl+2"],
@@ -50,16 +47,5 @@ describe("palette", () => {
 
     ranked[0].run();
     expect(navigator.selectService).toHaveBeenCalledWith(blog.id, blog.services[0].id);
-  });
-
-  it("offers Show Welcome… and Show Get Started Checklist when typed for", () => {
-    resetUi();
-    const items = paletteItems(view, shop, { kind: "all" }, navigator);
-    const welcome = items.find((item) => item.title === "Show Welcome…")!;
-    const checklist = items.find((item) => item.title === "Show Get Started Checklist")!;
-    expect(welcome.id.startsWith("other:")).toBe(true);
-    expect(checklist.id.startsWith("other:")).toBe(true);
-    welcome.run();
-    expect(currentUi().sheet).toEqual({ kind: "welcome" });
   });
 });

@@ -92,43 +92,9 @@
   color: var(--text-secondary);
 }
 
-/* Another Machine's name, with its Add Project menu. */
-.machineHeading {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 0;
-}
-
-.machineName {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.machineAdd {
-  width: 20px;
-  height: 20px;
-}
-
 .note {
   padding: 4px 8px;
   font-size: 12px;
-}
-
-/* How another Machine is, and Reconnect when it waits for the user. */
-.machineNote {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-}
-
-/* Another Machine's Projects while it isn't connected: shown as they were. */
-.dimmed {
-  opacity: 0.6;
 }
 
 .row {
@@ -164,14 +130,8 @@
 .footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   padding: 8px 10px;
   border-top: 1px solid var(--separator);
-}
-
-.footerButtons {
-  display: flex;
-  gap: 2px;
 }
 
 .running {

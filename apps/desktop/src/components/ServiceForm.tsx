@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  commands,
   type Project,
   type Service,
   type ServiceRelations,
@@ -71,9 +70,7 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
     editing?.port != null ? String(editing.port) : "",
   );
   const [url, setUrl] = useState(editing?.url ?? "");
-  const [portCanChange, setPortCanChange] = useState(
-    editing?.portCanChange ?? true,
-  );
+  const [portCanChange] = useState(editing?.portCanChange ?? true);
   const [variables, setVariables] = useState<VariableDraft[]>(() =>
     editing ? variableDrafts(serviceVariables(editing)) : [],
   );
@@ -87,7 +84,6 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
     cycles: [],
     dependents: [],
   });
-  const [usesPort, setUsesPort] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -98,16 +94,6 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
     });
     // The editor changes with `machine`, which a sheet keeps.
   }, [editing, machine?.id]);
-
-  useEffect(() => {
-    let isCurrent = true;
-    void commands
-      .commandLineUsesPort(commandLine)
-      .then((uses) => isCurrent && setUsesPort(uses));
-    return () => {
-      isCurrent = false;
-    };
-  }, [commandLine]);
 
   const index = editing
     ? project.services.findIndex((service) => service.id === editing.id)
@@ -124,9 +110,6 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
     let footer = `The command gets the port as ${variable}, e.g. “next dev -p ${variable}”. It counts as running once the port accepts connections.`;
     if (variables.some((variable) => variable.name === "PORT"))
       footer += " The PORT variable below is replaced by this port.";
-    if (portCanChange && !usesPort) {
-      footer += ` The command doesn’t mention ${variable}: if it ignores PORT, turn off “Port can change”.`;
-    }
     return footer;
   })();
 
@@ -273,14 +256,6 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
           </Field>
         </FieldRow>
         <FieldHint>{portFooter}</FieldHint>
-        {trimmedPort && (
-          <SwitchRow
-            title="Port can change"
-            detail="If the port is in use, this run may start on the next free one."
-            isOn={portCanChange}
-            onChange={setPortCanChange}
-          />
-        )}
       </FieldGroup>
       <Field
         title="Environment"

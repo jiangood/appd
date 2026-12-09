@@ -9,12 +9,11 @@ appd is a Windows-only fork of [localhost](https://github.com/marcellosso/localh
 - **Start at login**: Settings turns on launching appd at sign-in, optionally running Start All for every Project. Closing the window keeps appd and its Services running in the tray.
 - **Projects and Services**: a Project is a folder; a Service is one long-running command in it (`pnpm dev`, `uv run fastapi dev`, `docker compose up postgres`, `cargo run`). appd runs the command in `cmd.exe` with the user's environment and stops the whole process tree on demand.
 - **Start All and Dependencies**: start every Service in dependency order, wait for each Dependency to be Running or Exited, and stop everything in reverse.
-- **Port readiness**: a Service with a Port counts as Running once the Port accepts connections. If the Port is taken, appd says who holds it and can start on the next free one for that Run.
+- **Port readiness**: a Service with a Port counts as Running once the Port accepts connections. If the Port is taken, appd says who holds it.
 - **Ports view**: every TCP listener on the machine, attributed to a Service, a Project folder, or an Unmanaged Listener.
 - **Logs**: each Run keeps its output in memory and on disk. All services merges the Project's logs, each line prefixed with its Service Key.
 - **Environment and Secrets**: variables on the Project, each Service and an Environment Profile. Any variable can be a Secret, stored in Windows Credential Manager.
 - **Project files**: export a Project to YAML and import it back, with Secret values left out. See [docs/configuration.md](docs/configuration.md).
-- **Machines**: Projects on another computer reached with `ssh` show below this computer's and can be started, stopped and opened from here.
 
 appd is not a bootloader, a CI runner, a production process manager, a Docker Desktop replacement or a terminal emulator. It runs the commands you already use, on your own machine, and never restarts a Service on its own.
 
@@ -66,7 +65,6 @@ The app's own settings live in `%APPDATA%\io.github.jiangood.appd\settings.json`
 
 - **WSL**: not supported. Projects run on Windows itself. A Project file exported from a WSL Project imports as a Windows Project once you choose its folder.
 - **Coding agents**: the app no longer connects Claude Code, Cursor or Codex. The core still builds the `localhost mcp` server from `core/localhost-cli`, but it is not part of the installer.
-- **Machines**: the app can show and control Projects on another computer over `ssh`, but that computer needs the `localhost` command from this repository (`cargo install --path core/localhost-cli`).
 - **Updates**: no updater, no update notices, no update feeds.
 
 ## License

@@ -55,8 +55,6 @@ The code, the UI and the docs use the same words. Use these, and avoid the alter
 | **Suggestion** | A Service proposed by scanning a folder, applied only once the user checks it. | detected service |
 | **Run** | One execution of a Service, launch until its whole process tree has ended. A Service has at most one active Run. | process, session, instance |
 | **Execution Target** | Where a Project's Services run: this Windows machine. | host, runtime, environment, agent |
-| **Machine** | Another computer whose appd/localhost this app shows and controls, reached over the system's `ssh`. Its Projects, Secrets and Runs stay on it. The UI says "Machine" and "Runs on". | host, server, remote, environment |
-| **Forward** | A Port of a Machine made reachable on this computer's loopback, through the SSH connection, so Open in Browser works. Same port number unless that one is taken here. | tunnel, proxy |
 | **Listener** | Any process listening on a TCP port, attributed to a Run, to a Project (its working directory is inside the folder), or to nobody. | port owner |
 | **Unmanaged Listener** | A Listener that belongs to no Run and no Project. appd can show and stop it, never adopt it. | rogue, stray |
 | **Orphan** | A process tree left from a Run of an appd session that ended unexpectedly. Never re-adopted as Running. | zombie, leftover |
@@ -96,7 +94,7 @@ These are product rules, not implementation details. A change that breaks one ne
 
 **Ports**
 - The Port reaches the command only as `PORT=<port>` (`%PORT%` in cmd). appd never rewrites command lines or knows framework flags at runtime.
-- If the Port is taken, a Run may move to the next free port up to +100 that isn't another Service's Port, when the app setting and the Service's "Port can change" allow it. Never for a Service with dependents, or when the holder is inside the same Project. The move lasts for that Run only; the configuration keeps the Port.
+- If the Port is taken, the start Fails with `PortConflict`, naming who holds it; appd never moves a Service to another port.
 - A blocked start shows who holds the port and offers Stop it and start, Start on <next port>, or Cancel.
 - Open in Browser: the configured URL with its port moved to the Run's, else `http://localhost:<port>`, else the first local URL the Run printed (`0.0.0.0` shown as `localhost`).
 - Listeners are scanned on demand and polled about every 2 s only while a view shows them. appd refuses to stop itself, Windows services and Docker's backend.
@@ -118,13 +116,6 @@ These are product rules, not implementation details. A change that breaks one ne
 **Start at login**
 - Settings can start appd when the user signs in, hidden in the tray, and optionally run Start All for every Project. Both are off until the user turns them on. A start at login never shows the main window.
 - The login item goes through `tauri-plugin-autostart`; the app receives `--autostart` and does not open the main window for it.
-
-**Machines**
-- Add Machine connects first: a Machine is kept only once `ssh <destination> localhost remote --stdio` works, otherwise the typed `MachineProblem` says why and what to do next. The SSH host field suggests the `Host`s of `~/.ssh/config`, read only.
-- A lost connection is made again on its own, after 1 s growing to 30 s, or at once when the computer wakes; a problem that won't fix (a host key, a sign-in that needs a prompt, no or an old app there, anything SSH says that appd doesn't recognize) is shown once and waits for Reconnect. Reconnecting never starts or stops a Service.
-- A Machine's Projects show below this computer's and act like them: Start, Stop, Restart, logs, Open in Browser, and add, import, edit, remove and favourite through the same editors. Each change is made by the Machine's core (`Origin::Machine`), with its folders picked in appd's own picker (`ListDirectory`) and scanned there; nothing of them, and no Secret typed here, is stored on this computer. While the Machine isn't connected the editors are disabled and say why; nothing is queued. An older version there answers `Unsupported`, and the app says to update it there.
-- Open in Browser forwards the Port to the same port here first; if that port is taken here, it says so (`PortConflict`) rather than using another.
-- Quitting asks first when Services started from here on another Machine are active: that Machine stops them once the connection ends, unless the app is open on it.
 
 **Detection**
 - Scanning only reads: no network, nothing written. It looks at the root, folders up to two levels deep (skipping dependency, build and hidden folders) and folders detectors declare (workspace packages, Cargo members).
@@ -166,8 +157,7 @@ All state, process management, logs and persistence live in the core, which neve
 | `ProcessTree` | One Run's processes: launch, separate stdout/stderr pipes, stopping the whole Job Object. |
 | `LogStore`, `LogBuffer` | Each Run's output: in-memory buffer and rotated file. |
 | `RunRegistry` | Records active Runs on disk, to find Orphans. |
-| `Targets`, `remote` | Where each Project runs, behind one interface: this machine through the shared core. Merges every target's statuses and events. |
-| `machine` | Other Machines: `Machines` keeps the list (`machines.json`), keeps each connected over an `ssh` ControlMaster running `localhost remote --stdio` there, and mirrors its Projects and statuses for the app; `relay` is that command's side. Its own versioned protocol, which only grows. |
+| `Targets`, `remote` | Where each Project runs, behind one interface: this machine through the shared core. |
 | `remote::shared` | The shared core: the `remote` protocol on a named pipe named after the storage root, started by its first client, one per storage root. Decides which Runs a disconnecting client takes with it. |
 | `listener` | Finds Listeners (`GetExtendedTcpTable`, `/proc`, libproc) and attributes them. |
 | `ProjectScanner` + detectors | Reads a folder and returns Suggestions. |
@@ -206,9 +196,8 @@ The hard-to-reverse choices, and why. Changing one is an issue and a discussion 
 - **cmd.exe, with a fresh environment.** It is everywhere, fast, supports `&&`, runs npm's `.cmd` shims, and is what npm uses. The environment is rebuilt from the registry each start, since a GUI app's inherited one is stale. Stdin is `NUL`, so "Terminate batch job (Y/N)?" never waits.
 - **Windows Runs in Job Objects, stopped with Ctrl-Break.** Windows has no process-group signals; a job holds the whole tree and dies with the core even on a crash. Ctrl-Break needs a shared console, so the core attaches once to a hidden one. A core an agent starts breaks away from the agent's job.
 - **Configuration stored by appd, not in the Project folder.** Writing into users' repos is a surprising side effect. The Project file is the explicit bridge.
-- **Machines through the system's `ssh`, viewed, never merged.** The user already reaches their other computers with `ssh` (keys, agent, `~/.ssh/config`, `ProxyJump`, Tailscale), so appd adds no sign-in, listener or port of its own: one `BatchMode` ControlMaster per Machine runs `localhost remote --stdio` there, and Forwards ride on it, bound to loopback. Host keys are checked as configured and never trusted on the user's behalf. Each Machine keeps its Configuration, Secrets and Runs; changes there are made as `Origin::Machine`, and that Machine's core holds only the Runs the connection started, stopping them when it ends unless an app is open there. Two computers often run different versions, so the Machine protocol is versioned on its own and only grows: unknown requests are answered `Unsupported`, unknown messages skipped.
 - **Pipes, not a PTY.** Keeping stderr distinct matters for failures. The colour hints make up for the missing terminal.
-- **`$PORT`, and moves scoped to one Run.** It is the existing convention, needs no parser and works the same from any client. A moved port never rewrites the configuration.
+- **`$PORT`.** It is the existing convention, needs no parser and works the same from any client. A start never rewrites the configuration.
 - **Run stats sampled on request.** Nothing is sampled unless a stats popover is open (every 1.5 s). The tree includes descendants that left the session. Memory is each platform's honest number.
 - **One release channel: GitHub Releases.** The NSIS installer is built from a tag and attached to the release. No updater, no Homebrew, no npm package, no website: fewer moving parts and nothing to keep in step across channels.
 - **Not sandboxed.** Sandboxes can't run arbitrary host commands or manage Job Objects.

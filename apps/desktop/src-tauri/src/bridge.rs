@@ -64,7 +64,7 @@ pub struct CommandError {
 pub type CommandResult<T = ()> = Result<T, CommandError>;
 
 impl CommandError {
-    /// A failure the app itself words, e.g. about the editor it couldn't open.
+    /// A failure the app itself words, e.g. a folder it couldn't open.
     pub fn new(error: LocalhostError, message: impl Into<String>) -> CommandError {
         CommandError { error, message: message.into() }
     }
@@ -149,7 +149,7 @@ pub fn subscribe(state: tauri::State<'_, AppState>, events: Channel<CoreEvent>) 
 }
 
 /// One subscriber's copy of the state, for the derived Project states: of
-/// this computer's Projects, or another Machine's (`machines`).
+/// The window's view of this computer's Projects.
 pub(crate) struct View {
     pub(crate) projects: Vec<Project>,
     statuses: HashMap<Id, ServiceStatus>,
@@ -161,10 +161,6 @@ impl View {
         let mut view = View { projects, statuses, states: HashMap::new() };
         view.states = view.project_states().into_iter().map(|state| (state.project_id, state.state)).collect();
         view
-    }
-
-    pub(crate) fn statuses(&self) -> &HashMap<Id, ServiceStatus> {
-        &self.statuses
     }
 
     pub(crate) fn status_views(&self) -> Vec<StatusView> {

@@ -1,18 +1,17 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import type { Appearance } from "../bindings";
+import { commands } from "../bindings";
 import { saveSettings, useSettings } from "../settings";
 import { type SettingsSection, showAlert } from "../ui";
-import { Dialog, useModal } from "./Dialog";
-import { CircleHalfIcon, DesktopIcon, GearIcon, GlobeIcon } from "./Icons";
-import { MachinesSettings } from "./MachinesSettings";
+import { useModal } from "./Dialog";
+import { CircleHalfIcon, FolderIcon, GearIcon } from "./Icons";
 import styles from "./SettingsDialog.module.css";
 
 const sections: { id: SettingsSection; title: string; icon: ReactNode }[] = [
   { id: "general", title: "General", icon: <GearIcon size={13} /> },
   { id: "appearance", title: "Appearance", icon: <CircleHalfIcon size={13} /> },
-  { id: "ports", title: "Ports", icon: <GlobeIcon size={13} /> },
-  { id: "machines", title: "Machines", icon: <DesktopIcon size={13} /> },
+  { id: "storage", title: "Storage", icon: <FolderIcon size={13} /> },
 ];
 
 /** The log font sizes offered; settings.rs keeps the same list. */
@@ -65,8 +64,7 @@ export function SettingsDialog({
         <div className={styles.content}>
           {section === "general" && <GeneralSettings />}
           {section === "appearance" && <AppearanceSettings />}
-          {section === "ports" && <PortsSettings />}
-          {section === "machines" && <MachinesSettings />}
+          {section === "storage" && <StorageSettings />}
         </div>
         <button className={`button ${styles.done}`} onClick={onClose}>
           Done
@@ -99,30 +97,9 @@ function SettingsRow({ title, detail, children }: { title: string; detail?: Reac
 }
 
 function GeneralSettings() {
-  const settings = useSettings();
-  const [editor, setEditor] = useState(settings.editorCommand ?? "");
-  const save = () => {
-    if (editor.trim() !== (settings.editorCommand ?? "")) void saveSettings({ editorCommand: editor.trim() || null });
-  };
   return (
     <>
       <SectionHeader title="General" subtitle="How appd works with the rest of your desktop." />
-      <SettingsRow
-        title="Editor"
-        detail="“Open in Editor” runs this command with the folder, in your login shell."
-      >
-        <input
-          className={`${styles.field} mono`}
-          aria-label="Editor command"
-          placeholder="None"
-          value={editor}
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(event) => setEditor(event.target.value)}
-          onBlur={save}
-          onKeyDown={(event) => event.key === "Enter" && save()}
-        />
-      </SettingsRow>
       <LoginSettings />
     </>
   );
@@ -178,7 +155,47 @@ function LoginSettings() {
   );
 }
 
+function StorageSettings() {
+  const [folder, setFolder] = useState<string | null>(null);
 
+  useEffect(() => {
+    let isCurrent = true;
+    void commands.storageFolder().then((path) => {
+      if (isCurrent) setFolder(path);
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, []);
+
+  const open = async () => {
+    const result = await commands.openStorageFolder();
+    if (result.status === "error") showAlert({ kind: "error", message: result.error.message });
+  };
+
+  return (
+    <>
+      <SectionHeader
+        title="Storage"
+        subtitle="Projects, logs and Runs are kept here, never in your project folders."
+      />
+      <SettingsRow
+        title="Data folder"
+        detail={
+          folder ? (
+            <span className={`mono ${styles.path}`}>{folder}</span>
+          ) : (
+            "Reading the folder…"
+          )
+        }
+      >
+        <button className="button" aria-label="Open data folder" onClick={() => void open()}>
+          Open Folder
+        </button>
+      </SettingsRow>
+    </>
+  );
+}
 
 function AppearanceSettings() {
   const settings = useSettings();
@@ -255,70 +272,10 @@ function WindowSketch({ dark }: { dark: boolean }) {
   );
 }
 
-function PortsSettings() {
-  const settings = useSettings();
-  return (
-    <>
-      <SectionHeader title="Ports" subtitle="What happens when a service’s port is already taken." />
-      <SettingsRow
-        title="Start on a free port when a service’s port is in use"
-        detail="The service gets the next free port as its PORT variable for that run; its configured port is kept. Services others depend on, or whose port can’t change, are never moved."
-      >
-        <Switch
-          label="Start on a free port"
-          isOn={settings.automaticPortMove}
-          onChange={(automaticPortMove) => void saveSettings({ automaticPortMove })}
-        />
-      </SettingsRow>
-    </>
-  );
-}
-
 function Switch({ label, isOn, onChange }: { label: string; isOn: boolean; onChange: (isOn: boolean) => void }) {
   return (
     <button className={styles.switch} role="switch" aria-checked={isOn} aria-label={label} onClick={() => onChange(!isOn)}>
       <span />
     </button>
-  );
-}
-
-/** Asked the first time Open in Editor has no editor: saving opens the folder. */
-export function ChooseEditorDialog({ onChosen, onClose }: { onChosen: () => void; onClose: () => void }) {
-  const [editor, setEditor] = useState("");
-  const fieldId = useId();
-  const choose = async () => {
-    if (!editor.trim()) return;
-    onClose();
-    if (await saveSettings({ editorCommand: editor.trim() })) onChosen();
-  };
-  return (
-    <Dialog
-      title="Choose Editor"
-      onCancel={onClose}
-      actions={
-        <>
-          <button className="button" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="button accent" disabled={!editor.trim()} onClick={() => void choose()}>
-            Open
-          </button>
-        </>
-      }
-    >
-      <p>appd opens projects with this command, in your login shell.</p>
-      <input
-        id={fieldId}
-        className={`${styles.field} ${styles.wide} mono`}
-        aria-label="Editor command"
-        placeholder="code"
-        value={editor}
-        spellCheck={false}
-        autoComplete="off"
-        data-autofocus
-        onChange={(event) => setEditor(event.target.value)}
-        onKeyDown={(event) => event.key === "Enter" && void choose()}
-      />
-    </Dialog>
   );
 }

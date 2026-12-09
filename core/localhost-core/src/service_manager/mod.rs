@@ -15,7 +15,6 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::hash::{Hash, Hasher};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, SystemTime};
 
@@ -43,17 +42,38 @@ const DOCKER_DAEMON_ERROR_TEXTS: [&str; 2] =
     ["Cannot connect to the Docker daemon", "failed to connect to the docker API"];
 
 /// What `cmd.exe` prints to stderr for a command it can't find. `cmd /c`
-/// then exits with 1, so the message is the only sign (English Windows only).
+/// then exits with 1, so the message is the only sign: on an English Windows
+/// the sentence is fixed, elsewhere it is translated.
 const COMMAND_NOT_RECOGNIZED_TEXT: &str = "is not recognized as an internal or external command";
 
-/// The failure a Run's output line diagnoses, if any.
-fn diagnosis(line: &OutputLine) -> Option<LocalhostError> {
+/// The failure a Run's output line diagnoses, if any. `command_line` is the
+/// Service's, as launched.
+fn diagnosis(line: &OutputLine, command_line: &str) -> Option<LocalhostError> {
     if DOCKER_DAEMON_ERROR_TEXTS.iter().any(|text| line.text.contains(text)) {
         return Some(LocalhostError::DockerDaemonUnavailable);
     }
-    let is_not_recognized =
-        cfg!(windows) && line.channel == OutputChannel::Stderr && line.text.contains(COMMAND_NOT_RECOGNIZED_TEXT);
-    is_not_recognized.then_some(LocalhostError::CommandNotFound)
+    diagnoses_missing_command(line, command_line).then_some(LocalhostError::CommandNotFound)
+}
+
+/// Whether the line is `cmd.exe` saying it couldn't find the command. It
+/// quotes the command it couldn't run, which is the same in every language:
+/// `'runtime' 不是内部或外部命令…` or `'runtime' is not recognized…`. The
+/// quoted part must be where the command line begins, so no program's own
+/// `'text'` line counts.
+fn diagnoses_missing_command(line: &OutputLine, command_line: &str) -> bool {
+    if !cfg!(windows) || line.channel != OutputChannel::Stderr {
+        return false;
+    }
+    if line.text.contains(COMMAND_NOT_RECOGNIZED_TEXT) {
+        return true;
+    }
+    let Some(after_quote) = line.text.strip_prefix('\'') else {
+        return false;
+    };
+    let Some((quoted, _)) = after_quote.split_once('\'') else {
+        return false;
+    };
+    !quoted.is_empty() && command_line.to_lowercase().starts_with(&quoted.to_lowercase())
 }
 
 /// How a ServiceManager runs Services.
@@ -71,8 +91,6 @@ pub struct ServiceManagerOptions {
     /// How often the Port is checked meanwhile.
     pub port_probe_interval: Duration,
     pub stop_policy: StopPolicy,
-    /// Whether a Run may move to a free port when its Service's Port is taken.
-    pub automatic_port_move: bool,
 }
 
 impl Default for ServiceManagerOptions {
@@ -83,7 +101,6 @@ impl Default for ServiceManagerOptions {
             port_timeout: Duration::from_secs(30),
             port_probe_interval: Duration::from_millis(250),
             stop_policy: StopPolicy::default(),
-            automatic_port_move: true,
         }
     }
 }
@@ -100,7 +117,6 @@ struct Inner {
     logs: Arc<LogStore>,
     run_registry: Arc<RunRegistry>,
     options: ServiceManagerOptions,
-    automatic_port_move: AtomicBool,
     state: Mutex<State>,
 }
 
@@ -144,14 +160,7 @@ impl ServiceManager {
         options: ServiceManagerOptions,
     ) -> ServiceManager {
         let mut events = library.events();
-        let inner = Arc::new(Inner {
-            library,
-            logs,
-            run_registry,
-            automatic_port_move: AtomicBool::new(options.automatic_port_move),
-            options,
-            state: Mutex::new(State::default()),
-        });
+        let inner = Arc::new(Inner { library, logs, run_registry, options, state: Mutex::new(State::default()) });
         // Marks live Runs whose configuration changed. Weak, so the manager
         // can be dropped while the library lives on.
         let weak: Weak<Inner> = Arc::downgrade(&inner);
@@ -192,8 +201,7 @@ impl ServiceManager {
     /// Service stays Starting until they are. If one Fails, the Service Fails
     /// with `DependencyFailed`; if one is stopped meanwhile, it ends Stopped.
     ///
-    /// A Service with a Port whose Port is taken moves to the next free port
-    /// when allowed (see `next_free_port`), else Fails with `PortConflict`.
+    /// A Service with a Port whose Port is taken Fails with `PortConflict`.
     ///
     /// `on_port`: start on this port instead of the Service's Port, for this
     /// Run only. Ignored for a Service without a Port.
@@ -325,11 +333,6 @@ impl ServiceManager {
     }
 
     // MARK: Listeners
-
-    /// Turns automatic port moves on or off (an app setting, on by default).
-    pub fn set_automatic_port_move(&self, is_enabled: bool) {
-        self.inner.automatic_port_move.store(is_enabled, Ordering::Relaxed);
-    }
 
     /// Every Listener on this machine, by first port, attributed to the Run
     /// whose process tree it is in, else to the Project whose folder holds
@@ -505,7 +508,6 @@ impl Inner {
         &self,
         service: &Service,
         configured_port: u16,
-        project: &Project,
         requested_port: Option<u16>,
     ) -> Result<(u16, Option<PortChange>), LocalhostError> {
         let listeners = self.listeners().await;
@@ -519,18 +521,10 @@ impl Inner {
             return Ok((requested, change));
         }
         let (is_taken, holder) = self.holder(configured_port, service.id, &listeners).await;
-        if !is_taken {
-            return Ok((configured_port, None));
+        if is_taken {
+            return Err(LocalhostError::PortConflict { port: configured_port, owner: holder.map(Box::new) });
         }
-        let conflict = || LocalhostError::PortConflict { port: configured_port, owner: holder.clone().map(Box::new) };
-        if !self.can_move_automatically(service, project, holder.as_ref()) {
-            return Err(conflict());
-        }
-        let Some(free_port) = self.next_free_port(configured_port, service.id, &listeners).await else {
-            return Err(conflict());
-        };
-        let reason = PortChangeReason::PortInUse { holder: holder.clone().map(Box::new) };
-        Ok((free_port, Some(PortChange { configured_port, reason })))
+        Ok((configured_port, None))
     }
 
     /// Whether `port` is taken, and by which Listener if localhost can see it.
@@ -544,23 +538,6 @@ impl Inner {
             return (true, None);
         }
         (crate::port_probe::is_accepting(port).await, None)
-    }
-
-    /// Never when it is off, for this Service or app-wide; when dependents may
-    /// expect the Port; or when the holder is inside the same Project,
-    /// likely its own leftover.
-    fn can_move_automatically(&self, service: &Service, project: &Project, holder: Option<&Listener>) -> bool {
-        if !self.automatic_port_move.load(Ordering::Relaxed)
-            || !service.port_can_change
-            || !project.dependents(service.id).is_empty()
-        {
-            return false;
-        }
-        match holder.map(|holder| holder.owner) {
-            Some(ListenerOwner::Project { project_id }) => project_id != project.id,
-            Some(ListenerOwner::Run { service_id, .. }) => project.service(service_id).is_none(),
-            Some(ListenerOwner::Unmanaged) | None => true,
-        }
     }
 
     async fn next_free_port(&self, port: u16, service_id: Id, listeners: &[Listener]) -> Option<u16> {
@@ -791,13 +768,13 @@ impl Inner {
 
         let mut run = Run::new(service_id, origin);
         let mut launch_notes: Vec<String> = Vec::new();
-        let launched: Result<ProcessTree, LocalhostError> = async {
+        let launched: Result<(ProcessTree, String), LocalhostError> = async {
             let (project, service) = self.library.service(service_id)?;
             let variables = self.library.resolved_variables(service_id)?;
             let fingerprint = launch_fingerprint(&service, &project, &variables);
             self.lock().launch_fingerprints.insert(service_id, fingerprint);
             if let Some(port) = service.port {
-                let (port, change) = self.port_for_run(&service, port, &project, requested_port).await?;
+                let (port, change) = self.port_for_run(&service, port, requested_port).await?;
                 (run.port, run.port_change) = (Some(port), change);
             }
             let environment =
@@ -809,11 +786,12 @@ impl Inner {
                 launch_notes.push(format!("Run before: {run_before}"));
                 configuration = configuration.running_first(run_before);
             }
-            ProcessTree::launch(&configuration, self.options.stop_policy)
+            let tree = ProcessTree::launch(&configuration, self.options.stop_policy)?;
+            Ok((tree, service.command_line.clone()))
         }
         .await;
-        let tree = match launched {
-            Ok(tree) => tree,
+        let (tree, command_line) = match launched {
+            Ok(launched) => launched,
             Err(failure) => {
                 self.lock_and(|_, state| record_failed_launch(state, service_id, origin, failure));
                 return self.status(service_id);
@@ -854,7 +832,7 @@ impl Inner {
         });
 
         let run_id = run.id;
-        tokio::spawn(self.clone().follow_output(service_id, run_id, tree.clone()));
+        tokio::spawn(self.clone().follow_output(service_id, run_id, tree.clone(), command_line));
         match run.port {
             Some(port) => {
                 tokio::spawn(self.clone().watch_port(port, service_id, run_id));
@@ -885,7 +863,7 @@ impl Inner {
 
     /// Logs the Run's output, watching it for a local URL and for errors that
     /// explain a failure (`diagnosis`), then how it ended.
-    async fn follow_output(self: Arc<Self>, service_id: Id, run_id: Id, tree: ProcessTree) {
+    async fn follow_output(self: Arc<Self>, service_id: Id, run_id: Id, tree: ProcessTree, command_line: String) {
         let (mut has_detected_url, mut has_diagnosed_failure) = (false, false);
         while let Some(mut lines) = tree.next_output().await {
             for line in &mut lines {
@@ -902,7 +880,7 @@ impl Inner {
                     has_detected_url = true;
                     self.url_detected(url, service_id, run_id);
                 }
-                if !has_diagnosed_failure && let Some(failure) = diagnosis(line) {
+                if !has_diagnosed_failure && let Some(failure) = diagnosis(line, &command_line) {
                     has_diagnosed_failure = true;
                     self.failure_diagnosed(service_id, run_id, failure);
                 }
@@ -1285,4 +1263,28 @@ fn log_notes(exit: &ProcessTreeExit) -> Vec<String> {
     }
     notes.push(exit.termination.summary());
     notes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(windows)]
+    fn a_missing_command_is_diagnosed_in_any_language() {
+        let chinese = OutputLine::new(OutputChannel::Stderr, "'runtime' 不是内部或外部命令，也不是可运行的程序");
+        assert_eq!(diagnosis(&chinese, "runtime/python/python.exe main.py"), Some(LocalhostError::CommandNotFound));
+        let english =
+            OutputLine::new(OutputChannel::Stderr, "'nope' is not recognized as an internal or external command");
+        assert_eq!(diagnosis(&english, "nope"), Some(LocalhostError::CommandNotFound));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_programs_own_quoted_text_is_not_a_missing_command() {
+        let other = OutputLine::new(OutputChannel::Stderr, "'text' is not a number");
+        assert_eq!(diagnosis(&other, "python -c \"print('text')\""), None);
+        let stdout = OutputLine::new(OutputChannel::Stdout, "'nope' is missing");
+        assert_eq!(diagnosis(&stdout, "nope"), None);
+    }
 }

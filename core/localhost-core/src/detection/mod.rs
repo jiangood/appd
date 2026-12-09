@@ -12,7 +12,6 @@ mod grouping;
 mod manifest;
 mod node;
 mod python;
-mod python_environment;
 mod syntax;
 
 use std::collections::{BTreeSet, HashSet};
@@ -26,7 +25,6 @@ pub use compose::ComposeDetector;
 pub use grouping::merge_suggestions;
 pub use node::NodeDetector;
 pub use python::PythonDetector;
-pub use python_environment::{ENVIRONMENT_FOLDER_NAMES, detect_python_environment, runs_in_python_environment};
 pub use syntax::CommandSyntax;
 
 use crate::paths::{expand_tilde, standardize};

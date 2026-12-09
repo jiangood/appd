@@ -12,12 +12,11 @@ mod launch;
 mod lifecycle;
 mod listeners;
 mod logs;
-mod machine_editors;
-mod machines;
 mod palette;
 mod perf;
 mod services;
 mod settings;
+mod storage;
 mod targets;
 mod tray;
 
@@ -26,7 +25,6 @@ pub use targets::DAEMON_ARGUMENT;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use localhost_core::machine::Machines;
 use localhost_core::{
     Launcher, LocalhostError, Origin, ProjectLibrary, SecretStore, ServiceManagerOptions, SystemSecretStore, Targets,
     default_storage_root,
@@ -67,14 +65,14 @@ impl Core {
 /// the app's lifetime.
 pub struct AppState {
     core: Result<Core, LocalhostError>,
-    /// The other Machines, or why their list couldn't be read.
-    machines: Result<Machines, LocalhostError>,
     logs: logs::LogStreams,
     subscriptions: bridge::Subscriptions,
     lifecycle: lifecycle::Lifecycle,
     launch: Mutex<launch::Launch>,
     settings: settings::SettingsStore,
     perf: Option<perf::PerfSettings>,
+    /// Where Projects, logs and Runs are kept; what Settings › Storage shows.
+    storage_root: PathBuf,
 }
 
 impl AppState {
@@ -126,7 +124,6 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             editors::add_service,
             editors::edit_service,
             editors::add_services,
-            editors::command_line_uses_port,
             editors::remove_service,
             editors::service_relations,
             editors::scan_folder,
@@ -154,39 +151,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             perf::finish_perf_run,
             lifecycle::quit_app,
             lifecycle::take_reveal,
-            machines::subscribe_machines,
-            machines::add_machine,
-            machines::rename_machine,
-            machines::remove_machine,
-            machines::reconnect_machine,
-            machines::ssh_hosts,
-            machines::machine_start_service,
-            machines::machine_stop_service,
-            machines::machine_restart_service,
-            machines::machine_start_all,
-            machines::machine_stop_all,
-            machines::machine_open_service,
-            machine_editors::machine_list_directory,
-            machine_editors::relative_folder,
-            machine_editors::machine_suggested_project_key,
-            machine_editors::machine_suggested_service_key,
-            machine_editors::machine_add_project,
-            machine_editors::machine_edit_project,
-            machine_editors::machine_set_favorite,
-            machine_editors::machine_remove_project,
-            machine_editors::machine_add_service,
-            machine_editors::machine_edit_service,
-            machine_editors::machine_add_services,
-            machine_editors::machine_remove_service,
-            machine_editors::machine_service_relations,
-            machine_editors::machine_scan_folder,
-            machine_editors::machine_scan_project,
-            machine_editors::machine_detect_python_environment,
-            machine_editors::machine_save_environment,
-            machine_editors::machine_set_active_profile,
-            machine_editors::machine_secret_value,
-            machine_editors::machine_read_project_file,
-            machine_editors::machine_import_project,
+            storage::storage_folder,
+            storage::open_storage_folder,
         ])
         .events(collect_events![lifecycle::Reveal, launch::OrphansFound])
 }
@@ -203,10 +169,11 @@ pub fn run() {
         .setup(move |app| {
             builder.mount_events(app);
             let launched_at_login = std::env::args().any(|arg| arg == "--autostart");
+            let storage_root = perf.as_ref().map_or_else(storage_root, |settings| settings.root.clone());
             let core = tauri::async_runtime::block_on(async {
                 match &perf {
                     Some(settings) => perf::open_core(settings),
-                    None => Core::open(&storage_root()),
+                    None => Core::open(&storage_root),
                 }
             });
             // Before anything starts, so this session's Runs can't be mistaken
@@ -216,28 +183,18 @@ pub fn run() {
                 Ok(core) if perf.is_none() => core.targets.orphans(),
                 _ => Vec::new(),
             };
-            let is_measuring = perf.is_some();
             let settings = settings::SettingsStore::open(
                 app.path().app_config_dir().ok().map(|folder| folder.join("settings.json")),
             );
-            if let Ok(core) = &core {
-                core.targets.set_automatic_port_move(settings.get().automatic_port_move);
-            }
-            let machines = Machines::open(&storage_root(), Path::new("ssh"));
-            if let (Ok(machines), false) = (&machines, is_measuring) {
-                // Connecting spawns the tasks that keep each one connected.
-                let _runtime = tauri::async_runtime::handle().inner().enter();
-                machines::connect_all(machines);
-            }
             app.manage(AppState {
                 core,
-                machines,
                 logs: logs::LogStreams::default(),
                 subscriptions: bridge::Subscriptions::default(),
                 lifecycle: lifecycle::Lifecycle::default(),
                 launch: launch::Launch::new(orphans),
                 settings,
                 perf,
+                storage_root,
             });
             if let Some(window) = app.get_webview_window(lifecycle::MAIN_WINDOW) {
                 // A start at login stays in the notification area; the tray opens it.

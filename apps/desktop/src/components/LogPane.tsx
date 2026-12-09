@@ -17,19 +17,18 @@ import { type LogPrefix, LogView } from "./LogView";
 import { Menu } from "./Menu";
 import { ServiceDots } from "./ServiceDots";
 import { ServiceStatsButton } from "./Stats";
-import { type Place, serviceColor, thisComputer } from "./ServicesColumn";
+import { serviceColor } from "./ServicesColumn";
 import styles from "./LogPane.module.css";
 
 const FIND = shortcutLabel({ code: "KeyF" });
 
-type Props = { project: Project; view: CoreView; selection: ServiceSelection; place?: Place };
+type Props = { project: Project; view: CoreView; selection: ServiceSelection };
 
 /**
  * The selected Service's latest Run, or every Service of the Project in one
- * stream, on this computer or another Machine.
+ * stream.
  */
-export function LogPane({ project, view, selection, place = thisComputer }: Props) {
-  const machineId = place.machineId;
+export function LogPane({ project, view, selection }: Props) {
   const settings = useSettings();
   const index = selection.kind === "service" ? project.services.findIndex((s) => s.id === selection.serviceId) : -1;
   const service = index >= 0 ? project.services[index] : undefined;
@@ -52,15 +51,11 @@ export function LogPane({ project, view, selection, place = thisComputer }: Prop
     key = `services:${serviceIds.join(",")}:${clearCount}`;
     source = { kind: "services", serviceIds };
   }
-  // A Machine's stream opens again once it has reconnected.
-  const reach = machineId ? `${machineId}:${place.isReachable}` : "here";
-  const buffer = useLog(`${reach}:${key}`, source, machineId);
+  const buffer = useLog(`${key}`, source);
   const linePrefixes = service ? undefined : prefixes(project);
   const isAnyActive = project.services.some((s) => isActive(serviceStatus(view, s.id).state));
 
-  // Another Machine's buffers are cleared there.
   const clearLogs = async () => {
-    if (machineId) return;
     const result = await commands.clearLogs(serviceIds);
     if (result.status === "error") showAlert({ kind: "error", message: result.error.message });
     setClearCount((count) => count + 1);
@@ -96,14 +91,13 @@ export function LogPane({ project, view, selection, place = thisComputer }: Prop
           className={styles.url}
           title={`Open ${status.urlToOpen}`}
           aria-label={`Open ${status.urlToOpen} in Browser`}
-          disabled={!place.isReachable}
-          onClick={() => void openUrl(service.id, machineId)}
+          onClick={() => void openUrl(service.id)}
         >
           <span>{status.urlToOpen.replace(/^http:\/\//, "")}</span>
           <ArrowUpRightIcon size={9} />
         </button>
       )}
-      {!machineId && (status.state === "starting" || status.state === "running") && status.run && !status.run.endedAt && (
+      {(status.state === "starting" || status.state === "running") && status.run && !status.run.endedAt && (
         <ServiceStatsButton service={service} index={index} />
       )}
     </>
@@ -125,7 +119,7 @@ export function LogPane({ project, view, selection, place = thisComputer }: Prop
         onFilter={setFilter}
         filterField={filterField}
         onCopy={() => void copyLog(buffer, filter, linePrefixes)}
-        onClear={machineId ? undefined : () => void clearLogs()}
+        onClear={() => void clearLogs()}
       >
         {header}
       </LogHeader>
@@ -137,7 +131,6 @@ export function LogPane({ project, view, selection, place = thisComputer }: Prop
             failureMessage={status.failureMessage}
             buffer={buffer}
             onHide={() => setHiddenBannerRunId(status.run!.id)}
-            place={place}
           />
         )}
         <div className={styles.log}>
@@ -151,9 +144,9 @@ export function LogPane({ project, view, selection, place = thisComputer }: Prop
           {(service ? !status?.run : buffer.lines.length === 0) && (
             <div className={styles.empty}>
               <p className="secondary">No output yet.</p>
-              {service && status?.state === "stopped" && place.isReachable && (
+              {service && status?.state === "stopped" && (
                 <>
-                  <button className="button accent" title="Start" onClick={() => void start(service.id, null, machineId)}>
+                  <button className="button accent" title="Start" onClick={() => void start(service.id, null)}>
                     <PlayIcon size={11} />
                     Start {service.name}
                   </button>
@@ -166,8 +159,7 @@ export function LogPane({ project, view, selection, place = thisComputer }: Prop
                   <button
                     className="button accent"
                     title="Start All"
-                    disabled={!place.isReachable}
-                    onClick={() => void startAll(project.id, machineId)}
+                    onClick={() => void startAll(project.id)}
                   >
                     <PlayIcon size={11} />
                     Start All

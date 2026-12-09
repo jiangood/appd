@@ -9,35 +9,29 @@ import {
   type Result,
 } from "./bindings";
 import { listenerKey } from "./listeners";
-import { startOnboarding } from "./onboarding";
-import { currentCore } from "./store";
-import { currentUi, setProgress, setStoppingListener, showAlert, showSheet } from "./ui";
+import { currentUi, setProgress, setStoppingListener, showAlert } from "./ui";
 
-// What the main window's buttons do, on this computer or, given its id,
-// another Machine. Failures become an alert; a start blocked by a taken
-// port here becomes the question about it. On another Machine, its row
-// says why it Failed.
+// What the main window's buttons do. Failures become an alert; a start
+// blocked by a taken port becomes the question about it.
 
-export async function start(serviceId: Id, port: number | null = null, machineId: Id | null = null) {
-  if (machineId) report(await commands.machineStartService(machineId, serviceId));
-  else askIfBlocked(await commands.startService(serviceId, port));
+export async function start(serviceId: Id, port: number | null = null, _machineId: Id | null = null) {
+  askIfBlocked(await commands.startService(serviceId, port));
 }
 
-export async function restart(serviceId: Id, machineId: Id | null = null) {
-  if (machineId) report(await commands.machineRestartService(machineId, serviceId));
-  else askIfBlocked(await commands.restartService(serviceId));
+export async function restart(serviceId: Id, _machineId: Id | null = null) {
+  askIfBlocked(await commands.restartService(serviceId));
 }
 
-export async function stop(serviceId: Id, machineId: Id | null = null) {
-  report(await (machineId ? commands.machineStopService(machineId, serviceId) : commands.stopService(serviceId)));
+export async function stop(serviceId: Id, _machineId: Id | null = null) {
+  report(await commands.stopService(serviceId));
 }
 
-export async function startAll(projectId: Id, machineId: Id | null = null) {
-  report(await (machineId ? commands.machineStartAll(machineId, projectId) : commands.startAll(projectId)));
+export async function startAll(projectId: Id, _machineId: Id | null = null) {
+  report(await commands.startAll(projectId));
 }
 
-export async function stopAll(projectId: Id, machineId: Id | null = null) {
-  report(await (machineId ? commands.machineStopAll(machineId, projectId) : commands.stopAll(projectId)));
+export async function stopAll(projectId: Id, _machineId: Id | null = null) {
+  report(await commands.stopAll(projectId));
 }
 
 /** "Stop it and start": stops whatever holds the blocked start's port, then starts the Service. */
@@ -46,17 +40,13 @@ export async function stopHolderAndStart(blocked: BlockedStart) {
   askIfBlocked(await commands.stopHolderAndStart(blocked.serviceId, blocked.holder.listener));
 }
 
-/** Open in Browser; another Machine's Port is forwarded to the same port here first. */
-export async function openUrl(serviceId: Id, machineId: Id | null = null) {
-  report(await (machineId ? commands.machineOpenService(machineId, serviceId) : commands.openServiceUrl(serviceId)));
+/** Open in Browser. */
+export async function openUrl(serviceId: Id, _machineId: Id | null = null) {
+  report(await commands.openServiceUrl(serviceId));
 }
 
-/** Opens the folder in the file manager, a terminal or the editor, asking for the editor first if none is set. */
+/** Opens the folder in the file manager or a terminal. */
 export async function openFolder(folder: Folder, app: FolderApp) {
-  if (app === "editor" && !(await commands.settings()).editorCommand) {
-    showAlert({ kind: "settings", forEditor: () => void openFolder(folder, app) });
-    return;
-  }
   report(await commands.openFolder(folder, app));
 }
 
@@ -75,7 +65,7 @@ export async function stopListener(details: ListenerDetails) {
 
 /**
  * What the user must hear about at launch: unreadable Project files, then
- * Orphans. The first launch also opens the welcome, once.
+ * Orphans.
  */
 export async function runLaunchChecks() {
   const result = await commands.launchChecks();
@@ -83,9 +73,6 @@ export async function runLaunchChecks() {
   const { unreadableFiles, orphans } = result.data;
   if (unreadableFiles.length > 0) showAlert({ kind: "unreadableFiles", files: unreadableFiles });
   if (orphans.length > 0 && !isAskingAboutOrphans()) showAlert({ kind: "orphans", orphans });
-  const core = currentCore();
-  if (core.phase !== "ready") return;
-  if ((await startOnboarding(core.view.projects.length)) && !currentUi().sheet) showSheet({ kind: "welcome" });
 }
 
 /** A target found Orphans as it connected: asks about them, unless the question is already up. */

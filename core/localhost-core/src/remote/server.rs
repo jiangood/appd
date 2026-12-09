@@ -353,11 +353,8 @@ impl Connection {
                 }
                 value(agents.len())
             }
-            Request::SetAutomaticPortMove { is_enabled } => {
-                // An app setting: an agent's or the command's default doesn't override it.
-                if self.client() == Client::App {
-                    manager.set_automatic_port_move(is_enabled);
-                }
+            Request::SetAutomaticPortMove { .. } => {
+                // An app setting from an older version: automatic moves are gone.
                 done()
             }
             Request::Listeners => value(manager.listeners().await),

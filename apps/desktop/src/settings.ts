@@ -5,8 +5,6 @@ import { showAlert } from "./ui";
 
 /** Until the app's settings arrive: the defaults. */
 let current: Settings = {
-  editorCommand: null,
-  automaticPortMove: true,
   appearance: "system",
   logFontSize: 12,
   launchAtLogin: false,

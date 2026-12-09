@@ -83,7 +83,7 @@ Each entry under `services` is keyed by the Service's Key (same rules as the Pro
 | `cwd` | no | `.` | The working directory, relative to the Project's `path` (`web`, `packages/api`, `../shared`). `.` is the Project folder. Absolute paths and `~` aren't allowed. |
 | `port` | no | none | The Service's Port, 1–65535. The command gets the actual port as `$PORT` (`%PORT%` in cmd), and the Service counts as Running once it accepts connections. |
 | `url` | no | none | An `http` or `https` URL for Open in Browser. Its port is replaced by the actual port of the Run. Without one, Open in Browser uses `http://localhost:<port>`. |
-| `port_can_change` | no | `true` | `false`: never start this Service on another port when its Port is taken. |
+| `port_can_change` | no | `true` | Kept for compatibility; appd never starts a Service on another port. |
 | `start_all` | no | `true` | `false`: Start All skips this Service (shown as **Manual** in the app), unless something being started depends on it. |
 | `depends_on` | no | none | Keys of Services of this file that must be Running (or have Exited) before this one starts, as a list. |
 | `variables` | no | none | The Service's own environment variables. |

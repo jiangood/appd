@@ -23,7 +23,7 @@ pub struct PerfSettings {
     lines_per_second: u32,
     seconds: u32,
     #[serde(skip)]
-    root: PathBuf,
+    pub(crate) root: PathBuf,
 }
 
 impl PerfSettings {

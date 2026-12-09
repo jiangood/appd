@@ -90,7 +90,6 @@ pub fn test_options() -> ServiceManagerOptions {
             interrupt_timeout: Duration::from_millis(500),
             terminate_timeout: Duration::from_millis(500),
         },
-        automatic_port_move: true,
     }
 }
 

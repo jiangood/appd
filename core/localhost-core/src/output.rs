@@ -30,7 +30,9 @@ impl OutputChannel {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct OutputLine {
     pub channel: OutputChannel,
-    /// The line without its terminator. Invalid UTF-8 is replaced with U+FFFD.
+    /// The line without its terminator. On Windows, output that isn't UTF-8
+    /// is read as the console's code page; elsewhere invalid UTF-8 is
+    /// replaced with U+FFFD.
     pub text: String,
     #[cfg_attr(feature = "specta", specta(type = crate::SerdeSystemTime))]
     pub timestamp: SystemTime,

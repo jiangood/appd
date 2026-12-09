@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from "react";
 import type { BlockedStart, Id, ImportPreview, ListenerDetails } from "./bindings";
-import type { MachineRef } from "./editing";
 
 /** A question or report over the main window. They are asked one at a time, in order. */
 export type Alert =
@@ -14,34 +13,31 @@ export type Alert =
   | { kind: "unreadableFiles"; files: string[] }
   /** At launch: Services of an earlier session still running. */
   | { kind: "orphans"; orphans: string[] }
-  /** Settings, on `section` if given; `forEditor` when Open in Editor needs one picked first, then retried. */
-  | { kind: "settings"; section?: SettingsSection; forEditor?: () => void }
+  /** Settings, on `section` if given. */
+  | { kind: "settings"; section?: SettingsSection }
   /** Every shortcut, grouped (Ctrl+/). */
   | { kind: "keyboardShortcuts" }
-  /** Removing a Project or Service, which stops it first; on `machine`, there. */
-  | { kind: "removeProject"; projectId: Id; machine?: MachineRef }
-  | { kind: "removeService"; serviceId: Id; dependents: string[]; machine?: MachineRef }
+  /** Removing a Project or Service, which stops it first. */
+  | { kind: "removeProject"; projectId: Id }
+  | { kind: "removeService"; serviceId: Id; dependents: string[] }
   /** A Project file that can't be imported, and why. */
   | { kind: "importFailure"; fileName: string; message: string };
 
 /** The sections of Settings, in the rail's order. */
-export type SettingsSection = "general" | "appearance" | "ports" | "machines";
+export type SettingsSection = "general" | "appearance" | "storage";
 
 /**
- * An editor over the main window, one at a time. With `machine`, it edits
- * that Machine's Projects, there.
+ * An editor over the main window, one at a time.
  */
 export type Sheet =
-  | { kind: "addProject"; machine?: MachineRef }
-  | { kind: "editProject"; projectId: Id; machine?: MachineRef }
-  | { kind: "addService"; projectId: Id; machine?: MachineRef }
-  | { kind: "editService"; serviceId: Id; machine?: MachineRef }
-  | { kind: "detectServices"; projectId: Id; machine?: MachineRef }
-  | { kind: "environment"; projectId: Id; machine?: MachineRef }
-  /** The review step of an import, before anything is saved; `file` is the Machine's with `machine`. */
-  | { kind: "importProject"; file: string; preview: ImportPreview; machine?: MachineRef }
-  /** The first launch's welcome, ending in Add Project…; also Help › Show Welcome…. */
-  | { kind: "welcome" };
+  | { kind: "addProject" }
+  | { kind: "editProject"; projectId: Id }
+  | { kind: "addService"; projectId: Id }
+  | { kind: "editService"; serviceId: Id }
+  | { kind: "detectServices"; projectId: Id }
+  | { kind: "environment"; projectId: Id }
+  /** The review step of an import, before anything is saved. */
+  | { kind: "importProject"; file: string; preview: ImportPreview };
 
 /** The UI's own state, outside the core. */
 export type UiState = {

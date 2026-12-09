@@ -119,10 +119,23 @@ async fn an_unknown_command_exits_with_1_and_says_so_on_stderr() {
     let exit = tree.wait_for_exit().await;
     assert_eq!(exit.termination, Termination::Exited { code: 1 });
     assert!(
-        lines.iter().any(|line| line.channel == OutputChannel::Stderr
-            && line.text.contains("is not recognized as an internal or external command")),
+        lines
+            .iter()
+            .any(|line| line.channel == OutputChannel::Stderr
+                && line.text.contains("definitely-not-a-command-localhost")),
         "{lines:?}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_command_writes_in_its_own_code_page_is_not_replacement_characters() {
+    // cmd.exe answers in the system's language when its output isn't a
+    // terminal: on a Chinese Windows, decoding those bytes as UTF-8 would
+    // turn every character of the message into U+FFFD.
+    let tree = launch("definitely-not-a-command-localhost");
+    let lines = all_lines(&tree).await;
+    assert!(lines.iter().all(|line| !line.text.contains('\u{FFFD}')), "{lines:?}");
+    assert!(lines.iter().any(|line| line.text.contains("definitely-not-a-command-localhost")), "{lines:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

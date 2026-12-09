@@ -70,7 +70,17 @@ pub(crate) fn piece_length(bytes: &[u8]) -> usize {
 
 fn make_line(bytes: &[u8], channel: OutputChannel) -> OutputLine {
     let bytes = bytes.strip_suffix(b"\r").unwrap_or(bytes);
-    OutputLine::new(channel, String::from_utf8_lossy(bytes))
+    OutputLine::new(channel, decode(bytes))
+}
+
+/// A line's text. Commands should write UTF-8, and most do; what isn't is in
+/// the Windows console's code page (cmd.exe says "系统找不到文件" in CP936), so
+/// it is decoded as that rather than shown as U+FFFD.
+fn decode(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_owned(),
+        Err(_) => crate::platform::decode_console(bytes),
+    }
 }
 
 /// Reads `pipe` until it ends or `cancel` turns true, sending each read's lines
@@ -137,6 +147,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn replaces_invalid_utf8() {
         let mut splitter = LineSplitter::default();
         assert_eq!(texts(splitter.push(b"caf\xe9\n", OutputChannel::Stdout)), ["caf\u{FFFD}"]);

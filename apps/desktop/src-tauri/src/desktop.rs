@@ -1,25 +1,19 @@
-//! Open in Browser, File Manager, Terminal and editor. App-level only: the
-//! core knows the folders and the URL, not the apps that open them.
+//! Open in Browser, File Manager and Terminal. App-level only: the core
+//! knows the folders and the URL, not the apps that open them.
 //!
 //! On Linux, URLs and folders go to `xdg-open`. The terminal is `$TERMINAL`,
-//! else `xdg-terminal-exec`, else the first well-known one installed. The
-//! editor is a command the user picks once (no default), run through the
-//! login shell like a Service's command, so it finds what the
-//! user's shell finds. macOS (development builds only) uses `open`.
+//! else `xdg-terminal-exec`, else the first well-known one installed.
+//! macOS (development builds only) uses `open`.
 //!
 //! On Windows, URLs and folders go to Explorer, and the terminal is Windows
-//! Terminal (a console window without it). The editor command runs through
-//! `cmd.exe`.
+//! Terminal (a console window without it).
 
 use std::path::Path;
 use std::process::Stdio;
-use std::time::Duration;
 
 use localhost_core::{ExecutionTarget, Id, LocalhostError, RunEnvironment};
 use serde::Deserialize;
 use specta::Type;
-#[cfg(not(windows))]
-use tokio::process::Command;
 
 use crate::bridge::{CommandError, CommandResult};
 use crate::dialogs::ProjectFolder;
@@ -42,13 +36,7 @@ pub enum Folder {
 pub enum FolderApp {
     FileManager,
     Terminal,
-    Editor,
 }
-
-/// How long an editor command may take to fail before it counts as opened.
-/// A missing command makes the shell exit at once; an editor that stays
-/// open (or hands off to a running one and exits) is fine.
-const EDITOR_CHECK: Duration = Duration::from_secs(3);
 
 /// Opens the Service's URL (see `Service::url_to_open`) in the browser.
 #[tauri::command]
@@ -108,12 +96,6 @@ pub async fn open_folder(state: tauri::State<'_, AppState>, folder: Folder, app:
     match app {
         FolderApp::FileManager => open_in_file_manager(&path),
         FolderApp::Terminal => open_terminal(&folder, &path),
-        FolderApp::Editor => {
-            let Some(editor) = state.settings.get().editor_command else {
-                return Err(CommandError::new(LocalhostError::CommandNotFound, "Choose an editor in Settings first."));
-            };
-            open_in_editor(&editor, &editor_arguments(&path), &path).await
-        }
     }
 }
 
@@ -184,60 +166,6 @@ fn open_terminal(folder: &ProjectFolder, _: &Path) -> CommandResult {
     spawn(program, &arguments, Some(folder))
 }
 
-/// What follows the editor command: the folder as Windows sees it.
-fn editor_arguments(path: &Path) -> Vec<String> {
-    vec![path.to_string_lossy().into_owned()]
-}
-
-/// Runs `<editor> <arguments>` through the login shell (`cmd.exe` on
-/// Windows). Reports a command that isn't found (or can't run) if the shell
-/// says so within `EDITOR_CHECK`.
-async fn open_in_editor(editor: &str, arguments: &[String], folder: &Path) -> CommandResult {
-    let environment = RunEnvironment::current();
-    #[cfg(windows)]
-    let (shell, mut command) = {
-        let quoted: Vec<&str> = arguments.iter().map(String::as_str).collect();
-        windows::cmd(&format!("{editor} {}", windows::cmd_quoted(&quoted)))
-    };
-    #[cfg(not(windows))]
-    let (shell, mut command) = {
-        let shell = RunEnvironment::shell(&environment);
-        let quoted: Vec<String> = arguments.iter().map(|argument| shell_quoted(argument)).collect();
-        let mut command = Command::new(&shell);
-        command.args(["-l", "-c", &format!("{editor} {}", quoted.join(" "))]);
-        (shell, command)
-    };
-    let mut child = command
-        .env_clear()
-        .envs(environment)
-        .current_dir(folder)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|error| launch_failed(&shell, &error))?;
-    // `cmd.exe` exits with 9009 for a command it doesn't know.
-    let not_found = if cfg!(windows) { 9009 } else { 127 };
-    match tokio::time::timeout(EDITOR_CHECK, child.wait()).await {
-        Ok(Ok(status)) if status.code() == Some(not_found) => Err(CommandError::new(
-            LocalhostError::CommandNotFound,
-            format!("The editor command “{editor}” was not found. Check it in Settings."),
-        )),
-        Ok(Ok(status)) if status.code() == Some(126) => Err(CommandError::new(
-            LocalhostError::CommandNotExecutable,
-            format!("The editor command “{editor}” could not be run. Check it in Settings."),
-        )),
-        Ok(_) => Ok(()),
-        Err(_) => {
-            // Still open: collect its exit later, so it never lingers as a zombie.
-            tauri::async_runtime::spawn(async move {
-                let _ = child.wait().await;
-            });
-            Ok(())
-        }
-    }
-}
-
 /// Starts `program` without waiting for it; its exit is collected later.
 /// It gets the environment a Service would, without an AppImage's paths.
 fn spawn(program: &str, arguments: &[&str], folder: Option<&Path>) -> CommandResult {
@@ -264,12 +192,6 @@ fn is_installed(program: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|path| {
         std::env::split_paths(&path).any(|folder| std::fs::symlink_metadata(folder.join(program)).is_ok())
     })
-}
-
-/// `text` in single quotes, for POSIX shells and fish alike.
-#[cfg(not(windows))]
-fn shell_quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 #[cfg(windows)]
@@ -311,38 +233,5 @@ mod windows {
     /// The arguments in double quotes, for `cmd.exe`.
     pub(super) fn cmd_quoted(arguments: &[&str]) -> String {
         arguments.iter().map(|argument| format!("\"{}\"", argument.replace('"', "\"\""))).collect::<Vec<_>>().join(" ")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn uses_the_folder_as_windows_sees_it() {
-        let seen = Path::new(r"C:\Code\shop");
-        assert_eq!(editor_arguments(seen), [r"C:\Code\shop"]);
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn quotes_paths_for_the_shell() {
-        assert_eq!(shell_quoted("/home/me/my app"), "'/home/me/my app'");
-        assert_eq!(shell_quoted("/tmp/it's"), r"'/tmp/it'\''s'");
-    }
-
-    #[cfg(not(windows))]
-    #[tokio::test]
-    async fn reports_an_editor_command_that_does_not_exist() {
-        let folder = std::env::temp_dir();
-        let error = open_in_editor("localhost-no-such-editor", &[], &folder).await.unwrap_err();
-        assert!(matches!(error.error, LocalhostError::CommandNotFound));
-        assert!(error.message.contains("localhost-no-such-editor"));
-    }
-
-    #[cfg(not(windows))]
-    #[tokio::test]
-    async fn an_editor_that_exits_or_stays_open_counts_as_opened() {
-        assert!(open_in_editor("true", &[], &std::env::temp_dir()).await.is_ok());
     }
 }

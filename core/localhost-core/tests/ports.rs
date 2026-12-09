@@ -1,7 +1,7 @@
-//! Readiness on a Port, `PORT`, detected URLs, Listener attribution, port
-//! conflicts and automatic moves, against real processes. Listeners not
-//! started by localhost are process trees launched directly with
-//! `ProcessTree`. The listening process is `nc`, or a Python fixture on Windows (see `commands`).
+//! Readiness on a Port, `PORT`, detected URLs, Listener attribution and port
+//! conflicts, against real processes. Listeners not started by localhost are
+//! process trees launched directly with `ProcessTree`. The listening process is
+//! `nc`, or a Python fixture on Windows (see `commands`).
 
 mod common;
 
@@ -345,49 +345,12 @@ async fn refuses_to_stop_localhost_itself_launchd_jobs_and_docker() {
 // MARK: Port conflicts
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_taken_port_moves_the_run_to_the_next_free_port_saying_why() {
+async fn a_taken_port_fails_the_start_naming_its_owner() {
     let s = Services::new();
     let port = free_port();
     let holder = listen(&s, port, &outside(&s), None).await;
     let held_by = listener_on(&s, port).await;
     let service = nc_service(&s, "web", port);
-    let (_, mut events) = s.manager.subscribe();
-
-    let status = s.manager.start(service.id, None, Origin::MainWindow).await.unwrap();
-    let run = status.run.unwrap();
-    let moved = run.port.unwrap_or_else(|| panic!("the start should move, got {:?} {run:?}", status.state));
-    assert!(moved > port && moved <= port + 100);
-    let Some(PortChange { configured_port, reason: PortChangeReason::PortInUse { holder: Some(reported) } }) =
-        &run.port_change
-    else {
-        panic!("expected a move away from the holder, got {:?}", run.port_change)
-    };
-    assert_eq!(reported.pid, held_by.pid);
-    assert_eq!(*configured_port, port);
-    // The command got the moved port as $PORT.
-    let seen = statuses_until(&mut events, service.id, |s| s.state == ServiceState::Running).await;
-    assert!(!seen.last().unwrap().run.as_ref().unwrap().is_port_unresponsive);
-    // The configuration keeps the Port.
-    assert_eq!(s.library.service(service.id).unwrap().1.port, Some(port));
-    // The log says why.
-    let note = s.logs.lines(run.id).into_iter().find(|line| line.text.starts_with("Port ")).unwrap();
-    assert_eq!(
-        note.text,
-        format!("Port {port} is in use by {} (PID {}): starting on port {moved} instead", held_by.name, held_by.pid)
-    );
-
-    s.manager.stop(service.id, Origin::MainWindow).await.unwrap();
-    holder.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn with_automatic_moves_off_a_taken_port_fails_the_start_naming_its_owner() {
-    let s = Services::new();
-    let port = free_port();
-    let holder = listen(&s, port, &outside(&s), None).await;
-    let held_by = listener_on(&s, port).await;
-    let service = nc_service(&s, "web", port);
-    s.manager.set_automatic_port_move(false);
 
     let status = s.manager.start(service.id, None, Origin::MainWindow).await.unwrap();
 
@@ -447,7 +410,7 @@ async fn a_port_held_inside_the_same_project_is_not_moved_away_from() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_move_skips_ports_configured_for_other_services() {
+async fn the_next_free_port_skips_ports_configured_for_other_services() {
     let s = Services::new();
     let port = free_port();
     let holder = listen(&s, port, &outside(&s), None).await;
@@ -455,10 +418,9 @@ async fn a_move_skips_ports_configured_for_other_services() {
     with_port(&s, "api", SLEEPING, Some(port + 1), true, &[]);
 
     assert!(s.manager.next_free_port(service.id).await.unwrap().is_some_and(|free| free > port + 1));
-    let status = s.manager.start(service.id, None, Origin::MainWindow).await.unwrap();
-    assert!(status.run.unwrap().port.unwrap() > port + 1);
 
-    s.manager.stop(service.id, Origin::MainWindow).await.unwrap();
+    let status = s.manager.start(service.id, None, Origin::MainWindow).await.unwrap();
+    assert_eq!(status.state, ServiceState::Failed);
     holder.stop().await;
 }
 

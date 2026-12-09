@@ -337,13 +337,6 @@ pub fn edit_service(state: tauri::State<'_, AppState>, service_id: Id, service: 
     Ok(())
 }
 
-/// Whether the command line mentions `$PORT` (`%PORT%` on Windows), so a moved port reaches it.
-#[tauri::command]
-#[specta::specta]
-pub fn command_line_uses_port(command_line: String) -> bool {
-    Service::command_line_uses_port(&command_line)
-}
-
 /// Adds the reviewed Suggestions of Detect Services in one save.
 #[tauri::command]
 #[specta::specta]

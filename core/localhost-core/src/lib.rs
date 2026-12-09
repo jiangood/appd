@@ -18,7 +18,6 @@ mod library;
 mod listener;
 mod local_url;
 mod logs;
-pub mod machine;
 mod model;
 mod origin;
 mod output;
@@ -40,9 +39,8 @@ mod yaml;
 
 pub use ansi::{Ansi, AnsiColor, Span, StyledLine, TextStyle};
 pub use detection::{
-    CargoDetector, CommandSyntax, ComposeDetector, ENVIRONMENT_FOLDER_NAMES, NodeDetector, ProjectScanner,
-    PythonDetector, ScannedDirectory, ServiceDetector, ServiceSuggestion, detect_python_environment, merge_suggestions,
-    runs_in_python_environment,
+    CargoDetector, CommandSyntax, ComposeDetector, NodeDetector, ProjectScanner, PythonDetector, ScannedDirectory,
+    ServiceDetector, ServiceSuggestion, merge_suggestions,
 };
 pub use editing::{DirectoryEntry, DirectoryListing, ProfileInput};
 pub use error::LocalhostError;
@@ -53,7 +51,6 @@ pub use library::{KeyClash, ProfileChanges, ProjectChanges, ProjectLibrary, Proj
 pub use listener::{Listener, ListenerKind, ListenerOwner, PortWarning, port_warnings};
 pub use local_url::LocalUrl;
 pub use logs::{LogBuffer, LogStore};
-pub use machine::{Machine, MachineProblem};
 pub use model::{
     EnvironmentProfile, ExecutionTarget, NewService, Project, Service, VariableInput, VariableLayer, VariableValue,
     Variables, free_project_key, service_label, suggested_project_key,
