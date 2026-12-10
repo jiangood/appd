@@ -5,7 +5,7 @@ appd has one release channel: GitHub Releases. Each release carries one Windows 
 ## Cut a release
 
 1. Update the version in `apps/desktop/src-tauri/tauri.conf.json` and `apps/desktop/package.json`. They must match; the installer's name and the app's version come from `tauri.conf.json`.
-2. On `main`, with CI green, commit the version and tag it:
+2. On `main`, commit the version and tag it:
 
    ```powershell
    git tag -a v0.7.0 -m "appd 0.7.0"

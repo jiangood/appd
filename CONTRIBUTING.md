@@ -51,7 +51,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-`cargo test` in `src-tauri` regenerates `apps/desktop/src/bindings.ts` from the core's types. Commit it with the change; CI fails if it is stale.
+`cargo test` in `src-tauri` regenerates `apps/desktop/src/bindings.ts` from the core's types. Commit it with the change.
 
 The MCP integration tests in `core/localhost-cli/tests/` spawn `/bin/sh` and Unix process groups, so they run only on Unix. On Windows, run the core's unit tests and the desktop app's checks.
 
@@ -87,6 +87,5 @@ The core, the CLI and the app then read Projects, logs and Run records from that
 | `core/localhost-cli/` | the `localhost` command and `localhost mcp` |
 | `apps/desktop/` | React + TypeScript UI and the Tauri shell |
 | `docs/configuration.md` | the Project file format |
-| `.github/workflows/ci.yml` | the Windows CI job |
 
 See [AGENTS.md](AGENTS.md) for how the core and the app fit together.

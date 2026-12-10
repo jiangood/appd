@@ -33,7 +33,6 @@ apps/desktop/            the Windows app (Tauri 2)
   src-tauri/             Rust shell hosting the core
   build-appd.ps1         builds the NSIS installer
 docs/configuration.md    the Project file format (user-facing)
-.github/workflows/ci.yml the Windows CI job
 ```
 
 ## Vocabulary
@@ -248,7 +247,7 @@ pnpm build && (cd src-tauri && cargo test && cargo clippy --all-targets -- -D wa
 cd apps/desktop && .\build-appd.ps1   # when the installer itself changed
 ```
 
-Run only what the change touches. `cargo test` in `src-tauri/` regenerates `src/bindings.ts`; commit it, CI fails if it is stale. Try changes without touching real data with `LOCALHOST_STORAGE_ROOT`.
+Run only what the change touches. `cargo test` in `src-tauri/` regenerates `src/bindings.ts`; commit it. Try changes without touching real data with `LOCALHOST_STORAGE_ROOT`.
 
 The core's `localhost-cli` integration tests use `/bin/sh` and Unix process groups, so they don't run on Windows; use the unit tests and the desktop app's checks there.
 

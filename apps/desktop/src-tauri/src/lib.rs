@@ -249,7 +249,7 @@ pub fn run() {
 mod tests {
     use specta_typescript::{BigIntExportBehavior, Typescript};
 
-    /// Writes `src/bindings.ts`. CI fails if that changes the committed file.
+    /// Writes `src/bindings.ts`; commit the changed file with the change.
     #[test]
     fn exports_the_typescript_bindings() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/bindings.ts");
