@@ -66,7 +66,6 @@ fn adds_a_project_together_with_its_reviewed_services_in_one_save() {
     web.port = Some(5173);
     let mut postgres = NewService::new("Postgres", key("postgres"), "docker compose up postgres");
     postgres.port = Some(5432);
-    postgres.port_can_change = false;
 
     let project = fixture
         .library()
@@ -77,7 +76,6 @@ fn adds_a_project_together_with_its_reviewed_services_in_one_save() {
     assert_eq!(keys, ["web", "postgres"]);
     assert_eq!(project.services[0].working_directory, "apps/web");
     assert_eq!(project.services[1].port, Some(5432));
-    assert!(!project.services[1].port_can_change);
     assert_eq!(fixture.library().projects(), [project]);
 }
 

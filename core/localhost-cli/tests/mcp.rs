@@ -459,7 +459,6 @@ fn ports_shows_who_holds_a_services_port() {
     let port = listener.local_addr().unwrap().port();
     let mut new_service = NewService::new("Web", Key::new("web").unwrap(), "true");
     new_service.port = Some(port.into());
-    new_service.port_can_change = false;
     home.library().add_service(project.id, new_service, vec![], vec![], Origin::MainWindow).unwrap();
     let mut client = home.mcp();
 
@@ -625,7 +624,7 @@ fn an_agent_adds_edits_and_removes_projects_and_services_and_the_open_app_shows_
 
     let db = agent.call(
         "create_service",
-        json!({ "project": "acme-shop", "name": "Postgres", "key": "db", "command_line": "docker compose up db", "port": 5432, "port_can_change": false }),
+        json!({ "project": "acme-shop", "name": "Postgres", "key": "db", "command_line": "docker compose up db", "port": 5432 }),
     );
     assert_eq!(db["service"]["key"], "db", "{db:#}");
     let web = agent.call(

@@ -70,7 +70,6 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
     editing?.port != null ? String(editing.port) : "",
   );
   const [url, setUrl] = useState(editing?.url ?? "");
-  const [portCanChange] = useState(editing?.portCanChange ?? true);
   const [variables, setVariables] = useState<VariableDraft[]>(() =>
     editing ? variableDrafts(serviceVariables(editing)) : [],
   );
@@ -143,7 +142,6 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
       commandLine,
       port,
       url,
-      portCanChange,
       variables: variableEdits(variables),
       dependencies,
       isExcludedFromStartAll: isManual,

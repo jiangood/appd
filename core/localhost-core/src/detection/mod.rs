@@ -46,9 +46,6 @@ pub struct ServiceSuggestion {
     pub working_directory: String,
     pub command_line: String,
     pub port: Option<u16>,
-    /// Off when the command line can't take another port (e.g. a port fixed
-    /// in a Compose file or written into the script).
-    pub port_can_change: bool,
     /// Whether the review step checks it by default.
     pub is_recommended: bool,
     /// The file the suggestion comes from, relative to the Project's path,
@@ -79,7 +76,6 @@ impl ServiceSuggestion {
             working_directory: working_directory.to_string(),
             command_line: command_line.into(),
             port: None,
-            port_can_change: true,
             is_recommended,
             found_in,
             detail: detail.into(),
@@ -97,7 +93,6 @@ impl From<ServiceSuggestion> for NewService {
             command_line: suggestion.command_line,
             port: suggestion.port.map(i64::from),
             url: None,
-            port_can_change: suggestion.port_can_change,
             is_excluded_from_start_all: false,
             dependency_keys: Vec::new(),
             run_before: None,

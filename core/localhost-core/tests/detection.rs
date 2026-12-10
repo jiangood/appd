@@ -162,7 +162,6 @@ fn package_json_scripts_use_the_lockfiles_package_manager_and_pass_port_to_vite(
     assert_eq!(dev.working_directory, ".");
     assert_eq!(dev.command_line, "pnpm run dev --port $PORT");
     assert_eq!(dev.port, Some(5173));
-    assert!(dev.port_can_change);
     assert!(dev.is_recommended);
     assert_eq!(dev.found_in, "package.json");
     assert_eq!(dev.detail, "\"dev\": vite");
@@ -220,16 +219,14 @@ fn start_is_checked_when_there_is_no_dev_script() {
 }
 
 #[test]
-fn a_port_written_into_the_script_is_kept_and_cant_move() {
+fn a_port_written_into_the_script_is_kept() {
     let found = suggestions(&[(
         "package.json",
         &scripts(&[("dev", "vite --port 3001"), ("storybook", "storybook dev -p 6006")]),
     )]);
     assert_eq!(found[0].command_line, "npm run dev");
     assert_eq!(found[0].port, Some(3001));
-    assert!(!found[0].port_can_change);
     assert_eq!(found[1].port, Some(6006));
-    assert!(!found[1].port_can_change);
 }
 
 #[test]
@@ -237,7 +234,6 @@ fn a_script_that_already_passes_port_gets_the_default_port_without_another_flag(
     let found = suggestions(&[("package.json", &scripts(&[("dev", "astro dev --port $PORT")]))]);
     assert_eq!(found[0].command_line, "npm run dev");
     assert_eq!(found[0].port, Some(4321));
-    assert!(found[0].port_can_change);
 }
 
 #[test]
@@ -360,7 +356,7 @@ volumes:
     assert_eq!(each[0].working_directory, ".");
     assert_eq!(each[0].detail, "Compose service · postgres:16");
     assert_eq!(each[0].compose_services, ["postgres"]);
-    assert!(found.iter().all(|s| !s.port_can_change && s.found_in == "compose.yaml"));
+    assert!(found.iter().all(|s| s.found_in == "compose.yaml"));
 }
 
 #[test]
@@ -380,7 +376,7 @@ fn a_compose_file_with_several_services_is_suggested_as_one_infra_service() {
     assert_eq!(infra.compose_services, ["postgres", "temporal", "elasticmq"]);
     assert_eq!(infra.detail, "Compose file · 3 services");
     // Only postgres publishes a port, so Infra is up once postgres is.
-    assert_eq!((infra.port, infra.port_can_change), (Some(5432), false));
+    assert_eq!(infra.port, Some(5432));
 
     let backend = checked[1];
     assert_eq!((backend.name.as_str(), backend.key.as_str()), ("Infra (backend)", "infra-backend"));
@@ -393,7 +389,6 @@ fn suggestion(name: &str, command_line: &str, port: Option<u16>) -> ServiceSugge
     found.name = name.into();
     found.command_line = command_line.into();
     found.port = port;
-    found.port_can_change = true;
     found.found_in = "compose.yaml".into();
     found
 }
@@ -433,7 +428,7 @@ fn merging_other_suggestions_keeps_the_first_command_line_to_edit() {
     let merged = merge_suggestions(&[api.clone(), worker, elsewhere]).unwrap();
     assert_eq!((merged.name.as_str(), merged.command_line.as_str()), ("api", api.command_line.as_str()));
     assert_eq!(merged.detail, "Merged · api, worker, db");
-    assert_eq!((merged.port, merged.port_can_change), (Some(8000), true));
+    assert_eq!(merged.port, Some(8000));
     assert!(merged.compose_services.is_empty());
 }
 
@@ -633,5 +628,5 @@ fn a_pnpm_fastapi_compose_monorepo_yields_ready_to_start_suggestions() {
 fn a_suggestion_becomes_a_new_service_with_its_port() {
     let found = suggestions(&[("compose.yaml", "services:\n  db:\n    image: postgres\n    ports: [\"5432:5432\"]\n")]);
     let new = NewService::from(found[0].clone());
-    assert_eq!((new.key.as_str(), new.port, new.port_can_change), ("db", Some(5432), false));
+    assert_eq!((new.key.as_str(), new.port), ("db", Some(5432)));
 }

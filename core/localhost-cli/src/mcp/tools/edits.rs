@@ -46,7 +46,6 @@ pub fn definitions() -> Vec<Value> {
             "working_directory": { "type": "string", "description": "Where the command runs, relative to the Project's folder, e.g. \"apps/web\". \".\" (the default) is the folder itself." },
             "port": { "type": ["integer", "null"], "minimum": 1, "maximum": 65535, "description": "The TCP port it listens on: it is running once the port accepts connections, and its command gets it as $PORT. Leave out for none." },
             "url": { "type": ["string", "null"], "description": "Where to open it, e.g. \"http://localhost:3000/admin\". Leave out to use http://localhost:<port>." },
-            "port_can_change": { "type": "boolean", "description": "Kept for compatibility; Ports are never moved. Default true." },
             "run_before": { "type": ["string", "null"], "description": "A command run first in the same shell, e.g. \"nvm use\" or \"source env.sh\", so what it sets applies to command_line. If it fails, the command doesn't run and the Service fails. Leave out for none." },
             "in_start_all": { "type": "boolean", "description": "Whether start_project starts it. Default true." },
             "dependencies": { "type": "array", "items": { "type": "string" }, "description": "Keys of Services of the same Project that must be running (or have exited) before it starts." },
@@ -254,7 +253,6 @@ impl Tools {
             command_line,
             port: port(arguments)?.flatten(),
             url: url(arguments)?.flatten(),
-            port_can_change: optional_bool(arguments, "port_can_change")?.unwrap_or(true),
             is_excluded_from_start_all: !optional_bool(arguments, "in_start_all")?.unwrap_or(true),
             dependency_keys: Vec::new(),
             run_before: optional_text(arguments, "run_before")?.flatten(),
@@ -279,7 +277,6 @@ impl Tools {
             is_excluded_from_start_all: optional_bool(arguments, "in_start_all")?.map(|included| !included),
             port: port(arguments)?,
             url: url(arguments)?,
-            port_can_change: optional_bool(arguments, "port_can_change")?,
             run_before: optional_text(arguments, "run_before")?,
         };
         let service = self.library.edit_service(service.id, changes, Origin::Agent)?;
@@ -449,7 +446,6 @@ fn service_value(project: &Project, service: &Service) -> Value {
         "workingDirectory": service.working_directory,
         "port": service.port,
         "url": service.url,
-        "portCanChange": service.port_can_change,
         "dependencies": service.dependencies.iter().filter_map(key).collect::<Vec<_>>(),
         "inStartAll": !service.is_excluded_from_start_all,
         "env": service.environment,

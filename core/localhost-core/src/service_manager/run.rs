@@ -209,7 +209,6 @@ mod tests {
             is_excluded_from_start_all: false,
             port,
             url: url.map(String::from),
-            port_can_change: true,
             run_before: None,
         }
     }

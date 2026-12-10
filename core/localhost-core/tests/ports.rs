@@ -88,22 +88,14 @@ fn port_options(port_timeout: Duration) -> ServiceManagerOptions {
     ServiceManagerOptions { port_timeout, ..test_options() }
 }
 
-fn with_port(
-    s: &Services,
-    raw: &str,
-    command_line: &str,
-    port: Option<u16>,
-    can_change: bool,
-    deps: &[&Service],
-) -> Service {
+fn with_port(s: &Services, raw: &str, command_line: &str, port: Option<u16>, deps: &[&Service]) -> Service {
     let mut new = NewService::new(raw, key(raw), command_line);
     new.port = port.map(i64::from);
-    new.port_can_change = can_change;
     s.add(new, vec![], deps.iter().map(|d| d.id).collect())
 }
 
 fn nc_service(s: &Services, raw: &str, port: u16) -> Service {
-    with_port(s, raw, &listening(PORT), Some(port), true, &[])
+    with_port(s, raw, &listening(PORT), Some(port), &[])
 }
 
 /// Starts a process tree listening on `port` that localhost doesn't run, in
@@ -155,7 +147,7 @@ fn outside(s: &Services) -> std::path::PathBuf {
 async fn with_a_port_stays_starting_until_the_port_accepts_connections() {
     let s = Services::new();
     let port = free_port();
-    let service = with_port(&s, "web", &listening_after(0.6, PORT), Some(port), true, &[]);
+    let service = with_port(&s, "web", &listening_after(0.6, PORT), Some(port), &[]);
     let (_, mut events) = s.manager.subscribe();
 
     let started = Instant::now();
@@ -174,7 +166,7 @@ async fn a_port_that_never_opens_times_out_to_running_with_a_warning_cleared_onc
     let s = Services::new();
     let port = free_port();
     // Opens well after the timeout, however slow the machine is.
-    let service = with_port(&s, "web", &listening_after(3.0, PORT), Some(port), true, &[]);
+    let service = with_port(&s, "web", &listening_after(3.0, PORT), Some(port), &[]);
     let manager = s.manager_with(port_options(Duration::from_millis(800)));
     let (_, mut events) = manager.subscribe();
     manager.start(service.id, None, Origin::MainWindow).await.unwrap();
@@ -197,7 +189,7 @@ async fn a_port_that_never_opens_times_out_to_running_with_a_warning_cleared_onc
 async fn a_service_listening_on_ipv6_loopback_only_counts_as_accepting() {
     let s = Services::new();
     let port = free_port();
-    let service = with_port(&s, "web", &listening_on_ipv6_loopback(PORT), Some(port), true, &[]);
+    let service = with_port(&s, "web", &listening_on_ipv6_loopback(PORT), Some(port), &[]);
     let (_, mut events) = s.manager.subscribe();
     s.manager.start(service.id, None, Origin::MainWindow).await.unwrap();
 
@@ -364,11 +356,11 @@ async fn a_taken_port_fails_the_start_naming_its_owner() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_service_whose_port_cant_change_is_not_moved() {
+async fn a_taken_port_fails_the_start_and_the_service_is_not_moved() {
     let s = Services::new();
     let port = free_port();
     let holder = listen(&s, port, &outside(&s), None).await;
-    let service = with_port(&s, "db", &listening(PORT), Some(port), false, &[]);
+    let service = with_port(&s, "db", &listening(PORT), Some(port), &[]);
 
     let status = s.manager.start(service.id, None, Origin::MainWindow).await.unwrap();
 
@@ -384,7 +376,7 @@ async fn a_service_with_dependents_is_not_moved() {
     let port = free_port();
     let holder = listen(&s, port, &outside(&s), None).await;
     let api = nc_service(&s, "api", port);
-    with_port(&s, "web", SLEEPING, None, true, &[&api]);
+    with_port(&s, "web", SLEEPING, None, &[&api]);
 
     let status = s.manager.start(api.id, None, Origin::MainWindow).await.unwrap();
 
@@ -415,7 +407,7 @@ async fn the_next_free_port_skips_ports_configured_for_other_services() {
     let port = free_port();
     let holder = listen(&s, port, &outside(&s), None).await;
     let service = nc_service(&s, "web", port);
-    with_port(&s, "api", SLEEPING, Some(port + 1), true, &[]);
+    with_port(&s, "api", SLEEPING, Some(port + 1), &[]);
 
     assert!(s.manager.next_free_port(service.id).await.unwrap().is_some_and(|free| free > port + 1));
 
@@ -448,7 +440,7 @@ async fn in_start_all_a_blocked_service_fails_with_port_conflict_and_its_depende
     let port = free_port();
     let holder = listen(&s, port, &outside(&s), None).await;
     let api = nc_service(&s, "api", port);
-    let web = with_port(&s, "web", SLEEPING, None, true, &[&api]);
+    let web = with_port(&s, "web", SLEEPING, None, &[&api]);
 
     s.manager.start_all(s.project.id, Origin::MainWindow).await.unwrap();
     // Start All returns once every start has taken effect.

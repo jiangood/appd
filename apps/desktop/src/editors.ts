@@ -109,7 +109,6 @@ export type SuggestionDraft = {
   workingDirectory: string;
   commandLine: string;
   port: string;
-  portCanChange: boolean;
   /** The drafts it starts after; only the checked ones are saved. */
   startsAfter: number[];
   /** The Keys of the Project's Services it starts after. */
@@ -129,7 +128,6 @@ function suggestionDraft(suggestion: ServiceSuggestion): SuggestionDraft {
     workingDirectory: suggestion.workingDirectory,
     commandLine: suggestion.commandLine,
     port: suggestion.port === null ? "" : String(suggestion.port),
-    portCanChange: suggestion.portCanChange,
     startsAfter: [],
     startsAfterServices: [],
     mergedFrom: [],
@@ -153,7 +151,6 @@ export function suggestionEdits(drafts: SuggestionDraft[]): SuggestionEdit[] {
       workingDirectory,
       commandLine,
       port,
-      portCanChange,
       startsAfter,
       startsAfterServices,
     }) => ({
@@ -162,7 +159,6 @@ export function suggestionEdits(drafts: SuggestionDraft[]): SuggestionEdit[] {
       workingDirectory,
       commandLine,
       port,
-      portCanChange,
       dependencyKeys: [
         ...startsAfterServices,
         ...startsAfter.flatMap((id) => keys.get(id) ?? []),
@@ -183,7 +179,6 @@ export function editedSuggestion(draft: SuggestionDraft): ServiceSuggestion {
     workingDirectory: draft.workingDirectory,
     commandLine: draft.commandLine,
     port,
-    portCanChange: draft.portCanChange,
   };
 }
 

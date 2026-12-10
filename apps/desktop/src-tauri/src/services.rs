@@ -129,11 +129,8 @@ mod tests {
         // This test process holds the port, so it is a holder localhost won't stop.
         let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = socket.local_addr().unwrap().port();
-        let web = NewService {
-            port: Some(port.into()),
-            port_can_change: false,
-            ..NewService::new("Web", Key::new("web").unwrap(), "sleep 30")
-        };
+        let web =
+            NewService { port: Some(port.into()), ..NewService::new("Web", Key::new("web").unwrap(), "sleep 30") };
         let worker = NewService::new("Worker", Key::new("worker").unwrap(), "sleep 30");
         let project = core
             .library

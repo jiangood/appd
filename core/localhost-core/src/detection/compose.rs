@@ -12,9 +12,8 @@ use crate::yaml::{YamlLine, YamlLines, unquoted};
 /// suggested, unchecked, for those who'd rather start them one by one. A file
 /// with one Compose service gets only that one, checked.
 ///
-/// A Compose service's Port is its first published host port; it can't
-/// move, since the port is fixed in the Compose file. `Infra` keeps a Port
-/// only when exactly one of its Compose services publishes one.
+/// A Compose service's Port is its first published host port. `Infra` keeps
+/// a Port only when exactly one of its Compose services publishes one.
 pub struct ComposeDetector;
 
 /// In the order Docker Compose picks them; only the first one present is used.
@@ -40,7 +39,6 @@ impl ServiceDetector for ComposeDetector {
                     detail,
                 );
                 suggestion.port = service.port;
-                suggestion.port_can_change = false;
                 suggestion.compose_services = vec![service.name];
                 suggestion
             })

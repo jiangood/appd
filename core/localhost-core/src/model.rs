@@ -105,7 +105,6 @@ impl Project {
                 is_excluded_from_start_all: false,
                 port,
                 url: None,
-                port_can_change: true,
                 run_before: None,
             })
             .collect();
@@ -187,19 +186,11 @@ pub struct Service {
     /// Where to open the Service, e.g. `http://localhost:3000/admin`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-    /// Whether a Run may use another port when the Port is taken. Off for
-    /// commands that ignore `$PORT`.
-    #[serde(default = "default_true")]
-    pub port_can_change: bool,
     /// A command line run first, in the same shell, so what it sets (`nvm
     /// use`, `source env.sh`) applies to the command. If it fails, the
     /// command doesn't run and the Run is Failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_before: Option<String>,
-}
-
-fn default_true() -> bool {
-    true
 }
 
 impl Service {
@@ -234,7 +225,6 @@ pub struct NewService {
     pub command_line: String,
     pub port: Option<i64>,
     pub url: Option<String>,
-    pub port_can_change: bool,
     pub is_excluded_from_start_all: bool,
     /// The Keys of the Services it starts after: others added in the same
     /// save, or ones the Project already has. Keys, since Services added
@@ -255,7 +245,6 @@ impl NewService {
             command_line: command_line.into(),
             port: None,
             url: None,
-            port_can_change: true,
             is_excluded_from_start_all: false,
             dependency_keys: Vec::new(),
             run_before: None,
@@ -389,7 +378,6 @@ mod tests {
         let service: Service = serde_json::from_str(json).unwrap();
         assert!(service.dependencies.is_empty());
         assert!(!service.is_excluded_from_start_all);
-        assert!(service.port_can_change);
         assert_eq!(service.port, None);
         assert_eq!(service.run_before, None);
     }

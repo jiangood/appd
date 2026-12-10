@@ -1137,11 +1137,6 @@ port?: number | null;
  */
 url?: string | null; 
 /**
- * Whether a Run may use another port when the Port is taken. Off for
- * commands that ignore `$PORT`.
- */
-portCanChange?: boolean; 
-/**
  * A command line run first, in the same shell, so what it sets (`nvm
  * use`, `source env.sh`) applies to the command. If it fails, the
  * command doesn't run and the Run is Failed.
@@ -1158,7 +1153,7 @@ port: string;
 /**
  * Empty for none.
  */
-url: string; portCanChange: boolean; variables: VariableEdit[]; dependencies: Id[]; isExcludedFromStartAll: boolean; 
+url: string; variables: VariableEdit[]; dependencies: Id[]; isExcludedFromStartAll: boolean; 
 /**
  * Empty for none.
  */
@@ -1217,11 +1212,6 @@ export type ServiceSuggestion = { name: string; key: Key;
  * Relative to the Project's path; `.` is the Project root.
  */
 workingDirectory: string; commandLine: string; port: number | null; 
-/**
- * Off when the command line can't take another port (e.g. a port fixed
- * in a Compose file or written into the script).
- */
-portCanChange: boolean; 
 /**
  * Whether the review step checks it by default.
  */
@@ -1289,7 +1279,7 @@ export type SuggestionEdit = { name: string; key: string; workingDirectory: stri
 /**
  * As typed; empty for none.
  */
-port: string; portCanChange: boolean; 
+port: string; 
 /**
  * The Keys, as typed, of the Services it starts after: others added
  * with it, or the Project's.

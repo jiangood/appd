@@ -63,7 +63,7 @@ The app's own settings live in `%APPDATA%\io.github.jiangood.appd\settings.json`
 
 ## Known gaps in this fork
 
-- **WSL**: not supported. Projects run on Windows itself. A Project file exported from a WSL Project imports as a Windows Project once you choose its folder.
+- **WSL**: not supported. Projects run on Windows itself.
 - **Coding agents**: the app no longer connects Claude Code, Cursor or Codex. The core still builds the `localhost mcp` server from `core/localhost-cli`, but it is not part of the installer.
 - **Updates**: no updater, no update notices, no update feeds.
 

@@ -74,7 +74,6 @@ function suggestion(name: string, isRecommended: boolean): ServiceSuggestion {
     workingDirectory: ".",
     commandLine: `pnpm ${name.toLowerCase()}`,
     port: null,
-    portCanChange: true,
     isRecommended,
     foundIn: "package.json",
     detail: name.toLowerCase(),
@@ -143,7 +142,6 @@ describe("Sheets", () => {
           workingDirectory: ".",
           commandLine: "pnpm dev",
           port: "",
-          portCanChange: true,
           dependencyKeys: [],
         },
       ],
@@ -208,7 +206,6 @@ describe("Sheets", () => {
       commandLine: "run Worker",
       port: "8080",
       url: "",
-      portCanChange: true,
       variables: [
         { name: "MODE", value: { kind: "plain", value: "dev" } },
         {

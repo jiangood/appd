@@ -49,7 +49,7 @@ fn loads_every_field_the_swift_core_wrote() {
     assert_eq!(shop.profiles[0].variables.secret_names, ["TOKEN"]);
 
     let [postgres, api, storybook] = &shop.services[..] else { panic!("three services") };
-    assert_eq!((postgres.port, postgres.port_can_change), (Some(5432), false));
+    assert_eq!(postgres.port, Some(5432));
     assert_eq!(api.working_directory, "api");
     assert_eq!(api.command_line, "uv run fastapi dev --port $PORT");
     assert_eq!(api.dependencies, [postgres.id]);
@@ -82,12 +82,14 @@ fn finds_secrets_under_the_accounts_the_swift_core_used() {
 }
 
 #[test]
-fn writes_files_the_swift_core_can_read_back_unchanged() {
+fn rewriting_a_swift_file_keeps_every_field_the_format_still_has() {
     let root = copy_fixture();
     let library = ProjectLibrary::open(root.path(), Arc::new(MemorySecretStore::new())).unwrap();
     let shop_id = id("CB62D167-59CC-426A-9C05-BAC3C869DBCA");
     let file = root.path().join("projects/CB62D167-59CC-426A-9C05-BAC3C869DBCA.json");
-    let original: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let mut original: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    // `portCanChange` is no longer a field, so rewriting drops it.
+    drop_field(&mut original, "portCanChange");
 
     // A change and its undo rewrite the file.
     library
@@ -110,6 +112,24 @@ fn writes_files_the_swift_core_can_read_back_unchanged() {
     let text = std::fs::read_to_string(&file).unwrap();
     let keys: Vec<&str> = text.lines().filter_map(|line| line.trim().strip_prefix('"')?.split('"').next()).collect();
     assert_eq!(&keys[..2], ["project", "activeProfileID"], "keys are sorted, like the Swift files");
+}
+
+/// Removes `key` wherever it appears in `value`.
+fn drop_field(value: &mut serde_json::Value, key: &str) {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.remove(key);
+            for value in map.values_mut() {
+                drop_field(value, key);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                drop_field(item, key);
+            }
+        }
+        _ => {}
+    }
 }
 
 #[test]

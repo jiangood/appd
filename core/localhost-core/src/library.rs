@@ -73,7 +73,6 @@ pub struct ServiceChanges {
     pub port: Option<Option<i64>>,
     #[serde(with = "double_option", skip_serializing_if = "Option::is_none")]
     pub url: Option<Option<String>>,
-    pub port_can_change: Option<bool>,
     #[serde(with = "double_option", skip_serializing_if = "Option::is_none")]
     pub run_before: Option<Option<String>>,
 }
@@ -402,7 +401,6 @@ impl ProjectLibrary {
                 is_excluded_from_start_all: imported.is_excluded_from_start_all,
                 port: imported.port,
                 url: imported.url.clone(),
-                port_can_change: imported.port_can_change,
                 run_before: imported.run_before.clone(),
             })
             .collect();
@@ -528,9 +526,6 @@ impl ProjectLibrary {
         }
         if let Some(url) = changes.url {
             service.url = validate::url(url.as_deref())?;
-        }
-        if let Some(port_can_change) = changes.port_can_change {
-            service.port_can_change = port_can_change;
         }
         if let Some(run_before) = changes.run_before {
             service.run_before = validate::optional_text(run_before.as_deref());
@@ -790,7 +785,6 @@ fn make_service(new: NewService) -> Result<Service, LocalhostError> {
         is_excluded_from_start_all: new.is_excluded_from_start_all,
         port: validate::port(new.port)?,
         url: validate::url(new.url.as_deref())?,
-        port_can_change: new.port_can_change,
         run_before: validate::optional_text(new.run_before.as_deref()),
     })
 }

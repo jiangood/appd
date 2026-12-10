@@ -23,7 +23,6 @@ services:
     command: docker compose up postgres
     cwd: .
     port: 5432
-    port_can_change: false
   api:
     name: API
     command: uvicorn app.main:app --reload --port $PORT
@@ -62,7 +61,6 @@ active_profile: Development
 | `name` | yes | The display name. |
 | `key` | yes | The Project's Key: lowercase letters and digits in groups separated by single hyphens (`my-saas`), at most 64 characters. Unique among your Projects. |
 | `path` | yes | The Project's folder, absolute. `~` stands for your home folder; export writes it that way. A Windows path (`C:\Code\shop`) for a Project that runs on Windows itself. |
-| `wsl` | no | The WSL distro the Project runs in, e.g. `Ubuntu`. Read for compatibility with files from WSL Projects; this build runs Projects on Windows only. |
 | `variables` | no | Environment variables for every Service: `NAME: value` lines. |
 | `secrets` | no | Names of Secrets for every Service, as a list. No values. |
 | `services` | no | The Services, keyed by their Key (below), in the order they appear in the app. |
@@ -81,7 +79,6 @@ Each entry under `services` is keyed by the Service's Key (same rules as the Pro
 | `cwd` | no | `.` | The working directory, relative to the Project's `path` (`web`, `packages/api`, `../shared`). `.` is the Project folder. Absolute paths and `~` aren't allowed. |
 | `port` | no | none | The Service's Port, 1–65535. The command gets the actual port as `$PORT` (`%PORT%` in cmd), and the Service counts as Running once it accepts connections. |
 | `url` | no | none | An `http` or `https` URL for Open in Browser. Its port is replaced by the actual port of the Run. Without one, Open in Browser uses `http://localhost:<port>`. |
-| `port_can_change` | no | `true` | Kept for compatibility; appd never starts a Service on another port. |
 | `start_all` | no | `true` | `false`: Start All skips this Service (shown as **Manual** in the app), unless something being started depends on it. |
 | `depends_on` | no | none | Keys of Services of this file that must be Running (or have Exited) before this one starts, as a list. |
 | `variables` | no | none | The Service's own environment variables. |
@@ -130,7 +127,7 @@ Unknown fields are errors too, so a typo (`dependson:`) can't silently do nothin
 
 The import review shows the Project's Services, its environment and the Secrets to set, and checks the file with the same rules as the app's editors: Keys, working directories, ports, URLs, Dependencies (a Key no Service has, or a cycle such as `api → web → api`) and the active Profile. An invalid file is rejected with what is wrong and where, for example “Line 27, services › web › depends_on: No service in this file has the key “ap”.”
 
-- **Folder**: prefilled from `path`. If that folder isn't on this computer, choose where the Project is. A Project file from a WSL Project imports as a Windows Project once you choose its folder.
+- **Folder**: prefilled from `path`. If that folder isn't on this computer, choose where the Project is.
 - **Key already used** by one of your Projects: choose
   - **Keep both**: the import gets a free Key (`my-saas-2`); or
   - **Replace**: the existing Project takes the file's configuration and keeps its logs. Services matching by Key and Profiles matching by name keep their logs and stored Secret values; Services the file doesn't have are stopped and removed. The review lists them.
@@ -139,6 +136,6 @@ Nothing is ever overwritten without choosing Replace.
 
 ## Files from earlier versions
 
-Earlier versions wrote a `localhost: 1` line at the top. It is no longer a field of the format, so importing such a file fails on it as an unknown field. Delete that line; the other fields are unchanged.
+Earlier versions wrote a `localhost: 1` line at the top, a `port_can_change` line under a Service, and a `wsl: <distro>` line for a Project in a WSL distro. None is a field of the format any more, so importing such a file fails on it as an unknown field. Delete those lines; a file from a WSL Project also needs its `path` changed to a Windows folder, and then imports as a Windows Project.
 
 Fields added later, such as `run_before`, are only written when set. A file that has them is refused by an older localhost, which doesn't know them (unknown fields are errors); update localhost there, or remove the fields.

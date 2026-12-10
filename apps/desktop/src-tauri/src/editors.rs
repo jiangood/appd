@@ -70,7 +70,6 @@ pub struct SuggestionEdit {
     command_line: String,
     /// As typed; empty for none.
     port: String,
-    port_can_change: bool,
     /// The Keys, as typed, of the Services it starts after: others added
     /// with it, or the Project's.
     dependency_keys: Vec<String>,
@@ -88,7 +87,6 @@ pub struct ServiceEdit {
     port: String,
     /// Empty for none.
     url: String,
-    port_can_change: bool,
     variables: Vec<VariableEdit>,
     dependencies: Vec<Id>,
     is_excluded_from_start_all: bool,
@@ -106,7 +104,6 @@ impl ServiceEdit {
             command_line: self.command_line,
             port: parse_port(&self.port, None)?,
             url: Some(self.url),
-            port_can_change: self.port_can_change,
             is_excluded_from_start_all: self.is_excluded_from_start_all,
             dependency_keys: Vec::new(),
             run_before: Some(self.run_before),
@@ -126,7 +123,6 @@ impl ServiceEdit {
             is_excluded_from_start_all: Some(self.is_excluded_from_start_all),
             port: Some(parse_port(&self.port, None)?),
             url: Some(Some(self.url)),
-            port_can_change: Some(self.port_can_change),
             run_before: Some(Some(self.run_before)),
         })
     }
@@ -617,7 +613,6 @@ pub(crate) fn new_services(edits: Vec<SuggestionEdit>) -> Result<Vec<NewService>
             Ok(NewService {
                 port: parse_port(&edit.port, Some(&edit.name))?,
                 working_directory: edit.working_directory,
-                port_can_change: edit.port_can_change,
                 dependency_keys: edit.dependency_keys.iter().map(|key| parse_key(key)).collect::<Result<_, _>>()?,
                 ..NewService::new(edit.name, parse_key(&edit.key)?, edit.command_line)
             })
@@ -647,7 +642,6 @@ mod tests {
             working_directory: ".".into(),
             command_line: "sleep 30".into(),
             port: port.into(),
-            port_can_change: true,
             dependency_keys: Vec::new(),
         }
     }

@@ -66,7 +66,6 @@ impl ServiceDetector for NodeDetector {
                     format!("\"{}\": {}", script.name, script.body),
                 );
                 suggestion.port = server.as_ref().and_then(|server| server.port);
-                suggestion.port_can_change = server.as_ref().is_none_or(|server| server.can_move);
                 suggestion
             })
             .collect();
@@ -297,8 +296,6 @@ struct DevServer {
     /// The flag that sets its port, when the tool doesn't read `PORT` itself
     /// and the script doesn't already pick a port.
     port_flag: Option<&'static str>,
-    /// Whether a Run can use another port: false when the script fixes a literal port.
-    can_move: bool,
 }
 
 /// Tools whose dev server port is known: names, subcommands (`None` = none)
@@ -353,9 +350,9 @@ impl DevServer {
         let default_port = subcommands.iter().find(|(name, _)| *name == subcommand).map(|(_, port)| *port)?;
 
         Some(match explicit_port(arguments) {
-            Some(ExplicitPort::Literal(port)) => DevServer { port: Some(port), port_flag: None, can_move: false },
-            Some(ExplicitPort::Variable) => DevServer { port: Some(default_port), port_flag: None, can_move: true },
-            None => DevServer { port: Some(default_port), port_flag: *port_flag, can_move: true },
+            Some(ExplicitPort::Literal(port)) => DevServer { port: Some(port), port_flag: None },
+            Some(ExplicitPort::Variable) => DevServer { port: Some(default_port), port_flag: None },
+            None => DevServer { port: Some(default_port), port_flag: *port_flag },
         })
     }
 }

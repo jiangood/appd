@@ -46,7 +46,6 @@ impl Hardening {
     fn service(&self, command_line: &str, port: Option<u16>, dependencies: Vec<Id>) -> Service {
         let mut new = NewService::new("Service", unique_key("svc"), format!("{command_line}; : {}", self.marker));
         new.port = port.map(i64::from);
-        new.port_can_change = false;
         self.s.add(new, vec![], dependencies)
     }
 

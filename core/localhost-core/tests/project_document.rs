@@ -33,7 +33,6 @@ fn make_full_project(library: &ProjectLibrary) -> Project {
     library.edit_project(project.id, changes, Origin::MainWindow).unwrap();
     let mut database = NewService::new("Database", key("database"), "docker compose up postgres");
     database.port = Some(5432);
-    database.port_can_change = false;
     let database = library.add_service(project.id, database, vec![], vec![], Origin::MainWindow).unwrap();
     let mut api = NewService::new("API", key("api"), "uv run fastapi dev --port $PORT");
     api.working_directory = "./api/".into();
@@ -99,7 +98,6 @@ services:
     command: docker compose up postgres
     cwd: .
     port: 5432
-    port_can_change: false
   api:
     name: API
     command: uv run fastapi dev --port $PORT
@@ -198,7 +196,6 @@ services:
       EMPTY:
   database:
     command: docker compose up postgres
-    port_can_change: false
 "#,
     )
     .unwrap();
@@ -216,7 +213,6 @@ services:
         [("DEBUG".to_string(), "true".to_string()), ("EMPTY".to_string(), String::new())].into()
     );
     assert_eq!(services[2].working_directory, ".");
-    assert!(!services[2].port_can_change);
     assert!(document.profiles().is_empty());
 }
 
@@ -227,6 +223,7 @@ fn rejects_an_invalid_file_naming_the_line_and_field() {
     let invalid = |error: LocalhostError| P::Invalid(Box::new(error));
     let cases: Vec<(&str, P, &[&str], Option<usize>)> = vec![
         ("localhost: 1\nname: A\nkey: a\npath: /a\n", P::UnknownField, &["localhost"], Some(1)),
+        ("name: A\nkey: a\nwsl: Ubuntu\npath: /a\n", P::UnknownField, &["wsl"], Some(3)),
         ("key: a\npath: /a\n", P::Missing, &["name"], Some(1)),
         ("name: A\nkey: A B\npath: /a\n", invalid(E::InvalidKey("A B".into())), &["key"], Some(2)),
         ("name: A\nkey: a\npath: a\n", invalid(E::InvalidProjectPath("a".into())), &["path"], Some(3)),
@@ -406,28 +403,17 @@ fn replace_keeps_the_projects_identity_matching_services_and_profiles_and_their_
 }
 
 #[test]
-fn a_project_in_a_wsl_distro_names_it_and_keeps_its_path_as_is() {
+fn a_project_in_a_wsl_distro_exports_its_path_without_naming_the_distro() {
     let fixture = Fixture::new();
-    let library = fixture.library();
     let wsl = ExecutionTarget::Wsl { distro: "Ubuntu-24.04".into() };
-    let project =
-        library.add_project_on(wsl.clone(), "Shop", key("shop"), "/home/dev/shop", vec![], Origin::MainWindow).unwrap();
+    let project = fixture
+        .library()
+        .add_project_on(wsl, "Shop", key("shop"), "/home/dev/shop", vec![], Origin::MainWindow)
+        .unwrap();
+
     let text = ProjectDocument::from(&project).to_yaml();
-    assert_eq!(text, "name: Shop\nkey: shop\nwsl: Ubuntu-24.04\npath: /home/dev/shop\n");
 
-    let mut document = ProjectDocument::from_yaml(&text).unwrap();
-    assert_eq!(document.execution_target(), &wsl);
-    // Imported on a machine without WSL: this machine, in a folder picked there.
-    document.set_execution_target(ExecutionTarget::ThisMachine);
-    document.set_path("/tmp/shop");
-    let imported = library.import_project(&document, Some(KeyClash::KeepBoth), Origin::MainWindow).unwrap();
-    assert_eq!((imported.execution_target, imported.path.as_str()), (ExecutionTarget::ThisMachine, "/tmp/shop"));
-}
-
-#[test]
-fn rejects_a_wsl_distro_name_that_cant_be_one() {
-    let error = ProjectDocument::from_yaml("name: A\nkey: a\nwsl: my distro\npath: /a\n").unwrap_err();
-    assert_eq!(error.message(), "Line 4, wsl: “my distro” is not the name of a WSL distro.");
+    assert_eq!(text, "name: Shop\nkey: shop\npath: /home/dev/shop\n");
 }
 
 #[test]

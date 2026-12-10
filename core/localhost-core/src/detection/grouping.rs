@@ -56,7 +56,7 @@ fn infra_name(working_directory: &str) -> String {
 pub(super) fn compose_file(parts: &[ServiceSuggestion]) -> ServiceSuggestion {
     let services = union(parts.iter().map(|part| part.compose_services.clone()));
     let detail = format!("Compose file · {} services", services.len());
-    grouped(parts, infra_name(&parts[0].working_directory), "docker compose up".into(), detail, services, false)
+    grouped(parts, infra_name(&parts[0].working_directory), "docker compose up".into(), detail, services)
 }
 
 fn compose_command(services: &[String]) -> String {
@@ -92,11 +92,11 @@ pub fn merge_suggestions(suggestions: &[ServiceSuggestion]) -> Option<ServiceSug
         }));
         let command_line = if whole_file { "docker compose up".to_string() } else { compose_command(&services) };
         let detail = format!("Compose services · {}", services.join(", "));
-        return Some(grouped(suggestions, infra_name(&first.working_directory), command_line, detail, services, false));
+        return Some(grouped(suggestions, infra_name(&first.working_directory), command_line, detail, services));
     }
     let names: Vec<&str> = suggestions.iter().map(|s| s.name.as_str()).collect();
     let detail = format!("Merged · {}", names.join(", "));
-    Some(grouped(suggestions, first.name.clone(), first.command_line.clone(), detail, Vec::new(), true))
+    Some(grouped(suggestions, first.name.clone(), first.command_line.clone(), detail, Vec::new()))
 }
 
 fn grouped(
@@ -105,12 +105,11 @@ fn grouped(
     command_line: String,
     detail: String,
     compose_services: Vec<String>,
-    port_can_change: bool,
 ) -> ServiceSuggestion {
     let with_port: Vec<&ServiceSuggestion> = parts.iter().filter(|part| part.port.is_some()).collect();
-    let (port, port_can_change) = match with_port.as_slice() {
-        [only] => (only.port, only.port_can_change),
-        _ => (None, port_can_change),
+    let port = match with_port.as_slice() {
+        [only] => only.port,
+        _ => None,
     };
     let found_in = union(parts.iter().map(|part| vec![part.found_in.clone()])).join(", ");
     ServiceSuggestion {
@@ -119,7 +118,6 @@ fn grouped(
         working_directory: parts[0].working_directory.clone(),
         command_line,
         port,
-        port_can_change,
         is_recommended: true,
         found_in,
         detail,

@@ -41,7 +41,6 @@ pub struct DocumentService {
     pub command_line: String,
     pub port: Option<u16>,
     pub url: Option<String>,
-    pub port_can_change: bool,
     pub is_excluded_from_start_all: bool,
     pub run_before: Option<String>,
     /// The Keys of the Services of the same file it needs, in order.
@@ -75,7 +74,6 @@ impl From<&Project> for ProjectDocument {
                     command_line: service.command_line.clone(),
                     port: service.port,
                     url: service.url.clone(),
-                    port_can_change: service.port_can_change,
                     is_excluded_from_start_all: service.is_excluded_from_start_all,
                     run_before: service.run_before.clone(),
                     dependencies: service
@@ -116,13 +114,14 @@ impl ProjectDocument {
         self.path = path.into();
     }
 
-    /// Where the Project ran on the machine that wrote the file.
+    /// Where the Project's Services run; a file read from YAML is on this
+    /// machine, and an import's review may point it elsewhere.
     pub fn execution_target(&self) -> &ExecutionTarget {
         &self.execution_target
     }
 
-    /// Runs the import elsewhere, e.g. on this machine when the file came
-    /// from a WSL distro. Validated on import, with the path.
+    /// Runs the import on another Execution Target. Validated on import,
+    /// with the path.
     pub fn set_execution_target(&mut self, target: ExecutionTarget) {
         self.execution_target = target;
     }
@@ -156,8 +155,7 @@ impl ProjectDocument {
                 lines.push(format!("path: {}", write_scalar(&abbreviate_tilde(&self.path))));
             }
             // `~` would stand for this machine's home folder, not the distro's.
-            ExecutionTarget::Wsl { distro } => {
-                lines.push(format!("wsl: {}", write_scalar(distro)));
+            ExecutionTarget::Wsl { .. } => {
                 lines.push(format!("path: {}", write_scalar(&self.path)));
             }
         }
@@ -177,9 +175,6 @@ impl ProjectDocument {
                 }
                 if let Some(url) = &service.url {
                     lines.push(format!("    url: {}", write_scalar(url)));
-                }
-                if !service.port_can_change {
-                    lines.push("    port_can_change: false".into());
                 }
                 if service.is_excluded_from_start_all {
                     lines.push("    start_all: false".into());
@@ -217,9 +212,7 @@ impl ProjectDocument {
         let mut file = Fields::new(&root, Vec::new(), None)?;
         let name = file.required("name", |raw| Ok(validate::name(raw)?))?;
         let key = file.required("key", |raw| Ok(Key::new(raw)?))?;
-        let execution_target = file
-            .optional("wsl", |raw| Ok(validate::execution_target(ExecutionTarget::Wsl { distro: raw.into() })?))?
-            .unwrap_or_default();
+        let execution_target = ExecutionTarget::ThisMachine;
         let path = file.required("path", |raw| Ok(validate::project_path(raw, &execution_target)?))?;
         let variables = read_variables(&mut file)?;
 
@@ -301,7 +294,6 @@ fn read_service(entry: &YamlEntry) -> Result<(DocumentService, Vec<DependencyIte
             })?
             .flatten(),
         url: fields.optional("url", |raw| Ok(validate::url(Some(raw))?))?.flatten(),
-        port_can_change: fields.boolean("port_can_change")?.unwrap_or(true),
         is_excluded_from_start_all: !fields.boolean("start_all")?.unwrap_or(true),
         run_before: fields.optional("run_before", |raw| Ok(validate::optional_text(Some(raw))))?.flatten(),
         dependencies: Vec::new(),
@@ -331,7 +323,6 @@ fn resolve_dependencies(lists: &[Vec<DependencyItem>], services: &mut [DocumentS
             is_excluded_from_start_all: false,
             port: None,
             url: None,
-            port_can_change: true,
             run_before: None,
         })
         .collect();

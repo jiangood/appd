@@ -22,7 +22,6 @@ function suggestion(
     workingDirectory: ".",
     commandLine: `pnpm ${name.toLowerCase()}`,
     port,
-    portCanChange: true,
     isRecommended,
     foundIn: "package.json",
     detail: `"${name.toLowerCase()}": vite`,
@@ -86,7 +85,6 @@ describe("editors", () => {
         workingDirectory: ".",
         commandLine: "pnpm dev",
         port: "5173",
-        portCanChange: true,
         dependencyKeys: [],
       },
     ]);
