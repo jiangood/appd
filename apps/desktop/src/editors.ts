@@ -19,15 +19,13 @@ import { showAlert, showSheet } from "./ui";
 let nextDraftId = 0;
 const draftId = () => ++nextDraftId;
 
-/** One variable row being edited. A stored Secret has no value here until it is revealed or typed again. */
+/** One variable row being edited. A Secret is masked until it is revealed. */
 export type VariableDraft = {
   id: number;
   name: string;
   value: string;
   isSecret: boolean;
-  /** The name a Secret loaded from the configuration is stored under. */
-  storedSecretName: string | null;
-  /** Whether `value` holds the value (typed, or revealed). */
+  /** Whether the configuration has a value: a Secret a Project file named without one has none. */
   isValueKnown: boolean;
   isRevealed: boolean;
 };
@@ -38,7 +36,6 @@ export function newVariableDraft(): VariableDraft {
     name: "",
     value: "",
     isSecret: false,
-    storedSecretName: null,
     isValueKnown: true,
     isRevealed: false,
   };
@@ -50,6 +47,7 @@ export function variableDrafts(
 ): VariableDraft[] {
   if (!variables) return [];
   const plain = Object.entries(variables.values)
+    .filter(([name]) => !variables.secretNames.includes(name))
     .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([name, value]) => ({
       ...newVariableDraft(),
@@ -59,9 +57,9 @@ export function variableDrafts(
   const secrets = variables.secretNames.map((name) => ({
     ...newVariableDraft(),
     name,
+    value: variables.values[name] ?? "",
     isSecret: true,
-    storedSecretName: name,
-    isValueKnown: false,
+    isValueKnown: name in variables.values,
   }));
   return [...plain, ...secrets];
 }
@@ -79,20 +77,9 @@ export function variableEdits(drafts: VariableDraft[]): VariableEdit[] {
   return drafts
     .filter((draft) => draft.name !== "" || draft.value !== "")
     .map((draft): VariableEdit => {
-      if (!draft.isSecret)
-        return {
-          name: draft.name,
-          value: { kind: "plain", value: draft.value },
-        };
-      if (draft.storedSecretName !== null && !draft.isValueKnown) {
-        return {
-          name: draft.name,
-          value: { kind: "storedSecret", previousName: draft.storedSecretName },
-        };
-      }
       return {
         name: draft.name,
-        value: { kind: "secret", value: draft.value },
+        value: { kind: draft.isSecret ? "secret" : "plain", value: draft.value },
       };
     });
 }

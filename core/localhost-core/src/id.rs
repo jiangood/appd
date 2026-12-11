@@ -6,8 +6,8 @@ use uuid::Uuid;
 
 /// The identity of a Project, Service, Profile or Run.
 ///
-/// Written uppercase, as earlier (Swift) versions wrote UUIDs: in file names, in JSON
-/// and in the Secret accounts (`<ID>/<NAME>`), so existing data keeps working.
+/// Written uppercase, as earlier (Swift) versions wrote UUIDs in file names
+/// and in JSON, so existing data keeps working.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Id(Uuid);

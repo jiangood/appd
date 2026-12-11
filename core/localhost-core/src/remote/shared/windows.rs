@@ -150,8 +150,8 @@ pub(super) async fn connect(storage_root: &Path) -> io::Result<(Reader, Writer)>
 }
 
 /// Starts the core without a window, with the user's environment as a new
-/// logon sees it, and out of the client's job: an agent's runtime (Node's,
-/// for one) puts its children in a job that ends with it.
+/// logon sees it, and out of the client's job: a shell or an IDE puts its
+/// children in a job that ends with it.
 pub(super) fn spawn_detached(
     mut daemon: std::process::Command,
     storage_root: &Path,

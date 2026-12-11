@@ -36,7 +36,7 @@ pub struct OrphansFound;
 
 /// Adds the Orphans each target finds as it connects to the launch question.
 /// Then connects to this machine's shared core, so the Runs it already has
-/// (an agent's, say) show at once.
+/// (another window's, say) show at once.
 pub fn watch_found_orphans(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {

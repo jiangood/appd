@@ -15,10 +15,9 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use super::{Call, Client, Hello, Message, Request};
-use crate::library::all_secret_accounts;
 use crate::{
-    Id, LocalhostError, LogStore, MemorySecretStore, ProjectLibrary, ProjectScanner, RunRegistry, ServiceEvent,
-    ServiceManager, ServiceManagerOptions, StopPolicy,
+    Id, LocalhostError, LogStore, ProjectLibrary, ProjectScanner, RunRegistry, ServiceEvent, ServiceManager,
+    ServiceManagerOptions, StopPolicy,
 };
 
 /// How often log lines cross, at most: once per frame.
@@ -31,7 +30,6 @@ const LAST_MESSAGES_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// What every connection shares.
 pub(crate) struct Core {
-    secrets: Arc<MemorySecretStore>,
     library: Arc<ProjectLibrary>,
     logs: Arc<LogStore>,
     runs: Arc<RunRegistry>,
@@ -46,9 +44,8 @@ pub(crate) struct Core {
 struct Connections {
     next_id: u64,
     clients: HashMap<u64, Client>,
-    /// How to reach each connection, to tell it something or dismiss it:
-    /// its output, and what ends its reading.
-    dismissers: HashMap<u64, (mpsc::UnboundedSender<Message>, Arc<tokio::sync::Notify>)>,
+    /// How to tell each connection something, such as another client's save.
+    outputs: HashMap<u64, mpsc::UnboundedSender<Message>>,
     /// The connections that need each Service's Run: the one that started
     /// it, and those that started a Service depending on it.
     holders: HashMap<Id, HashSet<u64>>,
@@ -66,8 +63,8 @@ struct Connection {
 }
 
 /// Answers the requests on `input` until it closes, then stops every Run.
-/// Runs' logs and records are kept under `storage_root`; Projects and
-/// Secrets only in memory. Needs a multi-threaded tokio runtime.
+/// Runs' logs and records are kept under `storage_root`; Projects only in
+/// memory. Needs a multi-threaded tokio runtime.
 pub async fn serve<R, W>(input: R, output: W, storage_root: &Path, options: ServiceManagerOptions)
 where
     R: AsyncRead + Unpin + Send + 'static,
@@ -78,14 +75,12 @@ where
 
 impl Core {
     pub(crate) fn new(storage_root: &Path, options: ServiceManagerOptions) -> Arc<Core> {
-        let secrets = Arc::new(MemorySecretStore::new());
-        let library = Arc::new(ProjectLibrary::mirror(secrets.clone()));
+        let library = Arc::new(ProjectLibrary::mirror());
         let logs = Arc::new(LogStore::new(storage_root));
         let runs = Arc::new(RunRegistry::new(storage_root));
         let stop_policy = options.stop_policy;
         let manager = ServiceManager::new(library.clone(), logs.clone(), runs.clone(), options);
         Arc::new(Core {
-            secrets,
             library,
             logs,
             runs,
@@ -98,12 +93,6 @@ impl Core {
 
     fn connections(&self) -> MutexGuard<'_, Connections> {
         self.connections.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    /// The connections of coding agents.
-    fn agents(&self) -> Vec<u64> {
-        let connections = self.connections();
-        connections.clients.iter().filter(|(_, client)| **client == Client::Agent).map(|(id, _)| *id).collect()
     }
 
     pub(crate) fn connection_count(&self) -> usize {
@@ -129,13 +118,12 @@ impl Core {
         let (sender, receiver) = mpsc::unbounded_channel();
         let mut writer = tokio::spawn(write_messages(receiver, output));
         let _ = sender.send(Message::Hello(Hello::current()));
-        let dismissed = Arc::new(tokio::sync::Notify::new());
         let id = {
             let mut connections = self.connections();
             connections.next_id += 1;
             let id = connections.next_id;
             connections.clients.insert(id, Client::default());
-            connections.dismissers.insert(id, (sender.clone(), dismissed.clone()));
+            connections.outputs.insert(id, sender.clone());
             id
         };
         let connection = Arc::new(Connection {
@@ -148,11 +136,7 @@ impl Core {
 
         let mut lines = BufReader::new(input).lines();
         loop {
-            let line = tokio::select! {
-                line = lines.next_line() => line,
-                _ = dismissed.notified() => break,
-            };
-            let Ok(Some(line)) = line else { break };
+            let Ok(Some(line)) = lines.next_line().await else { break };
             match serde_json::from_str::<Call>(&line) {
                 Ok(Call { id, request }) => {
                     let connection = connection.clone();
@@ -185,7 +169,7 @@ impl Core {
     async fn release(&self, id: u64) {
         let (held, origin) = {
             let mut connections = self.connections();
-            connections.dismissers.remove(&id);
+            connections.outputs.remove(&id);
             let client = connections.clients.remove(&id).unwrap_or_default();
             for holders in connections.holders.values_mut() {
                 holders.remove(&id);
@@ -289,17 +273,13 @@ impl Connection {
                 core.connections().clients.insert(self.id, client);
                 done()
             }
-            Request::SetProjects { projects, secrets } => {
-                // Values a client didn't send are kept, for other clients'
-                // Runs, until no Project names them.
-                let named: HashSet<String> = projects.iter().flat_map(all_secret_accounts).collect();
-                core.secrets.update(secrets, &named);
+            Request::SetProjects { projects } => {
                 core.library.replace_projects(projects, self.client().origin());
                 done()
             }
             Request::ProjectsSaved { origin } => {
                 let connections = core.connections();
-                for (id, (output, _)) in &connections.dismissers {
+                for (id, output) in &connections.outputs {
                     if *id != self.id {
                         let _ = output.send(Message::ProjectsSaved { origin });
                     }
@@ -340,18 +320,6 @@ impl Connection {
             Request::Retire => {
                 core.is_retiring.store(true, Ordering::Relaxed);
                 done()
-            }
-            Request::AgentCount => value(core.agents().len()),
-            Request::DisconnectAgents => {
-                let agents = core.agents();
-                let connections = core.connections();
-                for id in &agents {
-                    if let Some((output, dismissed)) = connections.dismissers.get(id) {
-                        let _ = output.send(Message::Dismissed);
-                        dismissed.notify_one();
-                    }
-                }
-                value(agents.len())
             }
             Request::SetAutomaticPortMove { .. } => {
                 // An app setting from an older version: automatic moves are gone.

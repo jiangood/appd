@@ -9,15 +9,12 @@
 //! answers each with a reply carrying that id, in any order. Service events
 //! and log batches arrive between replies.
 //!
-//! The client keeps the Project Configuration: it sends the Projects, with
-//! the values of the Secrets a start needs, and the core holds them in
-//! memory only, the latest a client sent winning. A value stays until a
-//! client sends another, or no Project names its Secret.
+//! The client keeps the Project Configuration: it sends the Projects, and the
+//! core holds them in memory only, the latest a client sent winning.
 //!
 //! The Project Configuration is saved by clients, on disk. A client that
 //! changed it says so ([`Request::ProjectsSaved`]), and the core tells every
-//! other connection ([`Message::ProjectsSaved`]), which reads it again: an
-//! open app shows what a coding agent added through `localhost mcp`.
+//! other connection ([`Message::ProjectsSaved`]), which reads it again.
 //!
 //! Runs belong to the core, not to a connection. A client says what it is
 //! ([`Client`]); when one disconnects, the Runs nobody needs any more stop:
@@ -30,7 +27,7 @@ mod client;
 mod server;
 pub mod shared;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
@@ -42,7 +39,7 @@ use crate::{
 };
 
 /// Changes whenever a message changes shape; both ends must speak the same.
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 
 /// What a connection is, which decides what its disconnecting stops.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -52,8 +49,6 @@ pub enum Client {
     /// stops because another client disconnected: the app shows it.
     #[default]
     App,
-    /// A coding agent, through `localhost mcp`.
-    Agent,
     /// The `localhost` command.
     Cli,
     /// The app of another Machine, through `localhost remote`. Not an app
@@ -68,7 +63,6 @@ impl Client {
     pub fn origin(self) -> Origin {
         match self {
             Client::App => Origin::MainWindow,
-            Client::Agent => Origin::Agent,
             Client::Cli => Origin::Cli,
             Client::Machine => Origin::Machine,
         }
@@ -105,11 +99,9 @@ pub(crate) enum Request {
     Identify {
         client: Client,
     },
-    /// Replaces the Projects, and sets the given Secret values by account
-    /// (`None` has none).
+    /// Replaces the Projects.
     SetProjects {
         projects: Vec<Project>,
-        secrets: HashMap<String, Option<String>>,
     },
     /// This client saved the Project Configuration: tell the others.
     ProjectsSaved {
@@ -145,13 +137,6 @@ pub(crate) enum Request {
     /// time: the app is being replaced by an update, and the one it
     /// relaunches should start a core of its own version.
     Retire,
-    /// Replies with how many coding agents (`localhost mcp`) are connected.
-    AgentCount,
-    /// Tells every connected coding agent to end, then closes its
-    /// connection; replies with how many there were. The app is about to be
-    /// replaced by an update: on Windows a running `localhost.exe` couldn't
-    /// be, and everywhere an agent kept on would reach the old core.
-    DisconnectAgents,
     SetAutomaticPortMove {
         is_enabled: bool,
     },
@@ -226,7 +211,4 @@ pub(crate) enum Message {
     ProjectsSaved {
         origin: Origin,
     },
-    /// The core is closing this connection on the app's request
-    /// (`Request::DisconnectAgents`): the client should end, not reconnect.
-    Dismissed,
 }

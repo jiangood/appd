@@ -1,16 +1,12 @@
 //! The core reads and writes the storage of earlier (Swift) versions of
-//! localhost: updating must not lose a Project or a Secret.
+//! localhost: updating must not lose a Project.
 
 mod common;
 
 use std::path::Path;
-use std::sync::Arc;
 
 use common::key;
-use localhost_core::{
-    Id, MemorySecretStore, Origin, ProjectChanges, ProjectLibrary, SecretStore, ServiceChanges, VariableInput,
-    VariableLayer,
-};
+use localhost_core::{Id, Origin, ProjectChanges, ProjectLibrary, ServiceChanges, VariableInput};
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/swift-schema-1");
 
@@ -31,7 +27,7 @@ fn id(raw: &str) -> Id {
 #[test]
 fn loads_every_field_the_swift_core_wrote() {
     let root = copy_fixture();
-    let library = ProjectLibrary::open(root.path(), Arc::new(MemorySecretStore::new())).unwrap();
+    let library = ProjectLibrary::open(root.path()).unwrap();
 
     assert!(library.unreadable_files().is_empty());
     let projects = library.projects();
@@ -62,29 +58,9 @@ fn loads_every_field_the_swift_core_wrote() {
 }
 
 #[test]
-fn finds_secrets_under_the_accounts_the_swift_core_used() {
-    let root = copy_fixture();
-    let secrets = Arc::new(MemorySecretStore::new());
-    let accounts = std::fs::read_to_string(Path::new(FIXTURE).join("secret-accounts.txt")).unwrap();
-    for account in accounts.lines() {
-        secrets.set_value("stored by Swift", account).unwrap();
-    }
-    let library = ProjectLibrary::open(root.path(), secrets).unwrap();
-    let shop = &library.projects()[0];
-
-    for (name, layer) in [
-        ("DB_PASSWORD", VariableLayer::Project(shop.id)),
-        ("STRIPE_KEY", VariableLayer::Service(shop.services[1].id)),
-        ("TOKEN", VariableLayer::Profile(shop.profiles[0].id)),
-    ] {
-        assert_eq!(library.secret_value(name, layer), Ok(Some("stored by Swift".into())), "{name}");
-    }
-}
-
-#[test]
 fn rewriting_a_swift_file_keeps_every_field_the_format_still_has() {
     let root = copy_fixture();
-    let library = ProjectLibrary::open(root.path(), Arc::new(MemorySecretStore::new())).unwrap();
+    let library = ProjectLibrary::open(root.path()).unwrap();
     let shop_id = id("CB62D167-59CC-426A-9C05-BAC3C869DBCA");
     let file = root.path().join("projects/CB62D167-59CC-426A-9C05-BAC3C869DBCA.json");
     let mut original: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
@@ -133,10 +109,9 @@ fn drop_field(value: &mut serde_json::Value, key: &str) {
 }
 
 #[test]
-fn new_ids_are_written_uppercase_in_file_names_and_secret_accounts() {
+fn new_ids_are_written_uppercase_in_file_names() {
     let root = tempfile::tempdir().unwrap();
-    let secrets = Arc::new(MemorySecretStore::new());
-    let library = ProjectLibrary::open(root.path(), secrets.clone()).unwrap();
+    let library = ProjectLibrary::open(root.path()).unwrap();
     let project = library.add_project("App", key("app"), "/tmp/app", vec![], Origin::MainWindow).unwrap();
     let service = library
         .add_service(
@@ -158,6 +133,4 @@ fn new_ids_are_written_uppercase_in_file_names_and_secret_accounts() {
     let name = std::fs::read_dir(root.path().join("projects")).unwrap().next().unwrap().unwrap().file_name();
     let name = name.to_string_lossy();
     assert_eq!(name, name.to_uppercase().replace(".JSON", ".json"));
-    let account = &secrets.accounts()[0];
-    assert_eq!(account, &account.to_uppercase());
 }

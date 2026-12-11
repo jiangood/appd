@@ -46,7 +46,7 @@ impl Setup {
     /// A client of the core, with the Projects sent, as `Targets` sends them.
     async fn connect(&self, client: Client) -> Remote {
         let remote = shared::connect(self.fixture.path(), client, None).await.unwrap();
-        remote.set_projects(self.library.projects(), Default::default()).await.unwrap();
+        remote.set_projects(self.library.projects()).await.unwrap();
         remote
     }
 }
@@ -80,17 +80,17 @@ fn a_run_one_client_starts_is_the_run_every_client_sees_and_stops() {
         let setup = setup(PATIENCE).await;
         let web = setup.service("web", vec![]);
         let app = setup.connect(Client::App).await;
-        let agent = setup.connect(Client::Agent).await;
+        let cli = setup.connect(Client::Cli).await;
 
-        agent.start(web.id, None, Origin::Agent).await.unwrap();
+        cli.start(web.id, None, Origin::Cli).await.unwrap();
         wait_for(&app, web.id, ServiceState::Running).await;
         let run = app.status(web.id).run.unwrap();
-        assert_eq!(run.origin, Origin::Agent);
-        assert_eq!(agent.status(web.id).run.unwrap().id, run.id);
+        assert_eq!(run.origin, Origin::Cli);
+        assert_eq!(cli.status(web.id).run.unwrap().id, run.id);
 
         app.stop(web.id, Origin::MainWindow).await.unwrap();
-        wait_for(&agent, web.id, ServiceState::Stopped).await;
-        assert_eq!(agent.status(web.id).run.unwrap().stop_origin, Some(Origin::MainWindow));
+        wait_for(&cli, web.id, ServiceState::Stopped).await;
+        assert_eq!(cli.status(web.id).run.unwrap().stop_origin, Some(Origin::MainWindow));
     });
 }
 
@@ -100,12 +100,12 @@ fn nothing_stops_while_an_app_is_connected_then_what_nobody_holds_does() {
         let setup = setup(PATIENCE).await;
         let web = setup.service("web", vec![]);
         let app = setup.connect(Client::App).await;
-        let agent = setup.connect(Client::Agent).await;
+        let cli = setup.connect(Client::Cli).await;
         let watcher = setup.connect(Client::Cli).await;
 
-        agent.start(web.id, None, Origin::Agent).await.unwrap();
+        cli.start(web.id, None, Origin::Cli).await.unwrap();
         wait_for(&app, web.id, ServiceState::Running).await;
-        drop(agent);
+        drop(cli);
         settle().await;
         assert_eq!(app.status(web.id).state, ServiceState::Running);
 
@@ -121,17 +121,17 @@ fn another_machine_holds_only_what_it_started_and_keeps_nothing_else_alive() {
         let setup = setup(PATIENCE).await;
         let web = setup.service("web", vec![]);
         let api = setup.service("api", vec![]);
-        let agent = setup.connect(Client::Agent).await;
+        let cli = setup.connect(Client::Cli).await;
         let machine = setup.connect(Client::Machine).await;
         let watcher = setup.connect(Client::Cli).await;
 
-        agent.start(web.id, None, Origin::Agent).await.unwrap();
+        cli.start(web.id, None, Origin::Cli).await.unwrap();
         machine.start(api.id, None, Origin::Machine).await.unwrap();
         wait_for(&watcher, web.id, ServiceState::Running).await;
         wait_for(&watcher, api.id, ServiceState::Running).await;
 
         // Unlike an app, a viewing Machine keeps nobody else's Runs.
-        drop(agent);
+        drop(cli);
         wait_for(&watcher, web.id, ServiceState::Stopped).await;
         assert_eq!(watcher.status(api.id).state, ServiceState::Running);
 
@@ -165,22 +165,22 @@ fn a_client_keeps_what_it_started_and_its_dependencies() {
         let web = setup.service("web", vec![db.id]);
         let worker = setup.service("worker", vec![]);
         let app = setup.connect(Client::App).await;
-        let agent = setup.connect(Client::Agent).await;
+        let cli = setup.connect(Client::Cli).await;
 
         app.start(db.id, None, Origin::MainWindow).await.unwrap();
         app.start(worker.id, None, Origin::MainWindow).await.unwrap();
-        agent.start(web.id, None, Origin::Agent).await.unwrap();
-        wait_for(&agent, web.id, ServiceState::Running).await;
-        wait_for(&agent, worker.id, ServiceState::Running).await;
+        cli.start(web.id, None, Origin::Cli).await.unwrap();
+        wait_for(&cli, web.id, ServiceState::Running).await;
+        wait_for(&cli, worker.id, ServiceState::Running).await;
 
         drop(app);
-        // The app's worker stops; db stays, as the agent's web needs it.
-        wait_for(&agent, worker.id, ServiceState::Stopped).await;
-        assert_eq!(agent.status(db.id).state, ServiceState::Running);
-        assert_eq!(agent.status(web.id).state, ServiceState::Running);
+        // The app's worker stops; db stays, as the cli's web needs it.
+        wait_for(&cli, worker.id, ServiceState::Stopped).await;
+        assert_eq!(cli.status(db.id).state, ServiceState::Running);
+        assert_eq!(cli.status(web.id).state, ServiceState::Running);
 
         let watcher = setup.connect(Client::Cli).await;
-        drop(agent);
+        drop(cli);
         wait_for(&watcher, web.id, ServiceState::Stopped).await;
         wait_for(&watcher, db.id, ServiceState::Stopped).await;
     });
@@ -191,13 +191,13 @@ fn a_stopped_run_is_held_by_whoever_starts_it_next() {
     within_patience(async {
         let setup = setup(PATIENCE).await;
         let web = setup.service("web", vec![]);
-        let first = setup.connect(Client::Agent).await;
-        let second = setup.connect(Client::Agent).await;
+        let first = setup.connect(Client::Cli).await;
+        let second = setup.connect(Client::Cli).await;
 
-        first.start(web.id, None, Origin::Agent).await.unwrap();
+        first.start(web.id, None, Origin::Cli).await.unwrap();
         wait_for(&second, web.id, ServiceState::Running).await;
-        second.stop(web.id, Origin::Agent).await.unwrap();
-        second.start(web.id, None, Origin::Agent).await.unwrap();
+        second.stop(web.id, Origin::Cli).await.unwrap();
+        second.start(web.id, None, Origin::Cli).await.unwrap();
         wait_for(&second, web.id, ServiceState::Running).await;
 
         drop(first);
@@ -227,7 +227,7 @@ fn the_core_exits_once_no_client_has_been_connected_for_a_while() {
         drop(app);
         tokio::time::timeout(PATIENCE, setup.core).await.expect("the core exits").unwrap();
         step("the core exited");
-        let error = shared::connect(setup.fixture.path(), Client::Agent, None).await.err().unwrap();
+        let error = shared::connect(setup.fixture.path(), Client::Cli, None).await.err().unwrap();
         step("a new client is refused");
         assert!(matches!(error, localhost_core::LocalhostError::CoreUnavailable(_)), "{error:?}");
     });
@@ -239,13 +239,13 @@ fn a_retired_core_exits_as_soon_as_its_last_client_leaves() {
         // Far longer than the test may take: only retiring ends it in time.
         let setup = setup(PATIENCE * 10).await;
         let app = setup.connect(Client::App).await;
-        let agent = setup.connect(Client::Agent).await;
+        let cli = setup.connect(Client::Cli).await;
         app.retire().await.unwrap();
         drop(app);
         settle().await;
-        assert!(!setup.core.is_finished(), "the agent still needs it");
+        assert!(!setup.core.is_finished(), "the cli still needs it");
 
-        drop(agent);
+        drop(cli);
         tokio::time::timeout(PATIENCE, setup.core).await.expect("the core exits").unwrap();
     });
 }

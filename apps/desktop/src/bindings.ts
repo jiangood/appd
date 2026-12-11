@@ -357,17 +357,6 @@ async setActiveProfile(projectId: Id, profileId: Id | null) : Promise<Result<nul
 }
 },
 /**
- * A stored Secret's value, to reveal it; `None` if it has none.
- */
-async secretValue(name: string, layer: VariableLayer) : Promise<Result<string | null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("secret_value", { name, layer }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Reads a Project file for the import's review step.
  */
 async readProjectFile(file: string) : Promise<Result<ImportPreview, CommandError>> {
@@ -625,8 +614,8 @@ export type FolderApp = "fileManager" | "terminal"
 /**
  * The identity of a Project, Service, Profile or Run.
  * 
- * Written uppercase, as earlier (Swift) versions wrote UUIDs: in file names, in JSON
- * and in the Secret accounts (`<ID>/<NAME>`), so existing data keeps working.
+ * Written uppercase, as earlier (Swift) versions wrote UUIDs in file names
+ * and in JSON, so existing data keeps working.
  */
 export type Id = string
 /**
@@ -655,14 +644,18 @@ folder: ProjectFolder; folderExists: boolean; services: ImportedService[];
  */
 environment: string | null; 
 /**
- * Every Secret the file names, which has no value until it is set.
+ * Every Secret the file names, which the import brings with its value.
  */
 secrets: ImportedSecret[]; 
 /**
  * The Project already using the file's Key, if any.
  */
 clash: ImportClash | null }
-export type ImportedSecret = { name: string; 
+export type ImportedSecret = { 
+/**
+ * The Secret's name; the review doesn't show its value.
+ */
+name: string; 
 /**
  * "project", the Service's name, or "profile Testing".
  */
@@ -801,7 +794,8 @@ export type LocalhostError = { kind: "invalidKey"; detail: string } | { kind: "i
  */
 { kind: "dependencyFailed"; detail: Key } | 
 /**
- * A Secret of the Run's environment has no stored value.
+ * A Secret of the Run's environment has no value in the Project
+ * Configuration, as files written before values were kept there have none.
  */
 { kind: "secretMissing"; detail: string } | 
 /**
@@ -820,8 +814,7 @@ export type LocalhostError = { kind: "invalidKey"; detail: string } | { kind: "i
 { kind: "coreUnavailable"; detail: string } | 
 /**
  * This machine's shared core is another version's, which this one
- * can't drive: kept alive by an older app or a coding agent's
- * `localhost mcp`.
+ * can't drive: kept alive by an older app.
  */
 { kind: "incompatibleCore"; detail: { version: string } } | 
 /**
@@ -840,11 +833,7 @@ export type LocalhostError = { kind: "invalidKey"; detail: string } | { kind: "i
 /**
  * Docker's backend holds the ports of every running container.
  */
-{ kind: "listenerIsDocker" } | 
-/**
- * The system's secret store (the Keychain, the Secret Service) refused.
- */
-{ kind: "secretStoreFailed"; detail: string } | { kind: "unsupportedSchemaVersion"; detail: { version: number; path: string } } | { kind: "persistenceFailed"; detail: { path: string; reason: string } } | 
+{ kind: "listenerIsDocker" } | { kind: "unsupportedSchemaVersion"; detail: { version: number; path: string } } | { kind: "persistenceFailed"; detail: { path: string; reason: string } } | 
 /**
  * A Project file can't be imported: `problem`, at `field` (e.g.
  * `["services", "web", "port"]`) on `line`, when known.
@@ -908,14 +897,10 @@ export type OnboardingLaunch = { onboarding: Onboarding | null; hasOpenedBefore:
 /**
  * Who or what requested a state-changing action.
  * 
- * Every mutation of the core takes an Origin so clients (and agents) can
- * tell who changed what.
+ * Every mutation of the core takes an Origin so clients can tell who
+ * changed what.
  */
 export type Origin = "mainWindow" | "menuBar" | "cli" | 
-/**
- * A coding agent, through `localhost mcp`.
- */
-"agent" | 
 /**
  * The localhost app of another Machine, through `localhost remote`.
  */
@@ -1112,11 +1097,12 @@ export type Service = { id: Id; name: string; key: Key;
  */
 workingDirectory: string; commandLine: string; 
 /**
- * Plain variables. Secrets are listed in `secret_names`.
+ * Every variable, plain and Secret.
  */
 environment: Partial<{ [key in string]: string }>; 
 /**
- * The Service's Secrets, sorted; their values are in the `SecretStore`.
+ * The Service's Secrets, sorted: variables whose values are kept here but
+ * masked in the app.
  */
 secretNames?: string[]; 
 /**
@@ -1308,21 +1294,13 @@ export type ValueKind = "text" | "number" | "boolean" | "list" | "mapping"
 export type VariableEdit = { name: string; value: VariableEditValue }
 export type VariableEditValue = { kind: "plain"; value: string } | 
 /**
- * A Secret with a value typed (or revealed) in the editor.
+ * A Secret, masked in the editor.
  */
-{ kind: "secret"; value: string } | 
-/**
- * A stored Secret whose value wasn't touched, possibly renamed.
- */
-{ kind: "storedSecret"; previousName: string }
-/**
- * Which layer of a Run's environment variables belong to.
- */
-export type VariableLayer = { kind: "project"; id: Id } | { kind: "service"; id: Id } | { kind: "profile"; id: Id }
+{ kind: "secret"; value: string }
 /**
  * The variables of one layer of a Run's environment (a Project, a Service,
- * or an Environment Profile): plain values, plus the names of its Secrets,
- * whose values never leave the `SecretStore`.
+ * or an Environment Profile): every value, and the names of the Secrets
+ * among them, which are masked in the app.
  */
 export type Variables = { values: Partial<{ [key in string]: string }>; 
 /**

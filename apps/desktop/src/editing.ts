@@ -25,7 +25,6 @@ export function editorCommands(_machine: MachineRef | null) {
     addServices: commands.addServices,
     serviceRelations: commands.serviceRelations,
     saveEnvironment: commands.saveEnvironment,
-    secretValue: commands.secretValue,
     importProject: commands.importProject,
     chooseFolder: commands.chooseFolder,
     chooseWorkingDirectory: commands.chooseWorkingDirectory,

@@ -29,9 +29,9 @@ function suggestion(
 }
 
 describe("editors", () => {
-  it("lists plain variables by name, then Secrets without their values", () => {
+  it("lists plain variables by name, then Secrets with their values", () => {
     const drafts = variableDrafts({
-      values: { MODE: "dev", API: "http://localhost" },
+      values: { MODE: "dev", API: "http://localhost", TOKEN: "s3cret" },
       secretNames: ["TOKEN"],
     });
     expect(
@@ -44,27 +44,27 @@ describe("editors", () => {
     ).toEqual([
       ["API", "http://localhost", false, true],
       ["MODE", "dev", false, true],
-      ["TOKEN", "", true, false],
+      ["TOKEN", "s3cret", true, true],
     ]);
   });
 
-  it("keeps a stored Secret's value unless it was typed or revealed, and drops empty rows", () => {
-    const [mode, token, renamed, typed] = variableDrafts({
+  it("keeps a Secret's value masked and drops empty rows", () => {
+    const [mode, a, b, c] = variableDrafts({
       values: { MODE: "dev" },
       secretNames: ["A", "B", "C"],
     });
     const empty = { ...mode, id: -1, name: "", value: "" };
     const edits = variableEdits([
       mode,
-      token,
-      { ...renamed, name: "B2" },
-      { ...typed, value: "s3cret", isValueKnown: true },
+      a,
+      { ...b, name: "B2" },
+      { ...c, value: "s3cret", isValueKnown: true },
       empty,
     ]);
     expect(edits).toEqual([
       { name: "MODE", value: { kind: "plain", value: "dev" } },
-      { name: "A", value: { kind: "storedSecret", previousName: "A" } },
-      { name: "B2", value: { kind: "storedSecret", previousName: "B" } },
+      { name: "A", value: { kind: "secret", value: "" } },
+      { name: "B2", value: { kind: "secret", value: "" } },
       { name: "C", value: { kind: "secret", value: "s3cret" } },
     ]);
   });

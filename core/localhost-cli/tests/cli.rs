@@ -10,7 +10,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use localhost_core::{Id, Key, MemorySecretStore, NewService, Origin, Project, ProjectLibrary, Service};
+use localhost_core::{Id, Key, NewService, Origin, Project, ProjectLibrary, Service};
 use tempfile::TempDir;
 
 /// How long a test waits for something before failing instead of hanging.
@@ -42,7 +42,7 @@ impl Home {
     }
 
     fn library(&self) -> ProjectLibrary {
-        ProjectLibrary::open(&self.storage_root(), Arc::new(MemorySecretStore::new())).unwrap()
+        ProjectLibrary::open(&self.storage_root()).unwrap()
     }
 
     /// A Project whose folder exists, with Services added by `services`.

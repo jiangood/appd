@@ -4,12 +4,10 @@
 
 mod common;
 
-use std::sync::Arc;
-
 use common::{Fixture, key};
 use localhost_core::{
-    ExecutionTarget, KeyClash, LocalhostError, MemorySecretStore, NewService, Origin, Project, ProjectChanges,
-    ProjectDocument, ProjectFileProblem, ProjectLibrary, ServiceChanges, ValueKind, VariableInput, VariableLayer,
+    ExecutionTarget, KeyClash, LocalhostError, NewService, Origin, Project, ProjectChanges, ProjectDocument,
+    ProjectFileProblem, ProjectLibrary, ServiceChanges, ValueKind, VariableInput,
 };
 
 fn home() -> String {
@@ -76,7 +74,7 @@ fn make_full_project(library: &ProjectLibrary) -> Project {
 // MARK: Writing
 
 #[test]
-fn writes_every_field_with_the_home_folder_as_a_tilde_and_secrets_by_name_only() {
+fn writes_every_field_with_the_home_folder_as_a_tilde_and_secrets_with_their_values() {
     let fixture = Fixture::new();
     let project = make_full_project(&fixture.library());
 
@@ -91,7 +89,7 @@ path: ~/Code/my-saas
 variables:
   LOG_LEVEL: debug
 secrets:
-  - SENTRY_DSN
+  SENTRY_DSN: https://sentry.example/1
 services:
   database:
     name: Database
@@ -108,7 +106,7 @@ services:
     variables:
       DATABASE_URL: postgres://localhost:5432/app
     secrets:
-      - STRIPE_KEY
+      STRIPE_KEY: sk_test_123
   jobs:
     name: Jobs
     command: celery -A app worker
@@ -132,21 +130,19 @@ profiles:
 active_profile: Development
 "
     );
-    assert!(!yaml.contains("sk_test_123"));
-    assert!(!yaml.contains("sentry.example"));
 }
 
 // MARK: Round trip
 
 #[test]
-fn export_import_export_gives_the_same_file_and_the_same_project_but_for_identity_and_secret_values() {
+fn export_import_export_gives_the_same_file_and_the_same_project_but_for_identity() {
     let fixture = Fixture::new();
     let original = make_full_project(&fixture.library());
     let exported = ProjectDocument::from(&original).to_yaml();
 
     // Import on another machine: a fresh library.
     let other_root = tempfile::tempdir().unwrap();
-    let other = ProjectLibrary::open(other_root.path(), Arc::new(MemorySecretStore::new())).unwrap();
+    let other = ProjectLibrary::open(other_root.path()).unwrap();
     let imported =
         other.import_project(&ProjectDocument::from_yaml(&exported).unwrap(), None, Origin::MainWindow).unwrap();
 
@@ -156,7 +152,7 @@ fn export_import_export_gives_the_same_file_and_the_same_project_but_for_identit
     assert_eq!(ProjectDocument::from(&imported), ProjectDocument::from(&original));
     let api = imported.services.iter().find(|service| service.key.as_str() == "api").unwrap();
     assert_eq!(api.secret_names, ["STRIPE_KEY"]);
-    assert!(!other.is_secret_set("STRIPE_KEY", VariableLayer::Service(api.id)).unwrap());
+    assert_eq!(api.environment.get("STRIPE_KEY").map(String::as_str), Some("sk_test_123"));
     assert_eq!(imported.active_profile().map(|profile| profile.name.as_str()), Some("Development"));
     let dependency_keys: Vec<Vec<&str>> = imported
         .services
@@ -287,10 +283,11 @@ fn rejects_an_invalid_file_naming_the_line_and_field() {
             &["variables", "9LIVES"],
             Some(5),
         ),
+        ("name: A\nkey: a\npath: /a\nsecrets:\n  - TOKEN\n", P::Expected(ValueKind::Mapping), &["secrets"], Some(4)),
         (
-            "name: A\nkey: a\npath: /a\nvariables:\n  TOKEN: x\nsecrets:\n  - TOKEN\n",
+            "name: A\nkey: a\npath: /a\nvariables:\n  TOKEN: x\nsecrets:\n  TOKEN: y\n",
             invalid(E::DuplicateVariableName("TOKEN".into())),
-            &["secrets"],
+            &["secrets", "TOKEN"],
             Some(7),
         ),
         (
@@ -360,7 +357,7 @@ fn keep_both_adds_the_import_under_the_next_free_key() {
 }
 
 #[test]
-fn replace_keeps_the_projects_identity_matching_services_and_profiles_and_their_secret_values() {
+fn replace_keeps_the_projects_identity_and_matching_services_and_profiles() {
     let fixture = Fixture::new();
     let library = fixture.library();
     let existing = make_full_project(&library);
@@ -376,7 +373,7 @@ fn replace_keeps_the_projects_identity_matching_services_and_profiles_and_their_
     let yaml = ProjectDocument::from(&existing)
         .to_yaml()
         .replace("name: My SaaS", "name: My SaaS (shared)")
-        .replace("secrets:\n  - SENTRY_DSN\n", "")
+        .replace("secrets:\n  SENTRY_DSN: https://sentry.example/1\n", "")
         .replace(
             "  web:\n    name: Web\n    command: pnpm dev\n    cwd: web\n    port: 3000\n    url: http://localhost:3000/admin\n    start_all: false\n    depends_on:\n      - api\n",
             "  worker:\n    command: uv run worker\n",
@@ -395,9 +392,7 @@ fn replace_keeps_the_projects_identity_matching_services_and_profiles_and_their_
     let profile_ids = |project: &Project| project.profiles.iter().map(|profile| profile.id).collect::<Vec<_>>();
     assert_eq!(profile_ids(&replaced), profile_ids(&existing));
     assert_eq!(replaced.active_profile_id, existing.active_profile_id);
-    assert_eq!(library.secret_value("STRIPE_KEY", VariableLayer::Service(api.id)), Ok(Some("sk_test_123".into())));
-    // Secrets the import no longer names are removed.
-    assert_eq!(fixture.secrets.accounts(), [VariableLayer::Service(api.id).secret_account("STRIPE_KEY")]);
+    assert_eq!(replaced.services[1].environment.get("STRIPE_KEY").map(String::as_str), Some("sk_test_123"));
     assert_eq!(library.projects(), std::slice::from_ref(&replaced));
     assert_eq!(fixture.library().projects(), [replaced]);
 }

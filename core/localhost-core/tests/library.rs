@@ -2,14 +2,13 @@
 
 mod common;
 
-use std::collections::HashMap;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
 use common::{Fixture, key};
 use localhost_core::{
-    ExecutionTarget, Id, LocalhostError, NewService, Origin, ProjectChanges, ProjectLibraryEvent, SecretStore,
-    ServiceChanges, UnreadableProjectFile, VariableInput, VariableLayer,
+    ExecutionTarget, Id, LocalhostError, NewService, Origin, ProjectChanges, ProjectLibraryEvent, ServiceChanges,
+    UnreadableProjectFile, VariableInput,
 };
 
 fn web(command_line: &str) -> NewService {
@@ -198,7 +197,7 @@ fn a_mirror_takes_projects_as_given_and_announces_what_changed() {
     let library = Fixture::new().library();
     let one = library.add_project("One", key("one"), "/tmp/one", vec![], Origin::MainWindow).unwrap();
     let two = library.add_project("Two", key("two"), "/tmp/two", vec![], Origin::MainWindow).unwrap();
-    let mirror = localhost_core::ProjectLibrary::mirror(std::sync::Arc::new(localhost_core::MemorySecretStore::new()));
+    let mirror = localhost_core::ProjectLibrary::mirror();
     let mut events = mirror.events();
 
     mirror.replace_projects(vec![one.clone(), two.clone()], Origin::MainWindow);
@@ -224,26 +223,26 @@ fn a_mirror_takes_projects_as_given_and_announces_what_changed() {
 fn reload_takes_in_what_another_library_saved_and_announces_it() {
     let fixture = Fixture::new();
     let app = fixture.library();
-    let agent = fixture.library();
+    let other = fixture.library();
     let kept = app.add_project("Kept", key("kept"), "/tmp/kept", vec![], Origin::MainWindow).unwrap();
     let gone = app.add_project("Gone", key("gone"), "/tmp/gone", vec![], Origin::MainWindow).unwrap();
-    agent.reload(Origin::Agent).unwrap();
+    other.reload(Origin::Cli).unwrap();
     let mut events = app.events();
 
-    let added = agent.add_project("New", key("new"), "/tmp/new", vec![], Origin::Agent).unwrap();
-    let service = agent.add_service(kept.id, web("pnpm dev"), vec![], vec![], Origin::Agent).unwrap();
-    agent.remove_project(gone.id, Origin::Agent).unwrap();
+    let added = other.add_project("New", key("new"), "/tmp/new", vec![], Origin::Cli).unwrap();
+    let service = other.add_service(kept.id, web("pnpm dev"), vec![], vec![], Origin::Cli).unwrap();
+    other.remove_project(gone.id, Origin::Cli).unwrap();
     assert!(events.try_recv().is_err(), "nothing changes until it reloads");
 
-    app.reload(Origin::Agent).unwrap();
+    app.reload(Origin::Cli).unwrap();
     let mut announced = Vec::new();
     while let Ok(event) = events.try_recv() {
         announced.push(match event {
-            ProjectLibraryEvent::ProjectAdded { project, origin: Origin::Agent } => format!("added {}", project.name),
-            ProjectLibraryEvent::ProjectUpdated { project, origin: Origin::Agent } => {
+            ProjectLibraryEvent::ProjectAdded { project, origin: Origin::Cli } => format!("added {}", project.name),
+            ProjectLibraryEvent::ProjectUpdated { project, origin: Origin::Cli } => {
                 format!("updated {} with {}", project.name, project.services.len())
             }
-            ProjectLibraryEvent::ProjectRemoved { id, origin: Origin::Agent } if id == gone.id => "removed Gone".into(),
+            ProjectLibraryEvent::ProjectRemoved { id, origin: Origin::Cli } if id == gone.id => "removed Gone".into(),
             other => panic!("unexpected {other:?}"),
         });
     }
@@ -252,46 +251,8 @@ fn reload_takes_in_what_another_library_saved_and_announces_it() {
     assert_eq!(app.project(added.id).unwrap(), added);
     assert_eq!(app.service(service.id).unwrap().1, service);
 
-    app.reload(Origin::Agent).unwrap();
+    app.reload(Origin::Cli).unwrap();
     assert!(events.try_recv().is_err(), "an unchanged Configuration announces nothing");
-}
-
-#[test]
-fn reads_only_the_secrets_runs_of_the_services_and_their_dependencies_read() {
-    let fixture = Fixture::new();
-    let library = fixture.library();
-    let project = library.add_project("App", key("app"), "/tmp/app", vec![], Origin::MainWindow).unwrap();
-    let variables = vec![VariableInput::secret("TOKEN", "t0ken"), VariableInput::plain("MODE", "dev")];
-    let changes = ProjectChanges { variables: Some(variables), ..Default::default() };
-    library.edit_project(project.id, changes, Origin::MainWindow).unwrap();
-    let add = |name: &str, secret: &str, dependencies: Vec<Id>| {
-        let service = NewService::new(name, key(&name.to_lowercase()), "true");
-        let variables = vec![VariableInput::secret(secret, format!("{secret}-value"))];
-        library.add_service(project.id, service, variables, dependencies, Origin::MainWindow).unwrap()
-    };
-    let db = add("Db", "DB_PASSWORD", vec![]);
-    let web = add("Web", "WEB_KEY", vec![db.id]);
-    let worker = add("Worker", "WORKER_KEY", vec![]);
-    let active =
-        library.add_profile(project.id, "Testing", vec![VariableInput::secret("ACTIVE", "on")], Origin::MainWindow);
-    let inactive =
-        library.add_profile(project.id, "Other", vec![VariableInput::secret("OFF", "off")], Origin::MainWindow);
-    let (active, inactive) = (active.unwrap(), inactive.unwrap());
-    library.set_active_profile(Some(active.id), project.id, Origin::MainWindow).unwrap();
-    let account = |layer: VariableLayer, name: &str| layer.secret_account(name);
-    fixture.secrets.remove_value(&account(VariableLayer::Service(db.id), "DB_PASSWORD")).unwrap();
-
-    let expected: HashMap<String, Option<String>> = [
-        (account(VariableLayer::Project(project.id), "TOKEN"), Some("t0ken".to_string())),
-        (account(VariableLayer::Service(web.id), "WEB_KEY"), Some("WEB_KEY-value".to_string())),
-        (account(VariableLayer::Service(db.id), "DB_PASSWORD"), None),
-        (account(VariableLayer::Profile(active.id), "ACTIVE"), Some("on".to_string())),
-    ]
-    .into();
-    assert_eq!(library.secrets_for_runs(&[web.id]).unwrap(), expected);
-    let all = library.secrets_for_runs(&[web.id, worker.id]).unwrap();
-    assert!(all.contains_key(&account(VariableLayer::Service(worker.id), "WORKER_KEY")));
-    assert!(!all.contains_key(&account(VariableLayer::Profile(inactive.id), "OFF")), "an inactive Profile isn't read");
 }
 
 #[test]

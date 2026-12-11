@@ -16,7 +16,7 @@ path: ~/Code/my-saas
 variables:
   LOG_LEVEL: debug
 secrets:
-  - SENTRY_DSN
+  SENTRY_DSN: https://sentry.example/1
 services:
   database:
     name: Database
@@ -33,7 +33,7 @@ services:
     variables:
       DATABASE_URL: postgres://localhost:5432/app
     secrets:
-      - STRIPE_KEY
+      STRIPE_KEY: sk_test_123
   web:
     name: Web
     command: pnpm dev
@@ -62,7 +62,7 @@ active_profile: Development
 | `key` | yes | The Project's Key: lowercase letters and digits in groups separated by single hyphens (`my-saas`), at most 64 characters. Unique among your Projects. |
 | `path` | yes | The Project's folder, absolute. `~` stands for your home folder; export writes it that way. A Windows path (`C:\Code\shop`) for a Project that runs on Windows itself. |
 | `variables` | no | Environment variables for every Service: `NAME: value` lines. |
-| `secrets` | no | Names of Secrets for every Service, as a list. No values. |
+| `secrets` | no | Secrets for every Service: `NAME: value` lines. Their values are masked in the app but **written in plain text**, here and in the stored configuration. |
 | `services` | no | The Services, keyed by their Key (below), in the order they appear in the app. |
 | `profiles` | no | Environment Profiles, keyed by name (below). |
 | `active_profile` | no | The name of the active Profile. It must be one of `profiles`. |
@@ -82,7 +82,7 @@ Each entry under `services` is keyed by the Service's Key (same rules as the Pro
 | `start_all` | no | `true` | `false`: Start All skips this Service (shown as **Manual** in the app), unless something being started depends on it. |
 | `depends_on` | no | none | Keys of Services of this file that must be Running (or have Exited) before this one starts, as a list. |
 | `variables` | no | none | The Service's own environment variables. |
-| `secrets` | no | none | Names of the Service's own Secrets. |
+| `secrets` | no | none | The Service's own Secrets, as `NAME: value` lines. |
 
 ### Environment Profile
 
@@ -93,7 +93,7 @@ Each entry under `profiles` is keyed by the Profile's name (any text, unique wit
 On every layer (Project, Service, Profile):
 
 - `variables` is a mapping of names to values. A name is a portable shell name: letters, digits and `_`, not starting with a digit. Values are always text: `PORT_OFFSET: 10` is the text `10`. An empty value (`DEBUG:` with nothing after it) is the empty text.
-- `secrets` is a list of names. A Secret's value lives in the system's secret store (Keychain, Secret Service or Credential Manager) and is **never written to a Project file**. After an import, the review lists the Secrets still to fill in; set them in the Service's editor or in Edit Environment….
+- `secrets` is a mapping of names to values, like `variables`. A Secret is a variable the app masks: its value is written in the Project file and in the stored configuration **in plain text**, so keep the file to yourself. It keeps its value across an export and import.
 - A name can't be both a variable and a Secret on the same layer.
 
 When a Service starts, its environment is built from (later ones win): the login shell's environment, the Project's variables, the Service's, then the active Profile's. `PORT` is set when the Service has a Port.
@@ -119,18 +119,18 @@ Unknown fields are errors too, so a typo (`dependson:`) can't silently do nothin
 
 ## How export writes it
 
-- Fields at their default are left out (`cwd` is always written), and variables and Secret names are sorted, so the same configuration always gives the same file: export, import and export again gives an identical file.
+- Fields at their default are left out (`cwd` is always written), and variables and Secrets are sorted, so the same configuration always gives the same file: export, import and export again gives an identical file.
 - Values that another YAML reader could take for something else than text (`true`, `no`, `8080`, `~`, a leading `-` or `#`, …) are written in double quotes.
-- What isn't exported: Secret values, internal identifiers, the Projects' order in the sidebar, whether a Project is a favourite, the app's settings, and logs.
+- What isn't exported: internal identifiers, the Projects' order in the sidebar, whether a Project is a favourite, the app's settings, and logs.
 
 ## Importing
 
-The import review shows the Project's Services, its environment and the Secrets to set, and checks the file with the same rules as the app's editors: Keys, working directories, ports, URLs, Dependencies (a Key no Service has, or a cycle such as `api → web → api`) and the active Profile. An invalid file is rejected with what is wrong and where, for example “Line 27, services › web › depends_on: No service in this file has the key “ap”.”
+The import review shows the Project's Services, its environment and its Secrets, and checks the file with the same rules as the app's editors: Keys, working directories, ports, URLs, Dependencies (a Key no Service has, or a cycle such as `api → web → api`) and the active Profile. An invalid file is rejected with what is wrong and where, for example “Line 27, services › web › depends_on: No service in this file has the key “ap”.”
 
 - **Folder**: prefilled from `path`. If that folder isn't on this computer, choose where the Project is.
 - **Key already used** by one of your Projects: choose
   - **Keep both**: the import gets a free Key (`my-saas-2`); or
-  - **Replace**: the existing Project takes the file's configuration and keeps its logs. Services matching by Key and Profiles matching by name keep their logs and stored Secret values; Services the file doesn't have are stopped and removed. The review lists them.
+  - **Replace**: the existing Project takes the file's configuration and keeps its logs. Services matching by Key and Profiles matching by name keep their logs; Services the file doesn't have are stopped and removed. The review lists them.
 
 Nothing is ever overwritten without choosing Replace.
 

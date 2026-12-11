@@ -11,7 +11,7 @@ use common::*;
 use localhost_core::{
     LocalhostError, NewService, Origin, OutputChannel, OutputLine, ProfileChanges, ProjectChanges, RunRegistry,
     Service, ServiceChanges, ServiceEvent, ServiceManager, ServiceManagerOptions, ServiceState, ServiceStatus,
-    StopPolicy, Termination, VariableInput, VariableLayer,
+    StopPolicy, Termination, VariableInput,
 };
 
 // MARK: Environment of a Run
@@ -98,17 +98,18 @@ async fn a_secrets_value_reaches_the_run() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_secret_without_a_stored_value_fails_the_start_with_secret_missing() {
-    use localhost_core::SecretStore;
+async fn a_secret_named_without_a_value_fails_the_start_with_secret_missing() {
     let s = Services::new();
     let service = printing_service(&s, &[], vec![VariableInput::secret("TOKEN", "x")], None);
-    s.fixture.secrets.remove_value(&VariableLayer::Service(service.id).secret_account("TOKEN")).unwrap();
+    // A Project file written before Secret values were kept there.
+    let mut project = s.library.project(s.project.id).unwrap();
+    project.services[0].environment.remove("TOKEN");
+    s.library.replace_projects(vec![project], Origin::MainWindow);
 
     let status = s.manager.start(service.id, None, Origin::MainWindow).await.unwrap();
 
     assert_eq!(status.state, ServiceState::Failed);
     assert_eq!(status.run.unwrap().failure, Some(LocalhostError::SecretMissing("TOKEN".into())));
-    assert_eq!(s.library.is_secret_set("TOKEN", VariableLayer::Service(service.id)), Ok(false));
 }
 
 // MARK: Restart to apply

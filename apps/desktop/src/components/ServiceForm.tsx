@@ -263,9 +263,7 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
           <VariableEditor
             variables={variables}
             setVariables={setVariables}
-            layer={editing ? { kind: "service", id: editing.id } : null}
             label="Service variables"
-            machine={machine}
           />
         )}
       </Field>

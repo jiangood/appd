@@ -26,8 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use localhost_core::{
-    Launcher, LocalhostError, Origin, ProjectLibrary, SecretStore, ServiceManagerOptions, SystemSecretStore, Targets,
-    default_storage_root,
+    Launcher, LocalhostError, Origin, ProjectLibrary, ServiceManagerOptions, Targets, default_storage_root,
 };
 use tauri::{Manager, RunEvent, WindowEvent};
 use tauri_specta::{collect_commands, collect_events};
@@ -43,18 +42,18 @@ impl Core {
     /// Opens the Projects in `root`. Needs a tokio runtime: the Service
     /// manager spawns a task watching the library.
     fn open(root: &Path) -> Result<Core, LocalhostError> {
-        Core::open_with(root, Arc::new(SystemSecretStore::new()), targets::launcher(root))
+        Core::open_with(root, targets::launcher(root))
     }
 
     /// With this machine's Services in this process: a test's executable
     /// can't be started as the shared core.
     #[cfg(test)]
-    fn open_in_process(root: &Path, secrets: Arc<dyn SecretStore>) -> Result<Core, LocalhostError> {
-        Core::open_with(root, secrets, Box::new(|_| localhost_core::Link::InProcess))
+    fn open_in_process(root: &Path) -> Result<Core, LocalhostError> {
+        Core::open_with(root, Box::new(|_| localhost_core::Link::InProcess))
     }
 
-    fn open_with(root: &Path, secrets: Arc<dyn SecretStore>, launcher: Launcher) -> Result<Core, LocalhostError> {
-        let library = Arc::new(ProjectLibrary::open(root, secrets)?);
+    fn open_with(root: &Path, launcher: Launcher) -> Result<Core, LocalhostError> {
+        let library = Arc::new(ProjectLibrary::open(root)?);
         let targets = Targets::open(library.clone(), root, ServiceManagerOptions::default(), launcher);
         Ok(Core { library, targets })
     }
@@ -131,7 +130,6 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             editors::merge_suggestions,
             editors::save_environment,
             editors::set_active_profile,
-            editors::secret_value,
             editors::read_project_file,
             editors::import_project,
             editors::export_project,

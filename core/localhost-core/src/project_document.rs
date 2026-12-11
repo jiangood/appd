@@ -10,9 +10,8 @@ use crate::yaml::{YamlEntry, YamlKind, YamlValue, write_scalar};
 use crate::{ExecutionTarget, Id, Key, LocalhostError, Project, Service, Variables, validate};
 
 /// A Project's Configuration as a Project file, so it can move between
-/// machines. It has no ids, sort order or
-/// favourite, and Secrets are listed by name only: their values never leave
-/// the `SecretStore`.
+/// machines. It has no ids, sort order or favourite. Secrets keep their
+/// values, so the file holds them in plain text.
 ///
 /// A document read from YAML is validated with the editors' rules, so
 /// [`ProjectLibrary::import_project`](crate::ProjectLibrary::import_project)
@@ -256,21 +255,23 @@ impl ProjectDocument {
     }
 }
 
-/// A layer's `variables:` (name → value) and `secrets:` (names) lines.
+/// A layer's `variables:` and `secrets:` lines, both name → value.
 fn variable_lines(variables: &Variables, indent: &str) -> Vec<String> {
     let mut lines = Vec::new();
-    if !variables.values.is_empty() {
+    let plain: Vec<(&String, &String)> =
+        variables.values.iter().filter(|(name, _)| !variables.secret_names.contains(name)).collect();
+    if !plain.is_empty() {
         lines.push(format!("{indent}variables:"));
         lines.extend(
-            variables
-                .values
-                .iter()
-                .map(|(name, value)| format!("{indent}  {}: {}", write_scalar(name), write_scalar(value))),
+            plain.into_iter().map(|(name, value)| format!("{indent}  {}: {}", write_scalar(name), write_scalar(value))),
         );
     }
     if !variables.secret_names.is_empty() {
         lines.push(format!("{indent}secrets:"));
-        lines.extend(variables.secret_names.iter().map(|name| format!("{indent}  - {}", write_scalar(name))));
+        lines.extend(variables.secret_names.iter().map(|name| {
+            let value = variables.values.get(name).map_or("", String::as_str);
+            format!("{indent}  {}: {}", write_scalar(name), write_scalar(value))
+        }));
     }
     lines
 }
@@ -350,20 +351,22 @@ fn resolve_dependencies(lists: &[Vec<DependencyItem>], services: &mut [DocumentS
     Ok(())
 }
 
-/// A layer's `variables` (name → value) and `secrets` (names).
+/// A layer's `variables` and `secrets`, both name → value.
 fn read_variables(fields: &mut Fields) -> Result<Variables, LocalhostError> {
     let mut values = BTreeMap::new();
-    if let Some(entry) = fields.entry("variables") {
-        let variables_field = [fields.field.clone(), vec!["variables".into()]].concat();
-        let variables = Fields::new(&entry.value, variables_field, Some(entry.line))?;
-        for variable in variables.entries {
-            let field = [variables.field.clone(), vec![variable.key.clone()]].concat();
-            if !validate::is_valid_variable_name(&variable.key) {
-                return Err(invalid(
-                    LocalhostError::InvalidEnvironmentVariableName(variable.key.clone()),
-                    field,
-                    variable.line,
-                ));
+    let mut secret_names: Vec<String> = Vec::new();
+    for (key, is_secret) in [("variables", false), ("secrets", true)] {
+        let Some(entry) = fields.entry(key) else { continue };
+        let entry_field = [fields.field.clone(), vec![key.into()]].concat();
+        let entries = Fields::new(&entry.value, entry_field, Some(entry.line))?;
+        for variable in entries.entries {
+            let field = [entries.field.clone(), vec![variable.key.clone()]].concat();
+            let name = variable.key.clone();
+            if !validate::is_valid_variable_name(&name) {
+                return Err(invalid(LocalhostError::InvalidEnvironmentVariableName(name), field, variable.line));
+            }
+            if values.contains_key(&name) {
+                return Err(invalid(LocalhostError::DuplicateVariableName(name), field, variable.line));
             }
             let value = match &variable.value.kind {
                 YamlKind::Scalar(value) => value.clone(),
@@ -376,22 +379,11 @@ fn read_variables(fields: &mut Fields) -> Result<Variables, LocalhostError> {
                     });
                 }
             };
-            values.insert(variable.key.clone(), value);
+            if is_secret {
+                secret_names.push(name.clone());
+            }
+            values.insert(name, value);
         }
-    }
-    let mut secret_names: Vec<String> = Vec::new();
-    for (name, line) in fields.list("secrets")? {
-        let problem = if !validate::is_valid_variable_name(&name) {
-            Some(LocalhostError::InvalidEnvironmentVariableName(name.clone()))
-        } else if values.contains_key(&name) || secret_names.contains(&name) {
-            Some(LocalhostError::DuplicateVariableName(name.clone()))
-        } else {
-            None
-        };
-        if let Some(problem) = problem {
-            return Err(invalid(problem, [fields.field.clone(), vec!["secrets".into()]].concat(), line));
-        }
-        secret_names.push(name);
     }
     secret_names.sort();
     Ok(Variables { values, secret_names })

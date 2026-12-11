@@ -1,5 +1,5 @@
 //! How the app reaches each Execution Target (`localhost_core::Targets`).
-//! This machine is the shared core that `localhost mcp` drives too
+//! This machine is the shared core that every window of the app drives too
 //! (`remote::shared`, on a named pipe on Windows): this executable started
 //! with `--daemon <storage root>`, if it isn't running yet.
 
@@ -31,7 +31,7 @@ fn executable() -> PathBuf {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use localhost_core::{Key, MemorySecretStore, NewService, Origin, ProjectLibrary, ServiceState, Targets};
+    use localhost_core::{Key, NewService, Origin, ProjectLibrary, ServiceState, Targets};
 
     use super::*;
 
@@ -39,8 +39,7 @@ mod tests {
     async fn a_wsl_project_says_where_it_can_run() {
         let root = std::env::temp_dir().join(format!("localhost-targets-{}", localhost_core::Id::new()));
         std::fs::create_dir_all(&root).unwrap();
-        let library =
-            std::sync::Arc::new(ProjectLibrary::open(&root, std::sync::Arc::new(MemorySecretStore::new())).unwrap());
+        let library = std::sync::Arc::new(ProjectLibrary::open(&root).unwrap());
         let wsl = ExecutionTarget::Wsl { distro: "Ubuntu".into() };
         let services = vec![NewService::new("Web", Key::new("web").unwrap(), "sleep 30")];
         let project = library

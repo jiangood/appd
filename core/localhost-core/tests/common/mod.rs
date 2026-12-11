@@ -1,21 +1,18 @@
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use localhost_core::{Key, MemorySecretStore, ProjectLibrary};
+use localhost_core::{Key, ProjectLibrary};
 use tempfile::TempDir;
 
-/// A storage root in a temporary folder, removed when dropped, with Secrets
-/// kept in memory so tests never touch the user's real store.
+/// A storage root in a temporary folder, removed when dropped.
 pub struct Fixture {
     pub root: TempDir,
-    pub secrets: Arc<MemorySecretStore>,
 }
 
 impl Fixture {
     pub fn new() -> Fixture {
-        Fixture { root: tempfile::tempdir().unwrap(), secrets: Arc::new(MemorySecretStore::new()) }
+        Fixture { root: tempfile::tempdir().unwrap() }
     }
 
     pub fn path(&self) -> &Path {
@@ -23,7 +20,7 @@ impl Fixture {
     }
 
     pub fn library(&self) -> ProjectLibrary {
-        ProjectLibrary::open(self.path(), self.secrets.clone()).unwrap()
+        ProjectLibrary::open(self.path()).unwrap()
     }
 
     pub fn projects_directory(&self) -> PathBuf {

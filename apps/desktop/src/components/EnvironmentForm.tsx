@@ -98,9 +98,7 @@ export function EnvironmentForm({ project, machine }: { project: Project; machin
           <VariableEditor
             variables={variables}
             setVariables={setVariables}
-            layer={{ kind: "project", id: project.id }}
             label="Project variables"
-            machine={machine}
           />
         )}
       </Field>
@@ -175,9 +173,7 @@ export function EnvironmentForm({ project, machine }: { project: Project; machin
                 <VariableEditor
                   variables={profile.variables}
                   setVariables={profileVariables(profile.id)}
-                  layer={profile.profileId ? { kind: "profile", id: profile.profileId } : null}
                   label={`Variables of ${profile.name || "the profile"}`}
-                  machine={machine}
                 />
               </div>
             ))}

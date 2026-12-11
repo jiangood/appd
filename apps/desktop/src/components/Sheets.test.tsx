@@ -25,7 +25,6 @@ const commands = vi.hoisted(() => ({
   addService: vi.fn(),
   serviceRelations: vi.fn(),
   commandLineUsesPort: vi.fn(),
-  secretValue: vi.fn(),
   saveEnvironment: vi.fn(),
   importProject: vi.fn(),
   removeService: vi.fn(),
@@ -39,7 +38,7 @@ const worker = {
   ...service("Worker"),
   dependencies: [api.id],
   secretNames: ["TOKEN"],
-  environment: { MODE: "dev" },
+  environment: { MODE: "dev", TOKEN: "s3cret" },
 };
 const shop: Project = {
   ...project("Shop", 0, [api, worker]),
@@ -187,12 +186,12 @@ describe("Sheets", () => {
     expect(currentUi().sheet).not.toBeNull();
   });
 
-  it("edits a Service: its variables, Secrets kept by name, and Dependencies", async () => {
+  it("edits a Service: its variables, masked Secrets, and Dependencies", async () => {
     renderSheets();
     act(() => showSheet({ kind: "editService", serviceId: worker.id }));
     expect(screen.getByRole("dialog", { name: "Edit Worker" })).toBeTruthy();
     expect(field("Value of TOKEN").type).toBe("password");
-    expect(field("Value of TOKEN").placeholder).toBe("Saved — type to replace");
+    expect(field("Value of TOKEN").value).toBe("s3cret");
 
     fireEvent.click(screen.getByRole("button", { name: /^API/ }));
     fireEvent.change(field("Port"), { target: { value: "8080" } });
@@ -208,10 +207,7 @@ describe("Sheets", () => {
       url: "",
       variables: [
         { name: "MODE", value: { kind: "plain", value: "dev" } },
-        {
-          name: "TOKEN",
-          value: { kind: "storedSecret", previousName: "TOKEN" },
-        },
+        { name: "TOKEN", value: { kind: "secret", value: "s3cret" } },
       ],
       dependencies: [],
       isExcludedFromStartAll: false,
@@ -219,8 +215,7 @@ describe("Sheets", () => {
     });
   });
 
-  it("reveals a stored Secret from its layer", async () => {
-    commands.secretValue.mockResolvedValue(ok("s3cret"));
+  it("reveals a Secret's value and hides it again", async () => {
     renderSheets();
     act(() => showSheet({ kind: "editService", serviceId: worker.id }));
 
@@ -229,12 +224,15 @@ describe("Sheets", () => {
         screen.getByRole("button", { name: "Reveal the value of TOKEN" }),
       ),
     );
-    expect(commands.secretValue).toHaveBeenCalledWith("TOKEN", {
-      kind: "service",
-      id: worker.id,
-    });
-    expect(field("Value of TOKEN").value).toBe("s3cret");
     expect(field("Value of TOKEN").type).toBe("text");
+    expect(field("Value of TOKEN").value).toBe("s3cret");
+
+    await act(async () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Hide the value of TOKEN" }),
+      ),
+    );
+    expect(field("Value of TOKEN").type).toBe("password");
   });
 
   it("doesn't offer a Dependency that would be a cycle, and says why", async () => {

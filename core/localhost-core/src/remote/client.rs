@@ -44,8 +44,6 @@ struct Inner {
 #[derive(Default)]
 struct State {
     is_connected: bool,
-    /// The core said it is closing this connection on purpose (`Message::Dismissed`).
-    is_dismissed: bool,
     pending: HashMap<u64, oneshot::Sender<Result<serde_json::Value, LocalhostError>>>,
     /// Every Service's status as `localhostd` last reported it.
     statuses: HashMap<Id, ServiceStatus>,
@@ -189,7 +187,6 @@ impl Remote {
             Message::ProjectsSaved { origin } => {
                 state.projects_saved.retain(|subscriber| subscriber.send(origin).is_ok());
             }
-            Message::Dismissed => state.is_dismissed = true,
         }
     }
 
@@ -246,12 +243,6 @@ impl Remote {
         self.state().is_connected
     }
 
-    /// Whether the core closed this connection on purpose, before an update:
-    /// the client should end rather than reconnect.
-    pub fn is_dismissed(&self) -> bool {
-        self.state().is_dismissed
-    }
-
     /// Returns once the connection is lost.
     pub async fn closed(&self) {
         let mut closed = self.inner.closed.clone();
@@ -266,16 +257,10 @@ impl Remote {
 
     // MARK: Projects
 
-    /// Makes `projects` the Projects `localhostd` runs, and sets the values
-    /// of these Secrets by account (`ProjectLibrary::secrets_for_runs`); it
-    /// keeps the others it has that a Project still names. `localhostd`
-    /// keeps both in memory only.
-    pub async fn set_projects(
-        &self,
-        projects: Vec<Project>,
-        secrets: HashMap<String, Option<String>>,
-    ) -> Result<(), LocalhostError> {
-        self.call(Request::SetProjects { projects, secrets }).await
+    /// Makes `projects` the Projects `localhostd` runs. It keeps them in
+    /// memory only.
+    pub async fn set_projects(&self, projects: Vec<Project>) -> Result<(), LocalhostError> {
+        self.call(Request::SetProjects { projects }).await
     }
 
     /// Tells the core's other clients that this one saved the Project
@@ -345,16 +330,6 @@ impl Remote {
     /// before the app quits to install an update.
     pub async fn retire(&self) -> Result<(), LocalhostError> {
         self.call(Request::Retire).await
-    }
-
-    /// How many coding agents are connected to this core.
-    pub async fn agent_count(&self) -> Result<usize, LocalhostError> {
-        self.call(Request::AgentCount).await
-    }
-
-    /// Tells every connected coding agent to end; returns how many there were.
-    pub async fn disconnect_agents(&self) -> Result<usize, LocalhostError> {
-        self.call(Request::DisconnectAgents).await
     }
 
     pub async fn set_automatic_port_move(&self, is_enabled: bool) -> Result<(), LocalhostError> {

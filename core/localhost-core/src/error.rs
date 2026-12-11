@@ -52,7 +52,8 @@ pub enum LocalhostError {
     CommandNotExecutable,
     /// A Dependency Failed, so the Service was not started.
     DependencyFailed(Key),
-    /// A Secret of the Run's environment has no stored value.
+    /// A Secret of the Run's environment has no value in the Project
+    /// Configuration, as files written before values were kept there have none.
     SecretMissing(String),
     /// The Run failed after printing `Cannot connect to the Docker daemon`.
     DockerDaemonUnavailable,
@@ -63,8 +64,7 @@ pub enum LocalhostError {
     /// or reached, or the connection to it was lost.
     CoreUnavailable(String),
     /// This machine's shared core is another version's, which this one
-    /// can't drive: kept alive by an older app or a coding agent's
-    /// `localhost mcp`.
+    /// can't drive: kept alive by an older app.
     IncompatibleCore {
         version: String,
     },
@@ -86,8 +86,6 @@ pub enum LocalhostError {
     ListenerIsDocker,
 
     // Persistence
-    /// The system's secret store (the Keychain, the Secret Service) refused.
-    SecretStoreFailed(String),
     UnsupportedSchemaVersion {
         version: i64,
         path: String,
@@ -150,7 +148,7 @@ impl LocalhostError {
             CommandNotFound => "Command not found.".into(),
             CommandNotExecutable => "The command is not executable.".into(),
             DependencyFailed(key) => format!("Not started: its dependency “{key}” failed."),
-            SecretMissing(name) => format!("The secret “{name}” has no stored value. Set it again."),
+            SecretMissing(name) => format!("The secret “{name}” has no value. Set it again."),
             DockerDaemonUnavailable => {
                 "Docker isn’t running. Start Docker Desktop (or your Docker engine), then start the service again."
                     .into()
@@ -160,7 +158,7 @@ impl LocalhostError {
                 format!("localhost’s background service isn’t running: {reason}. Quit localhost and open it again.")
             }
             IncompatibleCore { version } => format!(
-                "localhost {version} is still running in the background, perhaps for a coding agent, and can’t work with this version. Quit it and any agent using `localhost mcp`, then try again."
+                "localhost {version} is still running in the background and can’t work with this version. Quit it, then try again."
             ),
             PortConflict { port, owner: Some(owner) } => {
                 format!("Port {port} is in use by {} (PID {}).", owner.name, owner.pid)
@@ -174,7 +172,6 @@ impl LocalhostError {
                 "It is managed by launchd ({label}), which would start it again. Stop it with the tool that started it."
             ),
             ListenerIsDocker => "This is Docker listening for a container. Stop the container instead.".into(),
-            SecretStoreFailed(reason) => format!("{} refused: {reason}.", crate::secrets::STORE_NAME),
             UnsupportedSchemaVersion { version, path } => {
                 format!("{path} was saved by a newer version of localhost (schema {version}).")
             }

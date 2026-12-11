@@ -1,7 +1,7 @@
-//! The shared core on this machine: one Service manager that the app,
-//! `localhost mcp` and the `localhost` command all drive, so a Service one
-//! of them starts is Running in the others, and a stop from any of them
-//! stops the same Run.
+//! The shared core on this machine: one Service manager that every window
+//! of the app and the `localhost` command drive, so a Service one of them
+//! starts is Running in the others, and a stop from any of them stops the
+//! same Run.
 //!
 //! It is served on a local socket speaking this module's protocol, by
 //! whichever localhost executable the first client started: `localhost
@@ -50,7 +50,7 @@ const LOCK_NAME: &str = "localhostd.lock";
 const LOG_NAME: &str = "localhostd.log";
 
 /// How long the core waits, with no client connected, before it exits:
-/// long enough for the app to relaunch, or an agent to reconnect.
+/// long enough for the app to relaunch, or a client to reconnect.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// How long a client waits for a core it started to accept connections.

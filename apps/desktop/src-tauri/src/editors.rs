@@ -8,7 +8,7 @@
 use localhost_core::editing::{self, clashing, removed_by};
 use localhost_core::{
     Id, Key, KeyClash, LocalhostError, NewService, Origin, ProfileInput, Project, ProjectChanges, ProjectDocument,
-    Service, ServiceChanges, ServiceSuggestion, VariableInput, VariableLayer,
+    Service, ServiceChanges, ServiceSuggestion, VariableInput,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -33,14 +33,9 @@ pub enum VariableEditValue {
     Plain {
         value: String,
     },
-    /// A Secret with a value typed (or revealed) in the editor.
+    /// A Secret, masked in the editor.
     Secret {
         value: String,
-    },
-    /// A stored Secret whose value wasn't touched, possibly renamed.
-    #[serde(rename_all = "camelCase")]
-    StoredSecret {
-        previous_name: String,
     },
 }
 
@@ -49,9 +44,6 @@ impl From<VariableEdit> for VariableInput {
         match edit.value {
             VariableEditValue::Plain { value } => VariableInput::plain(edit.name, value),
             VariableEditValue::Secret { value } => VariableInput::secret(edit.name, value),
-            VariableEditValue::StoredSecret { previous_name } => {
-                VariableInput::renamed_secret(edit.name, previous_name)
-            }
         }
     }
 }
@@ -175,7 +167,7 @@ pub struct ImportPreview {
     services: Vec<ImportedService>,
     /// e.g. "2 project variables · profiles Development (active), Testing".
     environment: Option<String>,
-    /// Every Secret the file names, which has no value until it is set.
+    /// Every Secret the file names, which the import brings with its value.
     secrets: Vec<ImportedSecret>,
     /// The Project already using the file's Key, if any.
     clash: Option<ImportClash>,
@@ -196,6 +188,7 @@ pub struct ImportedService {
 #[derive(Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportedSecret {
+    /// The Secret's name; the review doesn't show its value.
     name: String,
     /// "project", the Service's name, or "profile Testing".
     owner: String,
@@ -431,17 +424,6 @@ pub fn set_active_profile(state: tauri::State<'_, AppState>, project_id: Id, pro
     Ok(())
 }
 
-/// A stored Secret's value, to reveal it; `None` if it has none.
-#[tauri::command]
-#[specta::specta]
-pub fn secret_value(
-    state: tauri::State<'_, AppState>,
-    name: String,
-    layer: VariableLayer,
-) -> CommandResult<Option<String>> {
-    Ok(state.core()?.library.secret_value(&name, layer)?)
-}
-
 // MARK: Import and Export
 
 /// Reads a Project file for the import's review step.
@@ -561,7 +543,8 @@ pub(crate) fn preview(
 /// e.g. "2 project variables · profiles Development (active), Testing".
 fn environment_summary(document: &ProjectDocument) -> Option<String> {
     let mut parts = Vec::new();
-    match document.variables().values.len() {
+    let plain = document.variables().values.len() - document.variables().secret_names.len();
+    match plain {
         0 => {}
         1 => parts.push("1 project variable".to_string()),
         count => parts.push(format!("{count} project variables")),
@@ -622,17 +605,13 @@ pub(crate) fn new_services(edits: Vec<SuggestionEdit>) -> Result<Vec<NewService>
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use localhost_core::MemorySecretStore;
-
     use super::*;
     use crate::Core;
 
     fn core() -> (Core, std::path::PathBuf) {
         let root = std::env::temp_dir().join(format!("localhost-editors-{}-{}", std::process::id(), Id::new()));
         std::fs::create_dir_all(&root).unwrap();
-        (Core::open_in_process(&root, Arc::new(MemorySecretStore::new())).unwrap(), root)
+        (Core::open_in_process(&root).unwrap(), root)
     }
 
     fn suggestion(name: &str, key: &str, port: &str) -> SuggestionEdit {
@@ -657,10 +636,6 @@ mod tests {
     #[test]
     fn variable_edits_become_the_cores_inputs() {
         let edit = |value| VariableEdit { name: "API_KEY".into(), value };
-        assert_eq!(
-            VariableInput::from(edit(VariableEditValue::StoredSecret { previous_name: "KEY".into() })),
-            VariableInput::renamed_secret("API_KEY", "KEY")
-        );
         assert_eq!(
             VariableInput::from(edit(VariableEditValue::Secret { value: "s3cret".into() })),
             VariableInput::secret("API_KEY", "s3cret")

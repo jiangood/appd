@@ -30,7 +30,6 @@ pub mod remote;
 mod run_environment;
 mod run_registry;
 mod run_stats;
-mod secrets;
 mod service_manager;
 mod storage;
 mod targets;
@@ -52,8 +51,8 @@ pub use listener::{Listener, ListenerKind, ListenerOwner, PortWarning, port_warn
 pub use local_url::LocalUrl;
 pub use logs::{LogBuffer, LogStore};
 pub use model::{
-    EnvironmentProfile, ExecutionTarget, NewService, Project, Service, VariableInput, VariableLayer, VariableValue,
-    Variables, free_project_key, service_label, suggested_project_key,
+    EnvironmentProfile, ExecutionTarget, NewService, Project, Service, VariableInput, VariableValue, Variables,
+    free_project_key, service_label, suggested_project_key,
 };
 pub use origin::Origin;
 pub use output::{OutputChannel, OutputLine, ServiceOutputLine};
@@ -66,7 +65,6 @@ pub use project_document::{DocumentProfile, DocumentService, ProjectDocument, Pr
 pub use run_environment::RunEnvironment;
 pub use run_registry::{Orphan, RunRegistry};
 pub use run_stats::RunStats;
-pub use secrets::{MemorySecretStore, SecretStore, SystemSecretStore};
 pub use service_manager::{
     PortChange, PortChangeReason, Run, ServiceEvent, ServiceManager, ServiceManagerOptions, ServiceState, ServiceStatus,
 };

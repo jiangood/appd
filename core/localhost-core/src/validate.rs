@@ -27,8 +27,8 @@ pub(crate) fn project_path(raw: &str, target: &ExecutionTarget) -> Result<String
 }
 
 /// A Project path on this machine, as `project_path` makes it, that is an
-/// existing folder. Only a Project added without a folder picker (by a
-/// coding agent) is checked: an imported one may come from another machine.
+/// existing folder. Only a Project added without a folder picker is checked:
+/// an imported one may come from another machine.
 pub fn existing_project_folder(raw: &str) -> Result<String, LocalhostError> {
     let path = project_path(raw, &ExecutionTarget::ThisMachine)?;
     if !std::path::Path::new(&path).is_dir() {

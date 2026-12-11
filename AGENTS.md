@@ -1,6 +1,6 @@
 # AGENTS.md
 
-How appd works, the words it uses, and the rules every change keeps. Read it before changing anything, whether you are a person or a coding agent. `CONTRIBUTING.md` covers building, testing and opening a pull request; the user-facing docs are `README.md` and `docs/configuration.md`.
+How appd works, the words it uses, and the rules every change keeps. Read it before changing anything, whether you are a person or a coding agent. The user-facing docs are `README.md` and `docs/configuration.md`.
 
 ## The product
 
@@ -27,7 +27,7 @@ appd is **not** a bootloader, a CI runner, a Docker Desktop replacement, a conta
 ```text
 core/                    Cargo workspace: the UI-free core
   localhost-core/        Projects, Runs, logs, environment, Listeners, detection, persistence
-  localhost-cli/         the `localhost` command, and `localhost mcp`
+  localhost-cli/         the `localhost` command
 apps/desktop/            the Windows app (Tauri 2)
   src/                   React + TypeScript UI; src/bindings.ts is generated, never edited
   src-tauri/             Rust shell hosting the core
@@ -46,18 +46,18 @@ The code, the UI and the docs use the same words. Use these, and avoid the alter
 | **Compose service** | A service declared in a Docker Compose file. One Service may run one or many. | plain "service" |
 | **Key** | The short, stable slug of a Project or Service (`my-saas`, `api`). Project Keys are unique app-wide, Service Keys within their Project. The **name** is the free-form label. | slug, id |
 | **Project Configuration** | Everything appd remembers about a Project. Stored by appd, never in the Project's folder. | config file, manifest |
-| **Project file** | The YAML file Export writes and Import reads, with Secrets by name only. | export, manifest |
+| **Project file** | The YAML file Export writes and Import reads, Secrets and their values included. | export, manifest |
 | **Dependency** | A Service of the same Project that must be Running, or have Exited, before another starts. | requirement, prerequisite |
 | **Environment Profile** | A named set of variables (Development, Testing) for a whole Project; at most one is active. | env, mode, stage |
-| **Secret** | A variable whose value lives in Windows Credential Manager, hidden until revealed. Any variable on any layer can be one. | credential |
+| **Secret** | A variable masked in the app; its value is kept with the other variables, in plain text. Any variable on any layer can be one. | credential |
 | **Port** | The one TCP port a Service is expected to listen on. It decides when the Service is Running and where its URL points. Other ports it opens are not its Port. | listening port |
 | **Suggestion** | A Service proposed by scanning a folder, applied only once the user checks it. | detected service |
 | **Run** | One execution of a Service, launch until its whole process tree has ended. A Service has at most one active Run. | process, session, instance |
-| **Execution Target** | Where a Project's Services run: this Windows machine. | host, runtime, environment, agent |
+| **Execution Target** | Where a Project's Services run: this Windows machine. | host, runtime, environment |
 | **Listener** | Any process listening on a TCP port, attributed to a Run, to a Project (its working directory is inside the folder), or to nobody. | port owner |
 | **Unmanaged Listener** | A Listener that belongs to no Run and no Project. appd can show and stop it, never adopt it. | rogue, stray |
 | **Orphan** | A process tree left from a Run of an appd session that ended unexpectedly. Never re-adopted as Running. | zombie, leftover |
-| **Origin** | Who asked for a change: main window, tray, CLI, or an agent through `localhost mcp`. | source, actor, caller |
+| **Origin** | Who asked for a change: main window, tray or CLI. | source, actor, caller |
 | **Service State** | Exactly one of the six states below. | status (in the UI) |
 
 | State | Meaning |
@@ -101,7 +101,7 @@ These are product rules, not implementation details. A change that breaks one ne
 **Configuration**
 - Configuration changes apply on the next start. A running Service whose launch configuration changed shows "Restart to apply". Nothing restarts on its own.
 - Project Configuration is one JSON file per Project in appd's storage, written atomically. An unreadable file is moved aside as `<name>.unreadable`, reported at launch and never loaded or overwritten; a file from a newer version is left in place.
-- Secret values live only in Credential Manager, never in JSON, logs or Project files. The core gets them in memory, at start: only those the Runs being started read.
+- Secret values are kept with the other variables in the Project Configuration and in Project files, in plain text; only the app's masking sets them apart. Starting a Run reads nothing from elsewhere.
 - Removing a Service or Project stops it first and deletes its logs. The Project's folder is never touched.
 
 **Logs**
@@ -109,7 +109,7 @@ These are product rules, not implementation details. A change that breaks one ne
 
 **Sessions**
 - Closing the window keeps the app and its Services running; the tray shows them. Quitting asks first when anything is active, then stops everything in parallel.
-- The app and `localhost mcp` drive one shared core, so they see the same Runs. When a client disconnects, the core stops the Runs nobody needs any more: none while the app is connected, else those no remaining client started (with their Dependencies). It exits once no client has been connected for 10 s.
+- Every window of the app drives one shared core, so they see the same Runs. When a client disconnects, the core stops the Runs nobody needs any more: none while the app is connected, else those no remaining client started (with their Dependencies). It exits once no client has been connected for 10 s.
 - Each active Run is recorded on disk (pid, process group, start time). At the next launch, survivors are offered as Orphans: Stop them (default) or Leave them.
 
 **Start at login**
@@ -122,11 +122,7 @@ These are product rules, not implementation details. A change that breaks one ne
 
 **Project files**
 - One YAML file per Project, written by a built-in emitter and read by a strict built-in reader (`docs/configuration.md`). Same Configuration, same file; unknown fields are errors; export → import → export is identical.
-- Import always goes through a review. On a Key clash: Replace (keeps the Project's identity, logs and matching Secrets) or Keep both (a free Key such as `my-saas-2`).
-
-**Coding agents**
-- The desktop app no longer connects Claude Code, Cursor or Codex, and ships no bundled `localhost` command. The core keeps `localhost mcp` in `core/localhost-cli`; it is built from a checkout, not installed.
-- `Origin::Agent` and the shared core's client roles remain, so a `localhost mcp` built from this repository can still drive the same Runs as the app.
+- Import always goes through a review. On a Key clash: Replace (keeps the Project's identity and logs) or Keep both (a free Key such as `my-saas-2`).
 
 ## Architecture
 
@@ -147,11 +143,11 @@ All state, process management, logs and persistence live in the core, which neve
 - **snapshots plus events**: clients read the current state and subscribe to a stream of changes, taken together so nothing falls between them;
 - **every state-changing call takes an `Origin`**;
 - **failures are `LocalhostError`**, a typed enum, never strings; `message()` is the user-facing text;
-- **identity**: Projects and Services have a UUID and a Key. Internal references (Dependencies, log files, Secret accounts) use UUIDs; Keys are for people and the CLI.
+- **identity**: Projects and Services have a UUID and a Key. Internal references (Dependencies, log files) use UUIDs; Keys are for people and the CLI.
 
 | Piece | Job |
 |---|---|
-| `ProjectLibrary` | Validates and saves the Project Configuration (`storage`), keeps Secrets in a `SecretStore`, resolves a Run's variables. |
+| `ProjectLibrary` | Validates and saves the Project Configuration (`storage`), resolves a Run's variables. |
 | `ServiceManager` | Starts, stops and restarts Services, one operation at a time per Service, in call order. Owns Service States, Dependencies, Start All / Stop All, Port readiness and moves. |
 | `ProcessTree` | One Run's processes: launch, separate stdout/stderr pipes, stopping the whole Job Object. |
 | `LogStore`, `LogBuffer` | Each Run's output: in-memory buffer and rotated file. |
@@ -161,7 +157,7 @@ All state, process management, logs and persistence live in the core, which neve
 | `listener` | Finds Listeners (`GetExtendedTcpTable`, `/proc`, libproc) and attributes them. |
 | `ProjectScanner` + detectors | Reads a folder and returns Suggestions. |
 | `ProjectDocument` | The YAML Project file. |
-| `platform` | What differs per OS, behind small traits: launching and stopping, Listener scans, process start times and usage, the secret store, storage paths. |
+| `platform` | What differs per OS, behind small traits: launching and stopping, Listener scans, process start times and usage, storage paths. |
 
 **The desktop bridge.** `apps/desktop/src-tauri/` exposes typed commands and events; `src/bindings.ts` is generated from them and the core's types (its `specta` feature) by `cargo test` in `src-tauri/`. The UI receives a snapshot, then diffs; log lines arrive in batches at most once per frame.
 
@@ -176,12 +172,11 @@ All state, process management, logs and persistence live in the core, which neve
 | Process tree | kill-on-close Job Object |
 | Listeners | `GetExtendedTcpTable`, working directory from the PEB |
 | Memory shown | private bytes |
-| Secrets | Credential Manager |
 | Storage | `%APPDATA%\appd` |
 | Tray | notification area |
 | Shared core | named pipe `\\.\pipe\localhostd-<hash>`, DACL for the user only |
 
-The Credential Manager service and Secret account names (`io.github.marcellosso.localhost.secret`, `<OWNER-ID>/<NAME>`), the storage layout and the JSON schema must never change: existing users' data depends on them. `core/localhost-core/tests/swift_compatibility.rs` checks files written by earlier versions.
+The storage layout and the JSON schema must never change: existing users' data depends on them. `core/localhost-core/tests/swift_compatibility.rs` checks files written by earlier versions.
 
 The Unix code paths exist so the core builds and its unit tests run on other platforms; they are not a shipped target.
 
@@ -189,11 +184,11 @@ The Unix code paths exist so the core builds and its unit tests run on other pla
 
 The hard-to-reverse choices, and why. Changing one is an issue and a discussion first.
 
-- **One Rust core for every client.** Windows is where the hardest code lives (Job Objects, console control events, TCP tables, Credential Manager), and Rust is first-class there. The Tauri app links the crates directly.
-- **One shared core per user, on a local socket.** The app and `localhost mcp` must see the same Runs, so every client drives one core in the background: on Windows a named pipe named after the storage root. Pipe names are shared by every user of a Windows machine, so the core takes its name only if it is free, the pipe admits only the user, and each end checks that the other runs as the user before a Secret crosses. Runs belong to the core, not to a connection: a client disconnecting stops only what no one else needs, and an open app needs everything it shows.
+- **One Rust core for every client.** Windows is where the hardest code lives (Job Objects, console control events, TCP tables), and Rust is first-class there. The Tauri app links the crates directly.
+- **One shared core per user, on a local socket.** Every client of a user must see the same Runs, so they drive one core in the background: on Windows a named pipe named after the storage root. Pipe names are shared by every user of a Windows machine, so the core takes its name only if it is free, the pipe admits only the user, and each end checks that the other runs as the user. Runs belong to the core, not to a connection: a client disconnecting stops only what no one else needs, and an open app needs everything it shows.
 - **Tauri on Windows.** Native enough, small, and avoids Electron's size. The cost is WebView2; the UI stays thin and all logic is in the core.
 - **cmd.exe, with a fresh environment.** It is everywhere, fast, supports `&&`, runs npm's `.cmd` shims, and is what npm uses. The environment is rebuilt from the registry each start, since a GUI app's inherited one is stale. Stdin is `NUL`, so "Terminate batch job (Y/N)?" never waits.
-- **Windows Runs in Job Objects, stopped with Ctrl-Break.** Windows has no process-group signals; a job holds the whole tree and dies with the core even on a crash. Ctrl-Break needs a shared console, so the core attaches once to a hidden one. A core an agent starts breaks away from the agent's job.
+- **Windows Runs in Job Objects, stopped with Ctrl-Break.** Windows has no process-group signals; a job holds the whole tree and dies with the core even on a crash. Ctrl-Break needs a shared console, so the core attaches once to a hidden one. The shared core breaks away from its starting client's job, so it outlives it.
 - **Configuration stored by appd, not in the Project folder.** Writing into users' repos is a surprising side effect. The Project file is the explicit bridge.
 - **Pipes, not a PTY.** Keeping stderr distinct matters for failures. The colour hints make up for the missing terminal.
 - **`$PORT`.** It is the existing convention, needs no parser and works the same from any client. A start never rewrites the configuration.
@@ -237,6 +232,8 @@ The log must stay smooth with very chatty Services. Lines never cross to a UI on
 - **User-facing text** is short and plain, uses the vocabulary above, and says what to do next when something goes wrong. Errors are worded once, in the core.
 
 ## Verifying a change
+
+Needs Rust 1.90 or later with clippy and rustfmt, Node 22, pnpm 10, the WebView2 runtime and the Visual Studio C++ build tools.
 
 ```powershell
 cd core && cargo test && cargo clippy --all-targets -- -D warnings && cargo fmt --check

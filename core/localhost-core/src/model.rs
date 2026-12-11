@@ -168,9 +168,10 @@ pub struct Service {
     /// Relative to the Project's path; `.` is the Project root.
     pub working_directory: String,
     pub command_line: String,
-    /// Plain variables. Secrets are listed in `secret_names`.
+    /// Every variable, plain and Secret.
     pub environment: BTreeMap<String, String>,
-    /// The Service's Secrets, sorted; their values are in the `SecretStore`.
+    /// The Service's Secrets, sorted: variables whose values are kept here but
+    /// masked in the app.
     #[serde(default)]
     pub secret_names: Vec<String>,
     /// The Services of the same Project this one needs before it can start.
@@ -253,8 +254,8 @@ impl NewService {
 }
 
 /// The variables of one layer of a Run's environment (a Project, a Service,
-/// or an Environment Profile): plain values, plus the names of its Secrets,
-/// whose values never leave the `SecretStore`.
+/// or an Environment Profile): every value, and the names of the Secrets
+/// among them, which are masked in the app.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -277,9 +278,7 @@ impl Variables {
     }
 }
 
-/// One variable as set from an editor. A Secret's value is written to the
-/// `SecretStore`; it is never kept in the Project Configuration. It crosses
-/// the Machine protocol to the Machine whose Secret it is, and no further.
+/// One variable as set from an editor.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VariableInput {
     pub name: String,
@@ -291,10 +290,6 @@ pub struct VariableInput {
 pub enum VariableValue {
     Plain(String),
     Secret(String),
-    /// A Secret that keeps its stored value, possibly under a new name.
-    ExistingSecret {
-        previous_name: String,
-    },
 }
 
 impl VariableInput {
@@ -306,48 +301,11 @@ impl VariableInput {
         VariableInput { name: name.into(), value: VariableValue::Secret(value.into()) }
     }
 
-    /// The layer's Secret `name`, unchanged.
-    pub fn existing_secret(name: impl Into<String>) -> VariableInput {
-        let name = name.into();
-        VariableInput { value: VariableValue::ExistingSecret { previous_name: name.clone() }, name }
-    }
-
-    /// The layer's Secret `previous_name`, keeping its value under `name`.
-    pub fn renamed_secret(name: impl Into<String>, previous_name: impl Into<String>) -> VariableInput {
-        VariableInput {
-            name: name.into(),
-            value: VariableValue::ExistingSecret { previous_name: previous_name.into() },
-        }
-    }
-
     /// Plain variables, sorted by name.
     pub fn plain_all<K: Into<String>, V: Into<String>>(values: impl IntoIterator<Item = (K, V)>) -> Vec<VariableInput> {
         let mut inputs: Vec<VariableInput> = values.into_iter().map(|(k, v)| VariableInput::plain(k, v)).collect();
         inputs.sort_by(|a, b| a.name.cmp(&b.name));
         inputs
-    }
-}
-
-/// Which layer of a Run's environment variables belong to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(tag = "kind", content = "id", rename_all = "camelCase")]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-pub enum VariableLayer {
-    Project(Id),
-    Service(Id),
-    Profile(Id),
-}
-
-impl VariableLayer {
-    fn owner_id(&self) -> Id {
-        match self {
-            VariableLayer::Project(id) | VariableLayer::Service(id) | VariableLayer::Profile(id) => *id,
-        }
-    }
-
-    /// Where the layer's Secret `name` is stored, e.g. `<SERVICE-ID>/API_KEY`.
-    pub fn secret_account(&self, name: &str) -> String {
-        format!("{}/{name}", self.owner_id())
     }
 }
 
@@ -380,15 +338,6 @@ mod tests {
         assert!(!service.is_excluded_from_start_all);
         assert_eq!(service.port, None);
         assert_eq!(service.run_before, None);
-    }
-
-    #[test]
-    fn secret_accounts_use_the_uppercase_owner_id() {
-        let id: Id = "e852ef9f-3371-4b3f-8ba3-61dc7adf142c".parse().unwrap();
-        assert_eq!(
-            VariableLayer::Service(id).secret_account("STRIPE_KEY"),
-            "E852EF9F-3371-4B3F-8BA3-61DC7ADF142C/STRIPE_KEY"
-        );
     }
 
     #[test]

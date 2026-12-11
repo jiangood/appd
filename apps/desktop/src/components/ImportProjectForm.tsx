@@ -122,12 +122,9 @@ export function ImportProjectForm({ file, preview, machine, onImported }: Props)
       )}
       {preview.secrets.length > 0 && (
         <Field
-          title="Secrets to set"
+          title="Secrets"
           note={String(preview.secrets.length)}
-          hint={
-            "Secret values aren’t in the file. Set them after importing" +
-            (isReplacing ? "; values already stored under the same name for the same service or profile are kept." : ".")
-          }
+          hint="Secret values are in the file and are imported with the Project."
         >
           {() => (
             <FormCard>

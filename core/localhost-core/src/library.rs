@@ -1,16 +1,15 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
 use crate::model::VariableValue;
-use crate::secrets::SecretStore;
 use crate::storage::{ProjectStorage, UnreadableProjectFile};
 use crate::{
     EnvironmentProfile, ExecutionTarget, Id, Key, LocalhostError, NewService, Origin, Project, ProjectDocument,
-    Service, VariableInput, VariableLayer, Variables, validate,
+    Service, VariableInput, Variables, validate,
 };
 
 /// A change to the Project Configuration, tagged with the Origin that caused it.
@@ -111,13 +110,11 @@ pub struct ProfileChanges {
 /// library is left unchanged and the error is returned. Changes are applied
 /// one at a time, in call order.
 ///
-/// Secret values go to the [`SecretStore`], never into the Project files:
-/// clients learn a Secret's name and whether it is set, and read its value
-/// only to reveal it.
+/// Secret values are kept with the other variables, in the Project
+/// Configuration; only their names tell the app to mask them.
 pub struct ProjectLibrary {
     /// `None` for a mirror: its Projects are kept elsewhere.
     storage: Option<ProjectStorage>,
-    secrets: Arc<dyn SecretStore>,
     state: Mutex<State>,
     unreadable_files: Vec<UnreadableProjectFile>,
 }
@@ -131,12 +128,11 @@ impl ProjectLibrary {
     /// Loads every stored Project from `storage_root`. Files that can't be
     /// loaded are listed in `unreadable_files` rather than failing the rest;
     /// only an unreadable folder fails.
-    pub fn open(storage_root: &Path, secrets: Arc<dyn SecretStore>) -> Result<ProjectLibrary, LocalhostError> {
+    pub fn open(storage_root: &Path) -> Result<ProjectLibrary, LocalhostError> {
         let storage = ProjectStorage::new(storage_root);
         let (projects, unreadable_files) = storage.load_all()?;
         Ok(ProjectLibrary {
             storage: Some(storage),
-            secrets,
             state: Mutex::new(State {
                 projects: projects.into_iter().map(|project| (project.id, project)).collect(),
                 subscribers: Vec::new(),
@@ -148,10 +144,9 @@ impl ProjectLibrary {
     /// A library that stores nothing and holds the Projects another
     /// localhost gives it with `mirror`: `localhostd`'s, inside a WSL distro,
     /// where the Project Configuration isn't kept.
-    pub fn mirror(secrets: Arc<dyn SecretStore>) -> ProjectLibrary {
+    pub fn mirror() -> ProjectLibrary {
         ProjectLibrary {
             storage: None,
-            secrets,
             state: Mutex::new(State { projects: HashMap::new(), subscribers: Vec::new() }),
             unreadable_files: Vec::new(),
         }
@@ -165,7 +160,7 @@ impl ProjectLibrary {
     }
 
     /// Takes in the Project Configuration as stored now, after another
-    /// localhost changed it (a coding agent, through `localhost mcp`), and
+    /// localhost changed it (the `localhost` command), and
     /// announces each Project added, changed or removed, as
     /// `replace_projects` does. Files that can't be loaded are left out, as
     /// at launch. A mirror has nothing to reload.
@@ -176,30 +171,6 @@ impl ProjectLibrary {
         let (projects, _) = storage.load_all()?;
         replace(&mut state, projects, origin);
         Ok(())
-    }
-
-    /// The stored value, by account (`VariableLayer::secret_account`), of
-    /// every Secret read by a Run of these Services or of a Dependency they
-    /// start; `None` where none is stored. No other Secret is read from the
-    /// store.
-    pub fn secrets_for_runs(&self, service_ids: &[Id]) -> Result<HashMap<String, Option<String>>, LocalhostError> {
-        let mut accounts = HashSet::new();
-        for &service_id in service_ids {
-            let Ok((project, _)) = self.service(service_id) else { continue };
-            for id in project.with_dependencies(&[service_id]) {
-                let Some(service) = project.service(id) else { continue };
-                for (layer, variables) in run_layers(&project, service) {
-                    accounts.extend(secret_accounts(layer, &variables));
-                }
-            }
-        }
-        accounts
-            .into_iter()
-            .map(|account| {
-                let value = self.secrets.value(&account)?;
-                Ok((account, value))
-            })
-            .collect()
     }
 
     /// The Project files that couldn't be loaded, to tell the user once.
@@ -229,28 +200,19 @@ impl ProjectLibrary {
         Ok((project.clone(), project.services[index].clone()))
     }
 
-    /// The value of a Secret, to reveal it. `None` if it has none stored.
-    pub fn secret_value(&self, name: &str, layer: VariableLayer) -> Result<Option<String>, LocalhostError> {
-        ensure_secret_exists(&self.state(), name, layer)?;
-        self.secrets.value(&layer.secret_account(name))
-    }
-
-    pub fn is_secret_set(&self, name: &str, layer: VariableLayer) -> Result<bool, LocalhostError> {
-        Ok(self.secret_value(name, layer)?.is_some())
-    }
-
     /// The variables of a Run of the Service: the Project's, then the
     /// Service's, then the active Environment Profile's, each overriding the
-    /// one before, with Secrets resolved.
+    /// one before.
     pub(crate) fn resolved_variables(&self, service_id: Id) -> Result<BTreeMap<String, String>, LocalhostError> {
         let (project, service) = self.service(service_id)?;
         let mut resolved = BTreeMap::new();
-        for (layer, variables) in run_layers(&project, &service) {
-            resolved.extend(variables.values);
+        for variables in run_layers(&project, &service) {
             for name in variables.secret_names {
-                let value = self.secrets.value(&layer.secret_account(&name))?;
-                resolved.insert(name.clone(), value.ok_or(LocalhostError::SecretMissing(name))?);
+                if !variables.values.contains_key(&name) {
+                    return Err(LocalhostError::SecretMissing(name));
+                }
             }
+            resolved.extend(variables.values);
         }
         Ok(resolved)
     }
@@ -308,7 +270,6 @@ impl ProjectLibrary {
     pub fn edit_project(&self, id: Id, changes: ProjectChanges, origin: Origin) -> Result<Project, LocalhostError> {
         let mut state = self.state();
         let mut project = state.projects.get(&id).cloned().ok_or(LocalhostError::ProjectNotFound(id))?;
-        let mut stale_secrets = Vec::new();
         if let Some(name) = changes.name {
             project.name = validate::name(&name)?;
         }
@@ -328,34 +289,32 @@ impl ProjectLibrary {
             project.is_favorite = is_favorite;
         }
         if let Some(variables) = changes.variables {
-            (project.variables, stale_secrets) =
-                self.apply(&variables, VariableLayer::Project(id), &project.variables)?;
+            project.variables = self.apply(&variables)?;
         }
         self.commit(&mut state, &project)?;
-        self.remove_secrets(&stale_secrets);
         broadcast(&mut state, ProjectLibraryEvent::ProjectUpdated { project: project.clone(), origin });
         Ok(project)
     }
 
     pub fn remove_project(&self, id: Id, origin: Origin) -> Result<(), LocalhostError> {
         let mut state = self.state();
-        let project = state.projects.get(&id).cloned().ok_or(LocalhostError::ProjectNotFound(id))?;
+        if !state.projects.contains_key(&id) {
+            return Err(LocalhostError::ProjectNotFound(id));
+        }
         if let Some(storage) = &self.storage {
             storage.delete(id)?;
         }
         state.projects.remove(&id);
-        self.remove_secrets(&all_secret_accounts(&project));
         broadcast(&mut state, ProjectLibraryEvent::ProjectRemoved { id, origin });
         Ok(())
     }
 
-    /// Adds the Project a Project file describes, in one save. Its Secrets
-    /// are named but have no value until they are set.
+    /// Adds the Project a Project file describes, in one save.
     ///
     /// If another Project has the document's Key, nothing is changed unless
     /// `on_key_clash` says what to do. On [`KeyClash::Replace`], Services and
     /// Profiles matching the old ones by Key and name keep their identity,
-    /// and with it their logs and the stored values of Secrets they still name.
+    /// and with it their logs.
     pub fn import_project(
         &self,
         document: &ProjectDocument,
@@ -428,13 +387,7 @@ impl ProjectLibrary {
             .map(|profile| profile.id);
         self.commit(&mut state, &project)?;
         let event = match replaced {
-            Some(replaced) => {
-                let kept: HashSet<String> = all_secret_accounts(&project).into_iter().collect();
-                let stale: Vec<String> =
-                    all_secret_accounts(&replaced).into_iter().filter(|account| !kept.contains(account)).collect();
-                self.remove_secrets(&stale);
-                ProjectLibraryEvent::ProjectUpdated { project: project.clone(), origin }
-            }
+            Some(_) => ProjectLibraryEvent::ProjectUpdated { project: project.clone(), origin },
             None => ProjectLibraryEvent::ProjectAdded { project: project.clone(), origin },
         };
         broadcast(&mut state, event);
@@ -462,8 +415,7 @@ impl ProjectLibrary {
         ensure_service_key_is_free(&project, &service.key)?;
         let dependency_keys = service.dependency_keys.clone();
         let mut service = make_service(service)?;
-        let (variables, _) = self.apply(&variables, VariableLayer::Service(service.id), &Variables::default())?;
-        service.set_variables(variables);
+        service.set_variables(self.apply(&variables)?);
         let service_id = service.id;
         project.services.push(service);
         let mut dependencies = dependencies;
@@ -497,7 +449,6 @@ impl ProjectLibrary {
         let (project, index) = locate_service(&state, id)?;
         let mut project = project.clone();
         let mut service = project.services[index].clone();
-        let mut stale_secrets = Vec::new();
         if let Some(name) = changes.name {
             service.name = validate::name(&name)?;
         }
@@ -514,9 +465,7 @@ impl ProjectLibrary {
             service.command_line = validate::command_line(&command_line)?;
         }
         if let Some(variables) = changes.variables {
-            let (variables, stale) = self.apply(&variables, VariableLayer::Service(id), &service.variables())?;
-            service.set_variables(variables);
-            stale_secrets = stale;
+            service.set_variables(self.apply(&variables)?);
         }
         if let Some(is_excluded) = changes.is_excluded_from_start_all {
             service.is_excluded_from_start_all = is_excluded;
@@ -535,7 +484,6 @@ impl ProjectLibrary {
             set_dependencies(&dependencies, id, &mut project)?;
         }
         self.commit(&mut state, &project)?;
-        self.remove_secrets(&stale_secrets);
         broadcast(&mut state, ProjectLibraryEvent::ProjectUpdated { project: project.clone(), origin });
         Ok(project.services[index].clone())
     }
@@ -545,12 +493,11 @@ impl ProjectLibrary {
         let mut state = self.state();
         let (project, index) = locate_service(&state, id)?;
         let mut project = project.clone();
-        let removed = project.services.remove(index);
+        project.services.remove(index);
         for service in &mut project.services {
             service.dependencies.retain(|dependency| *dependency != id);
         }
         self.commit(&mut state, &project)?;
-        self.remove_secrets(&secret_accounts(VariableLayer::Service(id), &removed.variables()));
         broadcast(&mut state, ProjectLibraryEvent::ProjectUpdated { project, origin });
         Ok(())
     }
@@ -570,8 +517,7 @@ impl ProjectLibrary {
         let name = validate::name(name)?;
         ensure_profile_name_is_free(&project, &name)?;
         let id = Id::new();
-        let (variables, _) = self.apply(&variables, VariableLayer::Profile(id), &Variables::default())?;
-        let profile = EnvironmentProfile::new(id, name, variables);
+        let profile = EnvironmentProfile::new(id, name, self.apply(&variables)?);
         project.profiles.push(profile.clone());
         self.commit(&mut state, &project)?;
         broadcast(&mut state, ProjectLibraryEvent::ProjectUpdated { project, origin });
@@ -588,7 +534,6 @@ impl ProjectLibrary {
         let (project, index) = locate_profile(&state, id)?;
         let mut project = project.clone();
         let mut profile = project.profiles[index].clone();
-        let mut stale_secrets = Vec::new();
         if let Some(name) = changes.name {
             let name = validate::name(&name)?;
             if name != profile.name {
@@ -597,12 +542,10 @@ impl ProjectLibrary {
             profile.name = name;
         }
         if let Some(variables) = changes.variables {
-            (profile.variables, stale_secrets) =
-                self.apply(&variables, VariableLayer::Profile(id), &profile.variables)?;
+            profile.variables = self.apply(&variables)?;
         }
         project.profiles[index] = profile.clone();
         self.commit(&mut state, &project)?;
-        self.remove_secrets(&stale_secrets);
         broadcast(&mut state, ProjectLibraryEvent::ProjectUpdated { project, origin });
         Ok(profile)
     }
@@ -612,12 +555,11 @@ impl ProjectLibrary {
         let mut state = self.state();
         let (project, index) = locate_profile(&state, id)?;
         let mut project = project.clone();
-        let removed = project.profiles.remove(index);
+        project.profiles.remove(index);
         if project.active_profile_id == Some(id) {
             project.active_profile_id = None;
         }
         self.commit(&mut state, &project)?;
-        self.remove_secrets(&secret_accounts(VariableLayer::Profile(id), &removed.variables));
         broadcast(&mut state, ProjectLibraryEvent::ProjectUpdated { project, origin });
         Ok(())
     }
@@ -648,62 +590,28 @@ impl ProjectLibrary {
 
     // MARK: Private
 
-    /// The layer's new variables from `inputs`, with Secret values written to
-    /// the store, plus the accounts of Secrets that no longer exist, to remove
-    /// once the change is committed.
-    fn apply(
-        &self,
-        inputs: &[VariableInput],
-        layer: VariableLayer,
-        current: &Variables,
-    ) -> Result<(Variables, Vec<String>), LocalhostError> {
+    /// The layer's new variables from `inputs`: every value, plus the names of
+    /// the Secrets among them.
+    fn apply(&self, inputs: &[VariableInput]) -> Result<Variables, LocalhostError> {
         let mut values = BTreeMap::new();
-        let mut secret_values: Vec<(String, String)> = Vec::new();
-        let mut names = HashSet::new();
+        let mut secret_names = Vec::new();
         for input in inputs {
             if !validate::is_valid_variable_name(&input.name) {
                 return Err(LocalhostError::InvalidEnvironmentVariableName(input.name.clone()));
             }
-            if !names.insert(input.name.as_str()) {
+            if values.contains_key(&input.name) {
                 return Err(LocalhostError::DuplicateVariableName(input.name.clone()));
             }
-            match &input.value {
-                VariableValue::Plain(value) => {
-                    values.insert(input.name.clone(), value.clone());
-                }
-                VariableValue::Secret(value) => secret_values.push((input.name.clone(), value.clone())),
-                VariableValue::ExistingSecret { previous_name } => {
-                    if !current.secret_names.contains(previous_name) {
-                        return Err(LocalhostError::SecretMissing(previous_name.clone()));
-                    }
-                    // Read every kept value before writing any: a new Secret
-                    // may take the name a renamed one had.
-                    if *previous_name != input.name {
-                        let value = self
-                            .secrets
-                            .value(&layer.secret_account(previous_name))?
-                            .ok_or_else(|| LocalhostError::SecretMissing(previous_name.clone()))?;
-                        secret_values.push((input.name.clone(), value));
-                    }
-                }
+            let value = match &input.value {
+                VariableValue::Plain(value) | VariableValue::Secret(value) => value.clone(),
+            };
+            if matches!(&input.value, VariableValue::Secret(_)) {
+                secret_names.push(input.name.clone());
             }
+            values.insert(input.name.clone(), value);
         }
-        for (name, value) in &secret_values {
-            self.secrets.set_value(value, &layer.secret_account(name))?;
-        }
-        let mut secret_names: Vec<String> = inputs
-            .iter()
-            .filter(|input| !matches!(input.value, VariableValue::Plain(_)))
-            .map(|input| input.name.clone())
-            .collect();
-        let stale = current
-            .secret_names
-            .iter()
-            .filter(|name| !secret_names.contains(name))
-            .map(|name| layer.secret_account(name))
-            .collect();
         secret_names.sort();
-        Ok((Variables { values, secret_names }, stale))
+        Ok(Variables { values, secret_names })
     }
 
     fn commit(&self, state: &mut State, project: &Project) -> Result<(), LocalhostError> {
@@ -712,13 +620,6 @@ impl ProjectLibrary {
         }
         state.projects.insert(project.id, project.clone());
         Ok(())
-    }
-
-    /// Best effort: a leftover item is harmless, the configuration no longer names it.
-    fn remove_secrets(&self, accounts: &[String]) {
-        for account in accounts {
-            let _ = self.secrets.remove_value(account);
-        }
     }
 }
 
@@ -848,51 +749,14 @@ fn set_dependencies(dependencies: &[Id], service_id: Id, project: &mut Project) 
     Ok(())
 }
 
-fn secret_accounts(layer: VariableLayer, variables: &Variables) -> Vec<String> {
-    variables.secret_names.iter().map(|name| layer.secret_account(name)).collect()
-}
-
 /// The variable layers a Run of the Service reads, later ones winning: the
 /// Project's, the Service's, the active Environment Profile's.
-fn run_layers(project: &Project, service: &Service) -> Vec<(VariableLayer, Variables)> {
-    let mut layers = vec![(VariableLayer::Project(project.id), project.variables.clone())];
-    layers.push((VariableLayer::Service(service.id), service.variables()));
+fn run_layers(project: &Project, service: &Service) -> Vec<Variables> {
+    let mut layers = vec![project.variables.clone(), service.variables()];
     if let Some(profile) = project.active_profile() {
-        layers.push((VariableLayer::Profile(profile.id), profile.variables.clone()));
+        layers.push(profile.variables.clone());
     }
     layers
-}
-
-/// The accounts of every Secret of the Project, on every layer.
-pub(crate) fn all_secret_accounts(project: &Project) -> Vec<String> {
-    let mut accounts = secret_accounts(VariableLayer::Project(project.id), &project.variables);
-    for service in &project.services {
-        accounts.extend(secret_accounts(VariableLayer::Service(service.id), &service.variables()));
-    }
-    for profile in &project.profiles {
-        accounts.extend(secret_accounts(VariableLayer::Profile(profile.id), &profile.variables));
-    }
-    accounts
-}
-
-fn ensure_secret_exists(state: &State, name: &str, layer: VariableLayer) -> Result<(), LocalhostError> {
-    let variables = match layer {
-        VariableLayer::Project(id) => {
-            state.projects.get(&id).ok_or(LocalhostError::ProjectNotFound(id))?.variables.clone()
-        }
-        VariableLayer::Service(id) => {
-            let (project, index) = locate_service(state, id)?;
-            project.services[index].variables()
-        }
-        VariableLayer::Profile(id) => {
-            let (project, index) = locate_profile(state, id)?;
-            project.profiles[index].variables.clone()
-        }
-    };
-    if !variables.secret_names.iter().any(|secret| secret == name) {
-        return Err(LocalhostError::SecretMissing(name.to_string()));
-    }
-    Ok(())
 }
 
 fn locate_service(state: &State, id: Id) -> Result<(&Project, usize), LocalhostError> {
@@ -935,7 +799,6 @@ fn ensure_profile_name_is_free(project: &Project, name: &str) -> Result<(), Loca
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::MemorySecretStore;
 
     fn plain(pairs: &[(&str, &str)]) -> Vec<VariableInput> {
         pairs.iter().map(|(name, value)| VariableInput::plain(*name, *value)).collect()
@@ -944,8 +807,7 @@ mod tests {
     #[test]
     fn a_run_gets_project_then_service_then_active_profile_variables_with_secrets_resolved() {
         let root = tempfile::tempdir().unwrap();
-        let secrets = Arc::new(MemorySecretStore::new());
-        let library = ProjectLibrary::open(root.path(), secrets.clone()).unwrap();
+        let library = ProjectLibrary::open(root.path()).unwrap();
         // An absolute path on this platform; the folder doesn't need to exist.
         let path = if cfg!(windows) { r"C:\app" } else { "/tmp/app" };
         let project = library.add_project("App", Key::new("app").unwrap(), path, vec![], Origin::MainWindow).unwrap();
@@ -975,7 +837,10 @@ mod tests {
         library.set_active_profile(Some(profile.id), project.id, Origin::MainWindow).unwrap();
         assert_eq!(library.resolved_variables(service.id), Ok(expected("profile")));
 
-        secrets.remove_value(&VariableLayer::Project(project.id).secret_account("TOKEN")).unwrap();
+        // A Project file written before values lived here names a Secret with no value.
+        let mut bare = library.project(project.id).unwrap();
+        bare.variables = Variables { values: BTreeMap::new(), secret_names: vec!["TOKEN".into()] };
+        library.replace_projects(vec![bare], Origin::MainWindow);
         assert_eq!(library.resolved_variables(service.id), Err(LocalhostError::SecretMissing("TOKEN".into())));
     }
 }

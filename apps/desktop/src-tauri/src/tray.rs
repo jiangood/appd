@@ -433,7 +433,7 @@ fn icon(Look { has_failure, is_taskbar_light }: Look) -> Image<'static> {
 mod tests {
     use std::time::SystemTime;
 
-    use localhost_core::{Key, MemorySecretStore, NewService, ProjectChanges, ProjectLibrary, Run};
+    use localhost_core::{Key, NewService, ProjectChanges, ProjectLibrary, Run};
 
     use super::*;
 
@@ -447,7 +447,7 @@ mod tests {
         fn new() -> Library {
             let root = std::env::temp_dir().join(format!("localhost-tray-{}-{}", std::process::id(), Id::new()));
             std::fs::create_dir_all(&root).unwrap();
-            let library = ProjectLibrary::open(&root, Arc::new(MemorySecretStore::new())).unwrap();
+            let library = ProjectLibrary::open(&root).unwrap();
             Library { library, root }
         }
 

@@ -12,27 +12,16 @@ appd is a Windows-only fork of [localhost](https://github.com/marcellosso/localh
 - **Port readiness**: a Service with a Port counts as Running once the Port accepts connections. If the Port is taken, appd says who holds it.
 - **Ports view**: every TCP listener on the machine, attributed to a Service, a Project folder, or an Unmanaged Listener.
 - **Logs**: each Run keeps its output in memory and on disk. All services merges the Project's logs, each line prefixed with its Service Key.
-- **Environment and Secrets**: variables on the Project, each Service and an Environment Profile. Any variable can be a Secret, stored in Windows Credential Manager.
-- **Project files**: export a Project to YAML and import it back, with Secret values left out. See [docs/configuration.md](docs/configuration.md).
+- **Environment and Secrets**: variables on the Project, each Service and an Environment Profile. Any variable can be a Secret: masked in the app, stored in the Project Configuration like the others.
+- **Project files**: export a Project to YAML and import it back, Secrets and their values included. See [docs/configuration.md](docs/configuration.md).
 
 appd is not a bootloader, a CI runner, a production process manager, a Docker Desktop replacement or a terminal emulator. It runs the commands you already use, on your own machine, and never restarts a Service on its own.
 
 ## Install
 
-Download the latest installer from [GitHub Releases](https://github.com/jiangood/appd/releases/latest):
+Download `appd_<version>_x64-setup.exe` from [GitHub Releases](https://github.com/jiangood/appd/releases/latest) and run it. It installs for the current user only on Windows 10 or 11 x64, so it needs no administrator rights, and installing a newer version replaces the old one.
 
-```text
-appd_<version>_x64-setup.exe
-```
-
-Run it. It installs for the current user only, so no administrator rights are needed. Windows 10 or 11, x64.
-
-The installer is not code-signed yet, so SmartScreen may say "Windows protected your PC". Click **More info**, check that the file name is what you downloaded, then **Run anyway**.
-
-<p align="center"><img src=".github/assets/first-launch-windows-more-info.png" width="400" height="374" alt="SmartScreen's “Windows protected your PC” dialog, with the More info link"></p>
-<p align="center"><img src=".github/assets/first-launch-windows-run-anyway.png" width="400" height="374" alt="The same dialog after More info: the app's file name, Publisher: Unknown publisher, and the Run anyway button"></p>
-
-There is no auto-update and no other download channel: every version is a GitHub Release, and installing a newer one replaces the old version.
+The installer is not code-signed yet, so SmartScreen may say "Windows protected your PC": click **More info**, then **Run anyway**.
 
 ## Build from source
 
@@ -51,20 +40,20 @@ pnpm install
 pnpm tauri dev
 ```
 
-Tests and checks are in [CONTRIBUTING.md](CONTRIBUTING.md).
+Tests and checks are in [AGENTS.md](AGENTS.md).
 
 ## Data
 
 Configuration, logs and Run records live in `%APPDATA%\appd`, never in your Project folders. Set `LOCALHOST_STORAGE_ROOT` to use another folder, for example to try a build without touching your data.
 
-Secret values live in Windows Credential Manager as generic credentials under `io.github.marcellosso.localhost.secret/<account>`.
+Secret values are kept with the other variables, in `%APPDATA%\appd` and in an exported Project file. They are masked in the app but **written in plain text**, so anyone who can read your files can read them.
 
 The app's own settings live in `%APPDATA%\io.github.jiangood.appd\settings.json`.
 
 ## Known gaps in this fork
 
 - **WSL**: not supported. Projects run on Windows itself.
-- **Coding agents**: the app no longer connects Claude Code, Cursor or Codex. The core still builds the `localhost mcp` server from `core/localhost-cli`, but it is not part of the installer.
+- **Coding agents**: the app doesn't connect Claude Code, Cursor or Codex, and the core no longer serves `localhost mcp`.
 - **Updates**: no updater, no update notices, no update feeds.
 
 ## License

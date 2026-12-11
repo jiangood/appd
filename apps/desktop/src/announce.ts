@@ -44,7 +44,7 @@ export function currentStates(view: CoreView): Map<Id, ServiceState> {
 
 const spokenListeners = new Set<(announcement: Announcement) => void>();
 
-/** Tells a screen reader about the result of an action that changes no Service, e.g. connecting an agent. */
+/** Tells a screen reader about the result of an action that changes no Service, e.g. importing a Project. */
 export function announce(text: string, isUrgent = false) {
   spokenListeners.forEach((listener) => listener({ text, isUrgent }));
 }

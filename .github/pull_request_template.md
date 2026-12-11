@@ -1,4 +1,4 @@
-<!-- See CONTRIBUTING.md → Pull requests. -->
+<!-- See AGENTS.md → Workflow. -->
 
 ## What and why
 

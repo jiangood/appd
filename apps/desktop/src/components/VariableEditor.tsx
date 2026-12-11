@@ -1,7 +1,4 @@
 import type { Dispatch, SetStateAction } from "react";
-import type { VariableLayer } from "../bindings";
-import { report } from "../actions";
-import { editorCommands, type MachineRef } from "../editing";
 import { newVariableDraft, type VariableDraft } from "../editors";
 import { FormCard } from "./Form";
 import { EyeIcon, EyeSlashIcon, LockIcon, LockOpenIcon, MinusCircleIcon, PlusIcon } from "./Icons";
@@ -10,45 +7,17 @@ import styles from "./VariableEditor.module.css";
 type Props = {
   variables: VariableDraft[];
   setVariables: Dispatch<SetStateAction<VariableDraft[]>>;
-  /** Where stored Secrets are read from; `null` while the layer is new. */
-  layer: VariableLayer | null;
   /** Names the table for screen readers, e.g. "Project variables". */
   label: string;
-  /** The Machine whose secret store keeps the layer's Secrets, when it isn't this computer. */
-  machine?: MachineRef;
 };
 
 /**
  * Edits one layer's variables. Secrets are masked; the eye reveals one, the
- * lock turns a variable into a Secret or back. A stored Secret's value is only
- * read from the system's secret store when revealed or made plain.
+ * lock turns a variable into a Secret or back.
  */
-export function VariableEditor({ variables, setVariables, layer, label, machine }: Props) {
+export function VariableEditor({ variables, setVariables, label }: Props) {
   const update = (id: number, change: Partial<VariableDraft>) =>
     setVariables((variables) => variables.map((draft) => (draft.id === id ? { ...draft, ...change } : draft)));
-
-  /** The draft with its stored value loaded, if it had one to load. */
-  const withStoredValue = async (draft: VariableDraft): Promise<VariableDraft> => {
-    if (draft.isValueKnown || !layer || draft.storedSecretName === null) return draft;
-    // Shown here only; it stays in the Machine's store.
-    const result = await editorCommands(machine ?? null).secretValue(draft.storedSecretName, layer);
-    if (result.status === "error") {
-      report(result);
-      return draft;
-    }
-    return { ...draft, value: result.data ?? "", isValueKnown: true };
-  };
-
-  const toggleReveal = async (draft: VariableDraft) => {
-    const loaded = draft.isRevealed ? draft : await withStoredValue(draft);
-    update(draft.id, { value: loaded.value, isValueKnown: loaded.isValueKnown, isRevealed: !draft.isRevealed });
-  };
-
-  /** Making a stored Secret plain needs its value first. */
-  const toggleSecret = async (draft: VariableDraft) => {
-    const loaded = draft.isSecret ? await withStoredValue(draft) : draft;
-    update(draft.id, { value: loaded.value, isValueKnown: loaded.isValueKnown, isSecret: !draft.isSecret, isRevealed: false });
-  };
 
   return (
     <FormCard>
@@ -70,7 +39,7 @@ export function VariableEditor({ variables, setVariables, layer, label, machine 
                 className={`${styles.value} mono`}
                 type={draft.isSecret && !draft.isRevealed ? "password" : "text"}
                 value={draft.value}
-                placeholder={draft.isValueKnown ? "value" : "Saved — type to replace"}
+                placeholder={draft.isValueKnown ? "value" : "Not set — type a value"}
                 aria-label={draft.name ? `Value of ${draft.name}` : "Value"}
                 spellCheck={false}
                 autoComplete="off"
@@ -82,7 +51,7 @@ export function VariableEditor({ variables, setVariables, layer, label, machine 
                   className="iconButton"
                   aria-label={draft.isRevealed ? `Hide the value of ${name}` : `Reveal the value of ${name}`}
                   title={draft.isRevealed ? "Hide the value" : "Reveal the value"}
-                  onClick={() => void toggleReveal(draft)}
+                  onClick={() => update(draft.id, { isRevealed: !draft.isRevealed })}
                 >
                   {draft.isRevealed ? <EyeSlashIcon size={13} /> : <EyeIcon size={13} />}
                 </button>
@@ -94,10 +63,12 @@ export function VariableEditor({ variables, setVariables, layer, label, machine 
                 aria-pressed={draft.isSecret}
                 title={
                   draft.isSecret
-                    ? `Secret: stored in ${machine ? `${machine.name}’s` : "your system’s"} secret store, never in the project file. Click to make it a plain variable.`
+                    ? "Secret: masked here, stored with the other variables in the Project Configuration and Project files. Click to make it a plain variable."
                     : "Make it a secret"
                 }
-                onClick={() => void toggleSecret(draft)}
+                onClick={() =>
+                  update(draft.id, { isSecret: !draft.isSecret, isRevealed: false })
+                }
               >
                 {draft.isSecret ? <LockIcon size={13} /> : <LockOpenIcon size={13} />}
               </button>
