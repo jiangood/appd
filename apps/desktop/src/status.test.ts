@@ -99,7 +99,7 @@ describe("the failure banner", () => {
     expect(failureExcerpt(output)).toEqual(["Error: listen EADDRINUSE", "    at Server.listen", "line 0", "line 1"]);
   });
 
-  it("else shows the last lines, leaving out localhost's own", () => {
+  it("else shows the last lines, leaving out appd's own", () => {
     const output = [...lines(40), line("Exited with code 1", "localhost")];
     expect(failureExcerpt(output)).toEqual(["line 36", "line 37", "line 38", "line 39"]);
   });

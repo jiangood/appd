@@ -2,7 +2,7 @@
 //! Listener and whether it may be stopped are decided by the core; the UI
 //! only shows the result.
 
-use localhost_core::{ExecutionTarget, Listener, Origin, Project};
+use engine::{ExecutionTarget, Listener, Origin, Project};
 use serde::Serialize;
 use specta::Type;
 
@@ -18,7 +18,7 @@ pub struct ListenerDetails {
     target: ExecutionTarget,
     /// Who it belongs to, e.g. "My SaaS › API", "In My SaaS", "Docker", "Unmanaged".
     owner: String,
-    /// Why localhost won't stop it; `None` if it can.
+    /// Why appd won't stop it; `None` if it can.
     pub(crate) reason_not_stoppable: Option<String>,
 }
 

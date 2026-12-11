@@ -44,7 +44,7 @@ Tests and checks are in [AGENTS.md](AGENTS.md).
 
 ## Data
 
-Configuration, logs and Run records live in `%APPDATA%\appd`, never in your Project folders. Set `LOCALHOST_STORAGE_ROOT` to use another folder, for example to try a build without touching your data.
+Configuration, logs and Run records live in `%APPDATA%\appd`, never in your Project folders. Set `APPD_STORAGE_ROOT` to use another folder, for example to try a build without touching your data.
 
 Secret values are kept with the other variables, in `%APPDATA%\appd` and in an exported Project file. They are masked in the app but **written in plain text**, so anyone who can read your files can read them.
 
@@ -53,7 +53,7 @@ The app's own settings live in `%APPDATA%\io.github.jiangood.appd\settings.json`
 ## Known gaps in this fork
 
 - **WSL**: not supported. Projects run on Windows itself.
-- **Coding agents**: the app doesn't connect Claude Code, Cursor or Codex, and the core no longer serves `localhost mcp`.
+- **Coding agents**: the app doesn't connect Claude Code, Cursor or Codex, and the core no longer serves an `mcp` command.
 - **Updates**: no updater, no update notices, no update feeds.
 
 ## License

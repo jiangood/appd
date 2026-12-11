@@ -437,7 +437,7 @@ async saveSettings(settings: Settings) : Promise<Result<null, CommandError>> {
 }
 },
 /**
- * Where the first run stands, and whether localhost was used before it existed.
+ * Where the first run stands, and whether appd was used before it existed.
  */
 async onboarding() : Promise<OnboardingLaunch> {
     return await TAURI_INVOKE("onboarding");
@@ -504,7 +504,7 @@ async takeReveal() : Promise<Reveal | null> {
     return await TAURI_INVOKE("take_reveal");
 },
 /**
- * The folder this session reads and writes; `LOCALHOST_STORAGE_ROOT` moves it.
+ * The folder this session reads and writes; `APPD_STORAGE_ROOT` moves it.
  */
 async storageFolder() : Promise<string> {
     return await TAURI_INVOKE("storage_folder");
@@ -547,6 +547,86 @@ export type AnsiColor =
  * 0–7 standard, 8–15 bright, 16–255 the xterm 256-colour palette.
  */
 { kind: "indexed"; index: number } | { kind: "rgb"; red: number; green: number; blue: number }
+/**
+ * Every failure the core reports. Clients match on these cases; they are
+ * never flattened into strings inside the core.
+ */
+export type AppdError = { kind: "invalidKey"; detail: string } | { kind: "invalidName" } | { kind: "invalidProjectPath"; detail: string } | 
+/**
+ * No folder is at the Project's path on this machine.
+ */
+{ kind: "projectFolderMissing"; detail: string } | { kind: "invalidDistroName"; detail: string } | { kind: "invalidWorkingDirectory"; detail: string } | { kind: "emptyCommandLine" } | { kind: "invalidEnvironmentVariableName"; detail: string } | { kind: "duplicateVariableName"; detail: string } | { kind: "duplicateProfileName"; detail: string } | { kind: "invalidPort"; detail: number } | { kind: "invalidUrl"; detail: string } | { kind: "duplicateProjectKey"; detail: Key } | { kind: "duplicateServiceKey"; detail: { key: Key; project_id: Id } } | 
+/**
+ * The Dependency would make a Service depend on itself, e.g. `[api, worker, api]`.
+ */
+{ kind: "dependencyCycle"; detail: Key[] } | { kind: "projectNotFound"; detail: Id } | { kind: "serviceNotFound"; detail: Id } | { kind: "profileNotFound"; detail: Id } | 
+/**
+ * A Service being added starts after a Key that is neither in its
+ * Project nor added with it.
+ */
+{ kind: "dependencyNotFound"; detail: Key } | { kind: "workingDirectoryMissing"; detail: string } | { kind: "shellNotFound"; detail: string } | { kind: "launchFailed"; detail: { errno: number } } | 
+/**
+ * The shell exited with 127: the command was not found.
+ */
+{ kind: "commandNotFound" } | 
+/**
+ * The shell exited with 126: the command was found but could not be executed.
+ */
+{ kind: "commandNotExecutable" } | 
+/**
+ * A Dependency Failed, so the Service was not started.
+ */
+{ kind: "dependencyFailed"; detail: Key } | 
+/**
+ * A Secret of the Run's environment has no value in the Project
+ * Configuration, as files written before values were kept there have none.
+ */
+{ kind: "secretMissing"; detail: string } | 
+/**
+ * The Run failed after printing `Cannot connect to the Docker daemon`.
+ */
+{ kind: "dockerDaemonUnavailable" } | 
+/**
+ * The core on the Project's Execution Target can't be reached, or the
+ * connection to it was lost.
+ */
+{ kind: "targetUnavailable"; detail: string } | 
+/**
+ * The shared core on this machine (`remote::shared`) can't be started
+ * or reached, or the connection to it was lost.
+ */
+{ kind: "coreUnavailable"; detail: string } | 
+/**
+ * This machine's shared core is another version's, which this one
+ * can't drive: kept alive by an older app.
+ */
+{ kind: "incompatibleCore"; detail: { version: string } } | 
+/**
+ * Something already listens on the port; `owner` is that Listener, if
+ * appd can see it (processes of other users can't be inspected).
+ */
+{ kind: "portConflict"; detail: { port: number; owner: Listener | null } } | 
+/**
+ * appd does not stop itself.
+ */
+{ kind: "listenerIsAppd" } | 
+/**
+ * launchd would restart it (a Homebrew service, an app): stop it there instead.
+ */
+{ kind: "listenerIsLaunchdJob"; detail: { label: string } } | 
+/**
+ * Docker's backend holds the ports of every running container.
+ */
+{ kind: "listenerIsDocker" } | { kind: "unsupportedSchemaVersion"; detail: { version: number; path: string } } | { kind: "persistenceFailed"; detail: { path: string; reason: string } } | 
+/**
+ * A Project file can't be imported: `problem`, at `field` (e.g.
+ * `["services", "web", "port"]`) on `line`, when known.
+ */
+{ kind: "invalidProjectFile"; detail: { problem: ProjectFileProblem; field: string[]; line: number | null } } | 
+/**
+ * A folder exists but can't be listed: the system's reason.
+ */
+{ kind: "folderUnreadable"; detail: { path: string; reason: string } }
 export type Appearance = 
 /**
  * Follows the desktop's light or dark style.
@@ -558,7 +638,7 @@ export type Appearance =
  */
 export type BlockedStart = { serviceId: Id; port: number; 
 /**
- * Who holds the port; `None` if localhost can't see it.
+ * Who holds the port; `None` if appd can't see it.
  */
 holder: ListenerDetails | null; 
 /**
@@ -572,7 +652,7 @@ dependents: string[] }
 /**
  * A command's failure: the core's typed error, and its message for the user.
  */
-export type CommandError = { error: LocalhostError; message: string }
+export type CommandError = { error: AppdError; message: string }
 export type CoreEvent = { kind: "library"; event: ProjectLibraryEvent } | 
 /**
  * A Service's state changed (Runs starting and ending show up here too),
@@ -591,7 +671,7 @@ export type Cycle = { serviceId: Id; message: string }
 export type EnvironmentProfile = { id: Id; name: string; variables: Variables }
 /**
  * Where a Project's Services run: this machine, or a WSL distro, where
- * `localhostd` runs them.
+ * the core runs them.
  */
 export type ExecutionTarget = { kind: "thisMachine" } | 
 /**
@@ -709,7 +789,7 @@ ports: number[];
 workingDirectory: string | null; owner: ListenerOwner; 
 /**
  * The label of the launchd job it belongs to, if any (e.g. a Homebrew
- * service or an app). localhost never stops those. On Windows, the
+ * service or an app). appd never stops those. On Windows, the
  * Windows services in its process, or the name of a process in session 0.
  */
 launchdLabel: string | null; kind: ListenerKind; startTime: ProcessStartTime }
@@ -726,7 +806,7 @@ target: ExecutionTarget;
  */
 owner: string; 
 /**
- * Why localhost won't stop it; `None` if it can.
+ * Why appd won't stop it; `None` if it can.
  */
 reasonNotStoppable: string | null }
 /**
@@ -756,93 +836,13 @@ export type ListenerKind =
  */
 export type ListenerOwner = 
 /**
- * A process of a Run localhost started.
+ * A process of a Run appd started.
  */
 { kind: "run"; serviceId: Id; runId: Id } | 
 /**
- * Not started by localhost, but its working directory is inside the Project's folder.
+ * Not started by appd, but its working directory is inside the Project's folder.
  */
 { kind: "project"; projectId: Id } | { kind: "unmanaged" }
-/**
- * Every failure the core reports. Clients match on these cases; they are
- * never flattened into strings inside the core.
- */
-export type LocalhostError = { kind: "invalidKey"; detail: string } | { kind: "invalidName" } | { kind: "invalidProjectPath"; detail: string } | 
-/**
- * No folder is at the Project's path on this machine.
- */
-{ kind: "projectFolderMissing"; detail: string } | { kind: "invalidDistroName"; detail: string } | { kind: "invalidWorkingDirectory"; detail: string } | { kind: "emptyCommandLine" } | { kind: "invalidEnvironmentVariableName"; detail: string } | { kind: "duplicateVariableName"; detail: string } | { kind: "duplicateProfileName"; detail: string } | { kind: "invalidPort"; detail: number } | { kind: "invalidUrl"; detail: string } | { kind: "duplicateProjectKey"; detail: Key } | { kind: "duplicateServiceKey"; detail: { key: Key; project_id: Id } } | 
-/**
- * The Dependency would make a Service depend on itself, e.g. `[api, worker, api]`.
- */
-{ kind: "dependencyCycle"; detail: Key[] } | { kind: "projectNotFound"; detail: Id } | { kind: "serviceNotFound"; detail: Id } | { kind: "profileNotFound"; detail: Id } | 
-/**
- * A Service being added starts after a Key that is neither in its
- * Project nor added with it.
- */
-{ kind: "dependencyNotFound"; detail: Key } | { kind: "workingDirectoryMissing"; detail: string } | { kind: "shellNotFound"; detail: string } | { kind: "launchFailed"; detail: { errno: number } } | 
-/**
- * The shell exited with 127: the command was not found.
- */
-{ kind: "commandNotFound" } | 
-/**
- * The shell exited with 126: the command was found but could not be executed.
- */
-{ kind: "commandNotExecutable" } | 
-/**
- * A Dependency Failed, so the Service was not started.
- */
-{ kind: "dependencyFailed"; detail: Key } | 
-/**
- * A Secret of the Run's environment has no value in the Project
- * Configuration, as files written before values were kept there have none.
- */
-{ kind: "secretMissing"; detail: string } | 
-/**
- * The Run failed after printing `Cannot connect to the Docker daemon`.
- */
-{ kind: "dockerDaemonUnavailable" } | 
-/**
- * The core on the Project's Execution Target (`localhostd` in a WSL
- * distro) can't be reached, or the connection to it was lost.
- */
-{ kind: "targetUnavailable"; detail: string } | 
-/**
- * The shared core on this machine (`remote::shared`) can't be started
- * or reached, or the connection to it was lost.
- */
-{ kind: "coreUnavailable"; detail: string } | 
-/**
- * This machine's shared core is another version's, which this one
- * can't drive: kept alive by an older app.
- */
-{ kind: "incompatibleCore"; detail: { version: string } } | 
-/**
- * Something already listens on the port; `owner` is that Listener, if
- * localhost can see it (processes of other users can't be inspected).
- */
-{ kind: "portConflict"; detail: { port: number; owner: Listener | null } } | 
-/**
- * localhost does not stop itself.
- */
-{ kind: "listenerIsLocalhost" } | 
-/**
- * launchd would restart it (a Homebrew service, an app): stop it there instead.
- */
-{ kind: "listenerIsLaunchdJob"; detail: { label: string } } | 
-/**
- * Docker's backend holds the ports of every running container.
- */
-{ kind: "listenerIsDocker" } | { kind: "unsupportedSchemaVersion"; detail: { version: number; path: string } } | { kind: "persistenceFailed"; detail: { path: string; reason: string } } | 
-/**
- * A Project file can't be imported: `problem`, at `field` (e.g.
- * `["services", "web", "port"]`) on `line`, when known.
- */
-{ kind: "invalidProjectFile"; detail: { problem: ProjectFileProblem; field: string[]; line: number | null } } | 
-/**
- * A folder exists but can't be listed: the system's reason.
- */
-{ kind: "folderUnreadable"; detail: { path: string; reason: string } }
 export type LogBatch = { lines: LogLine[]; 
 /**
  * Lines that arrived but were left out because the batch kept only its
@@ -885,7 +885,7 @@ export type LogSource =
 /**
  * Where the user is in the first run: whether the welcome was finished
  * or skipped, whether the Get started checklist is over (dismissed,
- * complete, or never shown to someone who used localhost before), and
+ * complete, or never shown to someone who used appd before), and
  * whether a Service has been Running, which the checklist keeps ticked.
  */
 export type Onboarding = { hasSeenWelcome: boolean; isChecklistDone: boolean; hasStartedService: boolean }
@@ -902,7 +902,7 @@ export type OnboardingLaunch = { onboarding: Onboarding | null; hasOpenedBefore:
  */
 export type Origin = "mainWindow" | "menuBar" | "cli" | 
 /**
- * The localhost app of another Machine, through `localhost remote`.
+ * The app of another Machine, through `appd remote`.
  */
 "machine"
 /**
@@ -914,7 +914,10 @@ export type OrphansFound = null
  */
 export type OutputChannel = "stdout" | "stderr" | 
 /**
- * Written by localhost itself, e.g. how the Run ended.
+ * Written by appd itself, e.g. how the Run ended.
+ * 
+ * Files and clients written before the rename still say `localhost`: it
+ * is part of the log file's format, not of the name.
  */
 "localhost"
 /**
@@ -934,7 +937,7 @@ export type PortChange = { configuredPort: number; reason: PortChangeReason }
 export type PortChangeReason = 
 /**
  * Moved automatically because the Port was taken, by `holder` if
- * localhost could see who.
+ * appd could see who.
  */
 { kind: "portInUse"; holder: Listener | null } | 
 /**
@@ -975,7 +978,7 @@ variables?: Variables; profiles?: EnvironmentProfile[];
  */
 activeProfileID?: Id | null }
 /**
- * What is wrong in a Project file; see [`LocalhostError::InvalidProjectFile`].
+ * What is wrong in a Project file; see [`AppdError::InvalidProjectFile`].
  */
 export type ProjectFileProblem = { kind: "expectedKeyValue" } | { kind: "unexpectedIndentation" } | { kind: "unterminatedQuote" } | { kind: "invalidEscape" } | 
 /**
@@ -993,7 +996,7 @@ export type ProjectFileProblem = { kind: "expectedKeyValue" } | { kind: "unexpec
 /**
  * The value breaks an editor's rule (Key, port, URL, cycle, …).
  */
-{ kind: "invalid"; detail: LocalhostError }
+{ kind: "invalid"; detail: AppdError }
 /**
  * A Project's folder: the Execution Target it runs on, and its path there.
  */
@@ -1034,7 +1037,7 @@ termination: Termination | null;
 /**
  * Why the Run could not launch or run its command (e.g. `CommandNotFound`).
  */
-failure: LocalhostError | null; stopOrigin: Origin | null; 
+failure: AppdError | null; stopOrigin: Origin | null; 
 /**
  * Whether the process group had to be killed with SIGKILL.
  */

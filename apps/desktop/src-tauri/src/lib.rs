@@ -25,9 +25,7 @@ pub use targets::DAEMON_ARGUMENT;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use localhost_core::{
-    Launcher, LocalhostError, Origin, ProjectLibrary, ServiceManagerOptions, Targets, default_storage_root,
-};
+use engine::{AppdError, Launcher, Origin, ProjectLibrary, ServiceManagerOptions, Targets, default_storage_root};
 use tauri::{Manager, RunEvent, WindowEvent};
 use tauri_specta::{collect_commands, collect_events};
 
@@ -41,18 +39,18 @@ pub struct Core {
 impl Core {
     /// Opens the Projects in `root`. Needs a tokio runtime: the Service
     /// manager spawns a task watching the library.
-    fn open(root: &Path) -> Result<Core, LocalhostError> {
+    fn open(root: &Path) -> Result<Core, AppdError> {
         Core::open_with(root, targets::launcher(root))
     }
 
     /// With this machine's Services in this process: a test's executable
     /// can't be started as the shared core.
     #[cfg(test)]
-    fn open_in_process(root: &Path) -> Result<Core, LocalhostError> {
-        Core::open_with(root, Box::new(|_| localhost_core::Link::InProcess))
+    fn open_in_process(root: &Path) -> Result<Core, AppdError> {
+        Core::open_with(root, Box::new(|_| engine::Link::InProcess))
     }
 
-    fn open_with(root: &Path, launcher: Launcher) -> Result<Core, LocalhostError> {
+    fn open_with(root: &Path, launcher: Launcher) -> Result<Core, AppdError> {
         let library = Arc::new(ProjectLibrary::open(root)?);
         let targets = Targets::open(library.clone(), root, ServiceManagerOptions::default(), launcher);
         Ok(Core { library, targets })
@@ -63,7 +61,7 @@ impl Core {
 /// says so), the open log streams, the launch questions, the settings and
 /// the app's lifetime.
 pub struct AppState {
-    core: Result<Core, LocalhostError>,
+    core: Result<Core, AppdError>,
     logs: logs::LogStreams,
     subscriptions: bridge::Subscriptions,
     lifecycle: lifecycle::Lifecycle,
@@ -75,20 +73,20 @@ pub struct AppState {
 }
 
 impl AppState {
-    fn core(&self) -> Result<&Core, LocalhostError> {
+    fn core(&self) -> Result<&Core, AppdError> {
         self.core.as_ref().map_err(Clone::clone)
     }
 }
 
 /// Where this app keeps its data. On macOS that folder belongs to the
 /// SwiftUI app, so a development build of this one keeps its own.
-/// `LOCALHOST_STORAGE_ROOT` overrides both.
+/// `APPD_STORAGE_ROOT` overrides both.
 fn storage_root() -> PathBuf {
-    if let Some(root) = std::env::var_os("LOCALHOST_STORAGE_ROOT") {
+    if let Some(root) = std::env::var_os("APPD_STORAGE_ROOT") {
         return root.into();
     }
     let root = default_storage_root();
-    if cfg!(target_os = "macos") { root.with_file_name("localhost-desktop") } else { root }
+    if cfg!(target_os = "macos") { root.with_file_name("appd-desktop") } else { root }
 }
 
 /// The commands and events the UI may use; also what `bindings.ts` is

@@ -46,7 +46,7 @@
   color: var(--text-tertiary);
 }
 
-/* What localhost itself wrote, e.g. how the Run ended. */
+/* What appd itself wrote, e.g. how the Run ended. */
 .note {
   font-style: italic;
   color: var(--text-secondary);

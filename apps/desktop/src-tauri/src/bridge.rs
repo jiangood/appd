@@ -6,9 +6,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use localhost_core::{
-    Id, LocalhostError, Project, ProjectLibraryEvent, Service, ServiceEvent, ServiceState, ServiceStatus,
-};
+use engine::{AppdError, Id, Project, ProjectLibraryEvent, Service, ServiceEvent, ServiceState, ServiceStatus};
 use serde::Serialize;
 use specta::Type;
 use tauri::async_runtime::JoinHandle;
@@ -39,7 +37,7 @@ pub struct StatusView {
 
 impl StatusView {
     fn new(status: ServiceStatus, service: Option<&Service>) -> StatusView {
-        let failure_message = status.run.as_ref().and_then(|run| run.failure.as_ref()).map(LocalhostError::message);
+        let failure_message = status.run.as_ref().and_then(|run| run.failure.as_ref()).map(AppdError::message);
         let url_to_open = service.and_then(|service| service.url_to_open(status.run.as_ref()));
         StatusView { status, failure_message, url_to_open }
     }
@@ -57,7 +55,7 @@ pub struct ProjectState {
 /// A command's failure: the core's typed error, and its message for the user.
 #[derive(Debug, Serialize, Type)]
 pub struct CommandError {
-    pub error: LocalhostError,
+    pub error: AppdError,
     pub message: String,
 }
 
@@ -65,13 +63,13 @@ pub type CommandResult<T = ()> = Result<T, CommandError>;
 
 impl CommandError {
     /// A failure the app itself words, e.g. a folder it couldn't open.
-    pub fn new(error: LocalhostError, message: impl Into<String>) -> CommandError {
+    pub fn new(error: AppdError, message: impl Into<String>) -> CommandError {
         CommandError { error, message: message.into() }
     }
 }
 
-impl From<LocalhostError> for CommandError {
-    fn from(error: LocalhostError) -> CommandError {
+impl From<AppdError> for CommandError {
+    fn from(error: AppdError) -> CommandError {
         CommandError { message: error.message(), error }
     }
 }

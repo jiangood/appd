@@ -26,7 +26,7 @@ cd "$(dirname "$0")/.."
 services=${1:-4}
 rate=${2:-1000}
 seconds=${3:-30}
-binary=src-tauri/target/release/localhost-app
+binary=src-tauri/target/release/appd
 
 if [[ ${SKIP_BUILD:-} != 1 ]]; then
     echo "==> Building the app (release)" >&2
@@ -42,7 +42,7 @@ tree() {
 
 echo "==> Measuring $services services × $rate lines/s for ${seconds}s" >&2
 output=$(mktemp)
-LOCALHOST_PERF=1 LOCALHOST_PERF_SERVICES=$services LOCALHOST_PERF_RATE=$rate LOCALHOST_PERF_SECONDS=$seconds \
+APPD_PERF=1 APPD_PERF_SERVICES=$services APPD_PERF_RATE=$rate APPD_PERF_SECONDS=$seconds \
     "$binary" >"$output" 2>&1 &
 app=$!
 
@@ -65,7 +65,7 @@ while kill -0 "$app" 2>/dev/null; do
 done
 wait "$app" || true
 
-report=$(grep '^LOCALHOST_PERF_REPORT ' "$output" | sed 's/^LOCALHOST_PERF_REPORT //' || true)
+report=$(grep '^APPD_PERF_REPORT ' "$output" | sed 's/^APPD_PERF_REPORT //' || true)
 if [[ -z $report ]]; then
     echo "error: the app ended without a report. Its output:" >&2
     cat "$output" >&2

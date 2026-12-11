@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use localhost_core::{Ansi, Id, LocalUrl, OutputChannel, OutputLine, Span};
+use engine::{Ansi, Id, LocalUrl, OutputChannel, OutputLine, Span};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::async_runtime::JoinHandle;
@@ -60,7 +60,7 @@ pub struct LogLink {
 impl LogLine {
     fn new(line: &OutputLine, service_id: Option<Id>) -> LogLine {
         let spans = Ansi::parse(&line.text).spans;
-        let links = if line.channel == OutputChannel::Localhost { Vec::new() } else { links(&spans) };
+        let links = if line.channel == OutputChannel::Appd { Vec::new() } else { links(&spans) };
         LogLine { service_id, channel: line.channel, spans, links }
     }
 }
@@ -243,7 +243,7 @@ mod tests {
     fn finds_local_urls_by_their_utf16_offsets() {
         let line = line("→ Local: \u{1b}[36mhttp://0.0.0.0:5173/\u{1b}[0m, docs https://example.com");
         assert_eq!(line.links, [LogLink { start: 9, end: 29, url: "http://localhost:5173/".into() }]);
-        let note = LogLine::new(&OutputLine::new(OutputChannel::Localhost, "Open http://localhost:1"), None);
+        let note = LogLine::new(&OutputLine::new(OutputChannel::Appd, "Open http://localhost:1"), None);
         assert!(note.links.is_empty());
     }
 

@@ -1,15 +1,15 @@
 //! A measurement mode for the log view (`apps/desktop/scripts/log-perf.sh`).
-//! With `LOCALHOST_PERF=1` the app opens a throwaway storage folder with one
+//! With `APPD_PERF=1` the app opens a throwaway storage folder with one
 //! Project of very chatty Services; the UI starts them all, shows the
 //! combined stream, measures its frames and reports here, and the app quits.
 //!
-//! `LOCALHOST_PERF_SERVICES` (default 4), `LOCALHOST_PERF_RATE` (lines per
-//! second per Service, default 1000) and `LOCALHOST_PERF_SECONDS` (default 30)
+//! `APPD_PERF_SERVICES` (default 4), `APPD_PERF_RATE` (lines per
+//! second per Service, default 1000) and `APPD_PERF_SECONDS` (default 30)
 //! tune it.
 
 use std::path::PathBuf;
 
-use localhost_core::{Key, LocalhostError, NewService, Origin};
+use engine::{AppdError, Key, NewService, Origin};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::AppHandle;
@@ -28,15 +28,15 @@ pub struct PerfSettings {
 
 impl PerfSettings {
     pub fn from_environment() -> Option<PerfSettings> {
-        std::env::var_os("LOCALHOST_PERF")?;
+        std::env::var_os("APPD_PERF")?;
         let number = |name: &str, default: u32| {
             std::env::var(name).ok().and_then(|value| value.parse().ok()).filter(|&n| n > 0).unwrap_or(default)
         };
         Some(PerfSettings {
-            services: number("LOCALHOST_PERF_SERVICES", 4),
-            lines_per_second: number("LOCALHOST_PERF_RATE", 1000),
-            seconds: number("LOCALHOST_PERF_SECONDS", 30),
-            root: std::env::temp_dir().join(format!("localhost-perf-{}", std::process::id())),
+            services: number("APPD_PERF_SERVICES", 4),
+            lines_per_second: number("APPD_PERF_RATE", 1000),
+            seconds: number("APPD_PERF_SECONDS", 30),
+            root: std::env::temp_dir().join(format!("appd-perf-{}", std::process::id())),
         })
     }
 
@@ -53,9 +53,9 @@ impl PerfSettings {
 }
 
 /// The core over a fresh folder holding just the chatty Project.
-pub fn open_core(settings: &PerfSettings) -> Result<Core, LocalhostError> {
+pub fn open_core(settings: &PerfSettings) -> Result<Core, AppdError> {
     let _ = std::fs::remove_dir_all(&settings.root);
-    std::fs::create_dir_all(&settings.root).map_err(|error| LocalhostError::PersistenceFailed {
+    std::fs::create_dir_all(&settings.root).map_err(|error| AppdError::PersistenceFailed {
         path: settings.root.display().to_string(),
         reason: error.to_string(),
     })?;
@@ -104,7 +104,7 @@ pub struct PerfReport {
 pub fn finish_perf_run(app: AppHandle, state: tauri::State<'_, AppState>, report: PerfReport) {
     let settings = state.perf.as_ref().map(|settings| serde_json::to_value(settings).unwrap_or_default());
     let line = serde_json::json!({ "settings": settings, "report": report });
-    println!("LOCALHOST_PERF_REPORT {line}");
+    println!("APPD_PERF_REPORT {line}");
     crate::lifecycle::exit_now(&app);
 }
 

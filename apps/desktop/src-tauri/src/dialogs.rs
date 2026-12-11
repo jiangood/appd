@@ -4,7 +4,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use localhost_core::{ExecutionTarget, Id};
+use engine::{ExecutionTarget, Id};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::WebviewWindow;
