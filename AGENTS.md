@@ -26,8 +26,8 @@ appd is **not** a bootloader, a CI runner, a Docker Desktop replacement, a conta
 
 ```text
 core/                    Cargo workspace: the UI-free core
-  localhost-core/        Projects, Runs, logs, environment, Listeners, detection, persistence
-  localhost-cli/         the `localhost` command
+  engine/                Projects, Runs, logs, environment, Listeners, detection, persistence
+  cli/                   the `appd` command
 apps/desktop/            the Windows app (Tauri 2)
   src/                   React + TypeScript UI; src/bindings.ts is generated, never edited
   src-tauri/             Rust shell hosting the core
@@ -127,11 +127,11 @@ These are product rules, not implementation details. A change that breaks one ne
 ## Architecture
 
 ```text
-                 localhost-core (Rust)
+                      engine (Rust)
    Projects · Runs · logs · environment · Listeners · detection
                           │
       ┌───────────────────┴────────────────────┐
-  Tauri app                              localhost CLI
+  Tauri app                              appd CLI
   Windows, links the crates              same crates
       └─────────┬─────────┘
           the shared core: one per user, on a named pipe
@@ -142,7 +142,7 @@ All state, process management, logs and persistence live in the core, which neve
 - **async, on tokio**; every public type is `Send + Sync`, and serializable where it is data;
 - **snapshots plus events**: clients read the current state and subscribe to a stream of changes, taken together so nothing falls between them;
 - **every state-changing call takes an `Origin`**;
-- **failures are `LocalhostError`**, a typed enum, never strings; `message()` is the user-facing text;
+- **failures are `AppdError`**, a typed enum, never strings; `message()` is the user-facing text;
 - **identity**: Projects and Services have a UUID and a Key. Internal references (Dependencies, log files) use UUIDs; Keys are for people and the CLI.
 
 | Piece | Job |
@@ -174,9 +174,9 @@ All state, process management, logs and persistence live in the core, which neve
 | Memory shown | private bytes |
 | Storage | `%APPDATA%\appd` |
 | Tray | notification area |
-| Shared core | named pipe `\\.\pipe\localhostd-<hash>`, DACL for the user only |
+| Shared core | named pipe `\\.\pipe\appd-<hash>`, DACL for the user only |
 
-The storage layout and the JSON schema must never change: existing users' data depends on them. `core/localhost-core/tests/swift_compatibility.rs` checks files written by earlier versions.
+The storage layout and the JSON schema must never change: existing users' data depends on them. `core/engine/tests/swift_compatibility.rs` checks files written by earlier versions.
 
 The Unix code paths exist so the core builds and its unit tests run on other platforms; they are not a shipped target.
 
@@ -244,9 +244,9 @@ pnpm build && (cd src-tauri && cargo test && cargo clippy --all-targets -- -D wa
 cd apps/desktop && .\build-appd.ps1   # when the installer itself changed
 ```
 
-Run only what the change touches. `cargo test` in `src-tauri/` regenerates `src/bindings.ts`; commit it. Try changes without touching real data with `LOCALHOST_STORAGE_ROOT`.
+Run only what the change touches. `cargo test` in `src-tauri/` regenerates `src/bindings.ts`; commit it. Try changes without touching real data with `APPD_STORAGE_ROOT`.
 
-The core's `localhost-cli` integration tests use `/bin/sh` and Unix process groups, so they don't run on Windows; use the unit tests and the desktop app's checks there.
+The core's `cli` integration tests use `/bin/sh` and Unix process groups, so they don't run on Windows; use the unit tests and the desktop app's checks there.
 
 ## Workflow
 

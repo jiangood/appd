@@ -5,10 +5,10 @@
 //! types (Keys, Ports, variables), so a mistake comes back in the core's
 //! words. Removing stops what is running first.
 
-use localhost_core::editing::{self, clashing, removed_by};
-use localhost_core::{
-    Id, Key, KeyClash, LocalhostError, NewService, Origin, ProfileInput, Project, ProjectChanges, ProjectDocument,
-    Service, ServiceChanges, ServiceSuggestion, VariableInput,
+use engine::editing::{self, clashing, removed_by};
+use engine::{
+    AppdError, Id, Key, KeyClash, NewService, Origin, ProfileInput, Project, ProjectChanges, ProjectDocument, Service,
+    ServiceChanges, ServiceSuggestion, VariableInput,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -231,7 +231,7 @@ pub fn suggested_project_key(
     name: String,
     excluding: Option<Id>,
 ) -> CommandResult<Key> {
-    Ok(localhost_core::suggested_project_key(&state.core()?.library.projects(), &name, excluding))
+    Ok(engine::suggested_project_key(&state.core()?.library.projects(), &name, excluding))
 }
 
 /// A Key derived from `name` that no other Service of the Project uses.
@@ -361,7 +361,7 @@ pub(crate) fn relations(project: &Project, service_id: Id) -> ServiceRelations {
         .filter(|other| other.id != service_id)
         .filter_map(|other| {
             let keys = project.dependency_cycle(service_id, other.id)?;
-            Some(Cycle { service_id: other.id, message: LocalhostError::DependencyCycle(keys).message() })
+            Some(Cycle { service_id: other.id, message: AppdError::DependencyCycle(keys).message() })
         })
         .collect();
     let dependents = project.dependents(service_id).iter().map(|service| service.name.clone()).collect();
@@ -395,7 +395,7 @@ pub async fn scan_project(state: tauri::State<'_, AppState>, project_id: Id) -> 
 #[tauri::command]
 #[specta::specta]
 pub fn merge_suggestions(suggestions: Vec<ServiceSuggestion>) -> Option<ServiceSuggestion> {
-    localhost_core::merge_suggestions(&suggestions)
+    engine::merge_suggestions(&suggestions)
 }
 
 // MARK: Environment
@@ -463,13 +463,13 @@ pub async fn import_project(
 pub fn export_project(state: tauri::State<'_, AppState>, project_id: Id, file: String) -> CommandResult {
     let project = state.core()?.library.project(project_id)?;
     std::fs::write(&file, ProjectDocument::from(&project).to_yaml())
-        .map_err(|error| LocalhostError::PersistenceFailed { path: file, reason: error.to_string() })?;
+        .map_err(|error| AppdError::PersistenceFailed { path: file, reason: error.to_string() })?;
     Ok(())
 }
 
-fn read_document(file: &str) -> Result<ProjectDocument, LocalhostError> {
+fn read_document(file: &str) -> Result<ProjectDocument, AppdError> {
     let text = std::fs::read_to_string(file)
-        .map_err(|error| LocalhostError::PersistenceFailed { path: file.to_string(), reason: error.to_string() })?;
+        .map_err(|error| AppdError::PersistenceFailed { path: file.to_string(), reason: error.to_string() })?;
     ProjectDocument::from_yaml(&text)
 }
 
@@ -489,7 +489,7 @@ pub(crate) fn preview(
 ) -> ImportPreview {
     let clash = clashing(projects, document).map(|existing| ImportClash {
         project_name: existing.name.clone(),
-        free_key: localhost_core::free_project_key(projects, document.key()),
+        free_key: engine::free_project_key(projects, document.key()),
         removed: removed_by(&existing, document)
             .map(|service| {
                 if is_active(service.id) {
@@ -569,7 +569,7 @@ fn environment_summary(document: &ProjectDocument) -> Option<String> {
 
 // MARK: Parsing
 
-pub(crate) fn parse_key(raw: &str) -> Result<Key, LocalhostError> {
+pub(crate) fn parse_key(raw: &str) -> Result<Key, AppdError> {
     Key::new(raw.trim())
 }
 
@@ -585,7 +585,7 @@ fn parse_port(raw: &str, service: Option<&str>) -> Result<Option<i64>, CommandEr
             Some(name) => format!("The port of “{name}” must be a number, e.g. 3000."),
             None => "The port must be a number, e.g. 3000.".to_string(),
         };
-        CommandError::new(LocalhostError::InvalidPort(0), message)
+        CommandError::new(AppdError::InvalidPort(0), message)
     })
 }
 
@@ -609,7 +609,7 @@ mod tests {
     use crate::Core;
 
     fn core() -> (Core, std::path::PathBuf) {
-        let root = std::env::temp_dir().join(format!("localhost-editors-{}-{}", std::process::id(), Id::new()));
+        let root = std::env::temp_dir().join(format!("appd-editors-{}-{}", std::process::id(), Id::new()));
         std::fs::create_dir_all(&root).unwrap();
         (Core::open_in_process(&root).unwrap(), root)
     }

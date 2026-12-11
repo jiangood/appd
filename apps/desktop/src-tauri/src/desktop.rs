@@ -11,7 +11,7 @@
 use std::path::Path;
 use std::process::Stdio;
 
-use localhost_core::{ExecutionTarget, Id, LocalhostError, RunEnvironment};
+use engine::{AppdError, ExecutionTarget, Id, RunEnvironment};
 use serde::Deserialize;
 use specta::Type;
 
@@ -59,7 +59,7 @@ pub fn open_url_of(core: &Core, service_id: Id) -> CommandResult {
 #[specta::specta]
 pub fn open_url(url: String) -> CommandResult {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
-        return Err(LocalhostError::InvalidUrl(url).into());
+        return Err(AppdError::InvalidUrl(url).into());
     }
     spawn(opener(), &[url.as_str()], None)
 }
@@ -78,20 +78,19 @@ pub async fn open_folder(state: tauri::State<'_, AppState>, folder: Folder, app:
             let path = match &project.execution_target {
                 ExecutionTarget::ThisMachine => project.working_directory(&service).to_string_lossy().into_owned(),
                 ExecutionTarget::Wsl { .. } => {
-                    return Err(LocalhostError::TargetUnavailable(
-                        "WSL Projects aren't supported in this build".into(),
-                    )
-                    .into());
+                    return Err(
+                        AppdError::TargetUnavailable("WSL Projects aren't supported in this build".into()).into()
+                    );
                 }
             };
             ProjectFolder { target: project.execution_target, path }
         }
     };
     let Some(path) = folder.local_path() else {
-        return Err(LocalhostError::TargetUnavailable("WSL Projects aren't supported in this build".into()).into());
+        return Err(AppdError::TargetUnavailable("WSL Projects aren't supported in this build".into()).into());
     };
     if !path.is_dir() {
-        return Err(LocalhostError::WorkingDirectoryMissing(folder.path).into());
+        return Err(AppdError::WorkingDirectoryMissing(folder.path).into());
     }
     match app {
         FolderApp::FileManager => open_in_file_manager(&path),
@@ -155,7 +154,7 @@ fn open_terminal(folder: &ProjectFolder, _: &Path) -> CommandResult {
     }
     let Some((program, options)) = TERMINALS.iter().find(|(program, _)| is_installed(program)) else {
         return Err(CommandError::new(
-            LocalhostError::CommandNotFound,
+            AppdError::CommandNotFound,
             "No terminal app was found. Set $TERMINAL to the one you use.",
         ));
     };
@@ -182,7 +181,7 @@ fn spawn(program: &str, arguments: &[&str], folder: Option<&Path>) -> CommandRes
 
 fn launch_failed(program: &str, error: &std::io::Error) -> CommandError {
     CommandError::new(
-        LocalhostError::LaunchFailed { errno: error.raw_os_error().unwrap_or(0) },
+        AppdError::LaunchFailed { errno: error.raw_os_error().unwrap_or(0) },
         format!("{program} could not be started: {error}."),
     )
 }
@@ -199,7 +198,7 @@ mod windows {
     use std::path::Path;
     use std::process::Stdio;
 
-    use localhost_core::RunEnvironment;
+    use engine::RunEnvironment;
     use tokio::process::Command;
 
     use super::launch_failed;

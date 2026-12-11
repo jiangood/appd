@@ -1,7 +1,7 @@
 //! Ranking for the command palette: the core's `FuzzyMatch`, so the palette
 //! matches as the macOS one and the CLI do.
 
-use localhost_core::FuzzyMatch;
+use engine::FuzzyMatch;
 
 /// How well `query` matches each of `texts`, higher is better; `None` where
 /// some word of the query isn't found.

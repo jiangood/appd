@@ -4,13 +4,13 @@
 fn main() {
     // Started by the app as the shared core (`targets`).
     if let [flag, storage_root] = &std::env::args_os().skip(1).collect::<Vec<_>>()[..]
-        && flag == localhost_desktop::DAEMON_ARGUMENT
+        && flag == appd_desktop::DAEMON_ARGUMENT
     {
-        if let Err(message) = localhost_core::remote::shared::run(storage_root.as_ref()) {
-            eprintln!("localhost: {message}");
+        if let Err(message) = engine::remote::shared::run(storage_root.as_ref()) {
+            eprintln!("appd: {message}");
             std::process::exit(1);
         }
         return;
     }
-    localhost_desktop::run();
+    appd_desktop::run();
 }

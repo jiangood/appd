@@ -12,5 +12,5 @@
   <rect x="66" y="92" width="32" height="32" rx="10" fill="#FF5C8A"/>
   <rect x="66" y="152" width="32" height="32" rx="10" fill="#FF5C8A"/>
   <text x="82" y="236" text-anchor="middle" fill="#F2F2F5"
-        font-family="-apple-system, 'SF Pro Display', 'Helvetica Neue', sans-serif" font-size="20" font-weight="600">localhost</text>
+        font-family="-apple-system, 'SF Pro Display', 'Helvetica Neue', sans-serif" font-size="20" font-weight="600">appd</text>
 </svg>

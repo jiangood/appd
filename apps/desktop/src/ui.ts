@@ -7,7 +7,7 @@ export type Alert =
   | { kind: "error"; message: string }
   /** A start blocked by a taken port: stop the holder, start elsewhere, or cancel. */
   | { kind: "blockedStart"; blocked: BlockedStart }
-  /** Stopping a Listener localhost didn't start. */
+  /** Stopping a Listener appd didn't start. */
   | { kind: "stopListener"; details: ListenerDetails }
   /** At launch: Project files that couldn't be loaded. */
   | { kind: "unreadableFiles"; files: string[] }

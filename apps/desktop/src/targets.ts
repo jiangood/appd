@@ -10,8 +10,8 @@ const isWindows = typeof navigator !== "undefined" && navigator.platform.startsW
 
 /**
  * Whether the target is Windows itself, where a process can't be asked to
- * quit (no signals; Ctrl-Break only reaches localhost's own console): one
- * localhost didn't start is ended at once, and is its own process group.
+ * quit (no signals; Ctrl-Break only reaches appd's own console): one
+ * appd didn't start is ended at once, and is its own process group.
  */
 export function isNativeWindows(target: ExecutionTarget): boolean {
   return isWindows && target.kind === "thisMachine";

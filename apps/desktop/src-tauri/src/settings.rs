@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use localhost_core::LocalhostError;
+use engine::AppdError;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -56,7 +56,7 @@ impl Default for Settings {
 struct Stored {
     #[serde(flatten)]
     settings: Settings,
-    /// Whether closing the window has said that localhost keeps running (`lifecycle`).
+    /// Whether closing the window has said that appd keeps running (`lifecycle`).
     #[serde(default)]
     has_explained_close: bool,
     /// Whether Connect your agents opened by itself at a launch, as versions
@@ -71,7 +71,7 @@ struct Stored {
 
 /// Where the user is in the first run: whether the welcome was finished
 /// or skipped, whether the Get started checklist is over (dismissed,
-/// complete, or never shown to someone who used localhost before), and
+/// complete, or never shown to someone who used appd before), and
 /// whether a Service has been Running, which the checklist keeps ticked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
@@ -111,7 +111,7 @@ impl SettingsStore {
         self.stored.lock().unwrap().settings.clone()
     }
 
-    fn save(&self, settings: Settings) -> Result<(), LocalhostError> {
+    fn save(&self, settings: Settings) -> Result<(), AppdError> {
         let stored = Stored { settings, ..self.stored.lock().unwrap().clone() };
         self.write(stored)
     }
@@ -146,9 +146,9 @@ impl SettingsStore {
         }
     }
 
-    fn write(&self, stored: Stored) -> Result<(), LocalhostError> {
+    fn write(&self, stored: Stored) -> Result<(), AppdError> {
         if let Some(path) = &self.path {
-            let failed = |error: std::io::Error| LocalhostError::PersistenceFailed {
+            let failed = |error: std::io::Error| AppdError::PersistenceFailed {
                 path: path.display().to_string(),
                 reason: error.to_string(),
             };
@@ -185,7 +185,7 @@ pub fn save_settings(state: tauri::State<'_, AppState>, settings: Settings) -> C
     Ok(())
 }
 
-/// Where the first run stands, and whether localhost was used before it existed.
+/// Where the first run stands, and whether appd was used before it existed.
 #[tauri::command]
 #[specta::specta]
 pub fn onboarding(state: tauri::State<'_, AppState>) -> OnboardingLaunch {
@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn saves_and_reopens_settings() {
-        let folder = std::env::temp_dir().join(format!("localhost-settings-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("appd-settings-{}", std::process::id()));
         let path = folder.join("settings.json");
         let store = SettingsStore::open(Some(path.clone()));
         assert_eq!(store.get(), Settings::default());
@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn remembers_explaining_the_close_apart_from_the_settings() {
-        let folder = std::env::temp_dir().join(format!("localhost-settings-close-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("appd-settings-close-{}", std::process::id()));
         let path = folder.join("settings.json");
         let store = SettingsStore::open(Some(path.clone()));
         assert!(!store.has_explained_close());
@@ -232,8 +232,8 @@ mod tests {
     }
 
     #[test]
-    fn remembers_the_first_run_and_who_opened_localhost_before_it() {
-        let folder = std::env::temp_dir().join(format!("localhost-settings-onboarding-{}", std::process::id()));
+    fn remembers_the_first_run_and_who_opened_the_app_before_it() {
+        let folder = std::env::temp_dir().join(format!("appd-settings-onboarding-{}", std::process::id()));
         let path = folder.join("settings.json");
         let store = SettingsStore::open(Some(path.clone()));
         assert_eq!(store.onboarding_launch(), OnboardingLaunch { onboarding: None, has_opened_before: false });
@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn an_earlier_version_s_file_counts_as_opened_before() {
-        let folder = std::env::temp_dir().join(format!("localhost-settings-earlier-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("appd-settings-earlier-{}", std::process::id()));
         let path = folder.join("settings.json");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(&path, r#"{"logFontSize":12,"hasOfferedAgents":true}"#).unwrap();

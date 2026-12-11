@@ -43,6 +43,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
+name = "cli"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "libc",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "displaydoc"
 version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -51,6 +61,24 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "engine"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "libc",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "specta",
+ "tempfile",
+ "tokio",
+ "unicode-normalization",
+ "url",
+ "uuid",
+ "windows-sys",
 ]
 
 [[package]]
@@ -257,34 +285,6 @@ name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
-
-[[package]]
-name = "localhost-cli"
-version = "0.1.0"
-dependencies = [
- "libc",
- "localhost-core",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "localhost-core"
-version = "0.1.0"
-dependencies = [
- "cc",
- "libc",
- "serde",
- "serde_json",
- "serde_path_to_error",
- "specta",
- "tempfile",
- "tokio",
- "unicode-normalization",
- "url",
- "uuid",
- "windows-sys",
-]
 
 [[package]]
 name = "memchr"

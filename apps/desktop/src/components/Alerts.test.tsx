@@ -63,9 +63,9 @@ describe("Alerts", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
-  it("doesn't offer to stop a holder localhost won't stop, and says why", () => {
+  it("doesn't offer to stop a holder appd won't stop, and says why", () => {
     render(<Alerts view={view} />);
-    const reason = "localhost does not stop itself.";
+    const reason = "appd does not stop itself.";
     act(() =>
       showAlert({
         kind: "blockedStart",

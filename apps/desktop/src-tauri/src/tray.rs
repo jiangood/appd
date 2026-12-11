@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use localhost_core::{Id, LocalhostError, Origin, PortWarning, Project, ServiceState, ServiceStatus, port_warnings};
+use engine::{AppdError, Id, Origin, PortWarning, Project, ServiceState, ServiceStatus, port_warnings};
 use tauri::image::Image;
 use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -159,7 +159,7 @@ fn summary(status: Option<&ServiceStatus>) -> String {
         ServiceState::Stopping => "Stopping…".into(),
         ServiceState::Exited => "Exited".into(),
         ServiceState::Failed => match run.and_then(|run| run.failure.as_ref()) {
-            Some(failure) => format!("Failed · {}", LocalhostError::message(failure)),
+            Some(failure) => format!("Failed · {}", AppdError::message(failure)),
             None => "Failed".into(),
         },
     };
@@ -433,7 +433,7 @@ fn icon(Look { has_failure, is_taskbar_light }: Look) -> Image<'static> {
 mod tests {
     use std::time::SystemTime;
 
-    use localhost_core::{Key, NewService, ProjectChanges, ProjectLibrary, Run};
+    use engine::{Key, NewService, ProjectChanges, ProjectLibrary, Run};
 
     use super::*;
 
@@ -445,7 +445,7 @@ mod tests {
 
     impl Library {
         fn new() -> Library {
-            let root = std::env::temp_dir().join(format!("localhost-tray-{}-{}", std::process::id(), Id::new()));
+            let root = std::env::temp_dir().join(format!("appd-tray-{}-{}", std::process::id(), Id::new()));
             std::fs::create_dir_all(&root).unwrap();
             let library = ProjectLibrary::open(&root).unwrap();
             Library { library, root }
@@ -470,7 +470,7 @@ mod tests {
         }
     }
 
-    fn status(service_id: Id, state: ServiceState, failure: Option<LocalhostError>) -> (Id, ServiceStatus) {
+    fn status(service_id: Id, state: ServiceState, failure: Option<AppdError>) -> (Id, ServiceStatus) {
         let run = Run {
             id: Id::new(),
             service_id,
@@ -528,18 +528,18 @@ mod tests {
         let library = Library::new();
         let shop = library.add("Shop", &["Web"]);
         let web = shop.services[0].id;
-        let statuses = HashMap::from([status(web, ServiceState::Failed, Some(LocalhostError::CommandNotFound))]);
+        let statuses = HashMap::from([status(web, ServiceState::Failed, Some(AppdError::CommandNotFound))]);
 
         let menu = TrayMenu::new(&[shop], &statuses, &[]);
 
         assert!(menu.has_failure);
         let label = &menu.projects[0].services[0].label;
-        assert_eq!(*label, format!("◆ Web — Failed · {}", LocalhostError::CommandNotFound.message()));
+        assert_eq!(*label, format!("◆ Web — Failed · {}", AppdError::CommandNotFound.message()));
     }
 
     #[test]
     fn long_summaries_are_cut() {
-        let failure = LocalhostError::ShellNotFound("x".repeat(200));
+        let failure = AppdError::ShellNotFound("x".repeat(200));
         let (_, failed) = status(Id::new(), ServiceState::Failed, Some(failure));
         let text = summary(Some(&failed));
         assert_eq!(text.chars().count(), MAX_SUMMARY);

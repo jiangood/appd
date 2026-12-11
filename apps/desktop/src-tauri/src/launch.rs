@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use localhost_core::{ExecutionTarget, Orphan};
+use engine::{ExecutionTarget, Orphan};
 use serde::Serialize;
 use specta::Type;
 use tauri::{AppHandle, Manager};

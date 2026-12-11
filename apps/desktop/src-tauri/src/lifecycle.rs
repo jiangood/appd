@@ -3,12 +3,12 @@
 //! everything.
 //!
 //! A closed window is destroyed, not hidden, so a day in the tray doesn't
-//! keep a webview (and its log streams) alive. The tray's Open localhost,
+//! keep a webview (and its log streams) alive. The tray's Open appd,
 //! and launching the app again (single instance), bring it back. Without a
 //! tray (GNOME without the AppIndicator extension) launching again is the way.
 //! The first close says so once (`close_requested`): on Windows the tray
 //! icon starts hidden in the notification area's overflow, so nothing on
-//! screen shows that localhost is still running.
+//! screen shows that appd is still running.
 //!
 //! On Windows the window is a WebView2, which acts as a browser unless told
 //! otherwise: `prepare` turns its browser keys off.
@@ -16,7 +16,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use localhost_core::{Id, Origin};
+use engine::{Id, Origin};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, CloseRequestApi, Manager, WebviewWindow, WebviewWindowBuilder, Window};
@@ -185,7 +185,7 @@ fn exit(app: &AppHandle, origin: Origin) {
     });
 }
 
-/// What the first close says: where localhost is now, and how to quit it.
+/// What the first close says: where appd is now, and how to quit it.
 #[cfg(windows)]
 const CLOSE_NOTE: &str = "Its services keep running. Open appd or quit it from its icon in the notification area \
      on the taskbar, which may be hidden under ^.";
@@ -194,7 +194,7 @@ const CLOSE_NOTE: &str =
     "Its services keep running. Open appd or quit it from its tray icon, or launch appd again to open it.";
 
 /// The first time the main window is closed, holds the close and says
-/// that localhost keeps running, once. The window closes when the note is
+/// that appd keeps running, once. The window closes when the note is
 /// dismissed. Not on macOS, whose menu bar shows the icon.
 pub fn close_requested(window: &Window, api: &CloseRequestApi) {
     if cfg!(target_os = "macos") || window.label() != MAIN_WINDOW {

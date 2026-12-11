@@ -1,6 +1,6 @@
 # Project file reference
 
-localhost keeps each Project's configuration in its own storage, never in your project folder. To move a Project to another machine, keep it in a dotfiles repo or share it with a teammate, export it as a **Project file**: one YAML file per Project.
+appd keeps each Project's configuration in its own storage, never in your project folder. To move a Project to another machine, keep it in a dotfiles repo or share it with a teammate, export it as a **Project file**: one YAML file per Project.
 
 - **Export Project…** (the Project's `⋯` menu) writes the selected Project to a file you choose.
 - **Import Project…** (the `+` menu in the sidebar) reads one, validates it, and shows what it contains before anything is added.
@@ -104,9 +104,9 @@ When a Service starts, its environment is built from (later ones win): the login
 
 Run before is written for the login shell: `sh` syntax for zsh, bash and other `sh`-like shells, fish's own for fish, and cmd's for a Project on Windows itself.
 
-## The YAML localhost reads
+## The YAML appd reads
 
-Project files use a small, strict subset of YAML, read by localhost itself:
+Project files use a small, strict subset of YAML, read by appd itself:
 
 - block mappings (`key: value`, nested by indentation) and lists of single values (`- item`, or `[a, b]` on one line);
 - `{}` for an empty mapping;
@@ -138,4 +138,4 @@ Nothing is ever overwritten without choosing Replace.
 
 Earlier versions wrote a `localhost: 1` line at the top, a `port_can_change` line under a Service, and a `wsl: <distro>` line for a Project in a WSL distro. None is a field of the format any more, so importing such a file fails on it as an unknown field. Delete those lines; a file from a WSL Project also needs its `path` changed to a Windows folder, and then imports as a Windows Project.
 
-Fields added later, such as `run_before`, are only written when set. A file that has them is refused by an older localhost, which doesn't know them (unknown fields are errors); update localhost there, or remove the fields.
+Fields added later, such as `run_before`, are only written when set. A file that has them is refused by an older appd, which doesn't know them (unknown fields are errors); update appd there, or remove the fields.

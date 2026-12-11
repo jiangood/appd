@@ -2,7 +2,7 @@
 //! missing command) is part of the Service's status, not an error here. A
 //! start blocked by a taken port also returns what the UI asks the user.
 
-use localhost_core::{Id, Listener, LocalhostError, Origin, RunStats, ServiceState, ServiceStatus};
+use engine::{AppdError, Id, Listener, Origin, RunStats, ServiceState, ServiceStatus};
 use serde::Serialize;
 use specta::Type;
 
@@ -17,7 +17,7 @@ use crate::{AppState, Core};
 pub struct BlockedStart {
     service_id: Id,
     port: u16,
-    /// Who holds the port; `None` if localhost can't see it.
+    /// Who holds the port; `None` if appd can't see it.
     holder: Option<ListenerDetails>,
     /// The port a start could use instead; `None` if none within 100 above is free.
     next_free_port: Option<u16>,
@@ -99,7 +99,7 @@ pub async fn stop_all(state: tauri::State<'_, AppState>, project_id: Id) -> Comm
 
 async fn blocked_start(core: &Core, status: &ServiceStatus) -> CommandResult<Option<BlockedStart>> {
     let failure = status.run.as_ref().and_then(|run| run.failure.clone());
-    let (ServiceState::Failed, Some(LocalhostError::PortConflict { port, owner })) = (status.state, failure) else {
+    let (ServiceState::Failed, Some(AppdError::PortConflict { port, owner })) = (status.state, failure) else {
         return Ok(None);
     };
     let service_id = status.service_id;
@@ -117,16 +117,16 @@ async fn blocked_start(core: &Core, status: &ServiceStatus) -> CommandResult<Opt
 
 #[cfg(test)]
 mod tests {
-    use localhost_core::{Key, NewService, ServiceChanges};
+    use engine::{Key, NewService, ServiceChanges};
 
     use super::*;
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_start_blocked_by_a_taken_port_says_who_holds_it_and_where_else_to_start() {
-        let root = std::env::temp_dir().join(format!("localhost-blocked-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("appd-blocked-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let core = Core::open_in_process(&root).unwrap();
-        // This test process holds the port, so it is a holder localhost won't stop.
+        // This test process holds the port, so it is a holder appd won't stop.
         let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = socket.local_addr().unwrap().port();
         let web =
@@ -149,7 +149,7 @@ mod tests {
         assert_eq!(blocked.dependents, ["Worker"]);
         let holder = blocked.holder.expect("this process holds it");
         assert_eq!(holder.listener.pid, std::process::id() as i32);
-        assert_eq!(holder.reason_not_stoppable, Some(LocalhostError::ListenerIsLocalhost.message()));
+        assert_eq!(holder.reason_not_stoppable, Some(AppdError::ListenerIsAppd.message()));
 
         let started = core.targets.start(web.id, Some(next), Origin::MainWindow).await.unwrap();
         assert!(blocked_start(&core, &started).await.unwrap().is_none());
