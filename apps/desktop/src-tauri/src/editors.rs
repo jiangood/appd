@@ -84,6 +84,8 @@ pub struct ServiceEdit {
     is_excluded_from_start_all: bool,
     /// Empty for none.
     run_before: String,
+    /// `HH:MM`; empty for none.
+    restart_time: String,
 }
 
 impl ServiceEdit {
@@ -99,6 +101,7 @@ impl ServiceEdit {
             is_excluded_from_start_all: self.is_excluded_from_start_all,
             dependency_keys: Vec::new(),
             run_before: Some(self.run_before),
+            restart_time: Some(self.restart_time),
         };
         Ok((new, inputs(self.variables), self.dependencies))
     }
@@ -116,6 +119,7 @@ impl ServiceEdit {
             port: Some(parse_port(&self.port, None)?),
             url: Some(Some(self.url)),
             run_before: Some(Some(self.run_before)),
+            restart_time: Some(Some(self.restart_time)),
         })
     }
 }

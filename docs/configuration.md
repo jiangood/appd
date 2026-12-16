@@ -38,6 +38,7 @@ services:
     name: Web
     command: pnpm dev
     run_before: nvm use
+    restart_time: "03:00"
     cwd: web
     port: 3000
     url: http://localhost:3000/admin
@@ -75,6 +76,7 @@ Each entry under `services` is keyed by the Service's Key (same rules as the Pro
 |---|---|---|---|
 | `command` | yes | | The command line, run as `$SHELL -l -c "<command>"` in the working directory (`cmd.exe /s /c "<command>"` for a Project on Windows itself). |
 | `run_before` | no | none | A command line run first, in the same shell as `command`, so what it sets applies to it: `nvm use`, `source ./env.sh`, `direnv export bash`. If it fails, `command` doesn't run, the Service is Failed and its log says “Run before failed”. See [Run before](#run-before). |
+| `restart_time` | no | none | A local time of day, `HH:MM` in 24-hour form (e.g. `"03:00"`). Every day at that time the Service is restarted if it is Running; see [Scheduled restart](#scheduled-restart). |
 | `name` | no | the Key | The display name. |
 | `cwd` | no | `.` | The working directory, relative to the Project's `path` (`web`, `packages/api`, `../shared`). `.` is the Project folder. Absolute paths and `~` aren't allowed. |
 | `port` | no | none | The Service's Port, 1–65535. The command gets the actual port as `$PORT` (`%PORT%` in cmd), and the Service counts as Running once it accepts connections. |
@@ -103,6 +105,10 @@ When a Service starts, its environment is built from (later ones win): the login
 `run_before` and `command` run in one shell, one after the other, so variables, `cd` and `source` from Run before apply to the command, as when you type both in a terminal. Writing them together in `command` (`source virtualenv/bin/activate && uvicorn …`) still works too. A Run before that fails, or ends the shell with `exit`, stops the Service there: it is Failed with Run before's exit code (`1` on Windows), and the log shows its output followed by “Run before failed with exit code 3, so the command didn’t run”. Run before's time counts as the Service starting: one with a Port is Running once the Port opens, one without after 1.5 s alive, Run before included.
 
 Run before is written for the login shell: `sh` syntax for zsh, bash and other `sh`-like shells, fish's own for fish, and cmd's for a Project on Windows itself.
+
+### Scheduled restart
+
+`restart_time` is one daily time, `HH:MM` in 24-hour form, in the local time of the machine running the Service. At that minute the Service is restarted (stopped, then started with its Dependencies) only if it is Running; a Stopped, Exited, Failed, Starting or Stopping Service is left alone. The restart is the same as Restart in the app: Dependencies it starts are waited for, and Dependents are not touched. A time missed while appd is closed or the computer is asleep is skipped, not caught up, and changing the time does not restart the Service immediately.
 
 ## The YAML appd reads
 

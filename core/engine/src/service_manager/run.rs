@@ -210,6 +210,7 @@ mod tests {
             port,
             url: url.map(String::from),
             run_before: None,
+            restart_time: None,
         }
     }
 

@@ -24,6 +24,7 @@ pub enum AppdError {
     DuplicateProfileName(String),
     InvalidPort(i64),
     InvalidUrl(String),
+    InvalidRestartTime(String),
     DuplicateProjectKey(Key),
     DuplicateServiceKey {
         key: Key,
@@ -130,6 +131,9 @@ impl AppdError {
             DuplicateProfileName(name) => format!("Another profile in this project is already called “{name}”."),
             InvalidPort(port) => format!("{port} is not a valid port. Use a number from 1 to 65535."),
             InvalidUrl(raw) => format!("“{raw}” is not a valid URL. Use a full http:// or https:// address."),
+            InvalidRestartTime(raw) => {
+                format!("“{raw}” is not a valid time. Use 24-hour HH:MM, e.g. 03:00.")
+            }
             DuplicateProjectKey(key) => format!("Another project already uses the key “{key}”."),
             DuplicateServiceKey { key, .. } => format!("Another service in this project already uses the key “{key}”."),
             DependencyCycle(keys) => {

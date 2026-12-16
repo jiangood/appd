@@ -57,6 +57,7 @@ fn make_full_project(library: &ProjectLibrary) -> Project {
     web.is_excluded_from_start_all = true;
     web.port = Some(3000);
     web.url = Some("http://localhost:3000/admin".into());
+    web.restart_time = Some("03:00".into());
     library.add_service(project.id, web, vec![], vec![api.id], Origin::MainWindow).unwrap();
     let development = library
         .add_profile(
@@ -116,6 +117,7 @@ services:
   web:
     name: Web
     command: pnpm dev
+    restart_time: \"03:00\"
     cwd: web
     port: 3000
     url: http://localhost:3000/admin
@@ -164,6 +166,8 @@ fn export_import_export_gives_the_same_file_and_the_same_project_but_for_identit
     assert_eq!(dependency_keys, [vec![], vec!["database"], vec![], vec!["api"]]);
     let jobs = &imported.services[2];
     assert_eq!(jobs.run_before.as_deref(), Some("source ./env.sh\nexport QUEUE=default"));
+    let web = imported.services.iter().find(|service| service.key.as_str() == "web").unwrap();
+    assert_eq!(web.restart_time.as_deref(), Some("03:00"));
 }
 
 // MARK: Reading
@@ -180,6 +184,7 @@ services:
   web:
     command: pnpm dev   # the Vite app
     run_before: nvm use
+    restart_time: "23:45"
     cwd: ./web/
     port: "3000"
   api:
@@ -203,6 +208,8 @@ services:
     assert_eq!(services[0].working_directory, "web");
     assert_eq!(services[0].port, Some(3000));
     assert_eq!(services[0].run_before.as_deref(), Some("nvm use"));
+    assert_eq!(services[0].restart_time.as_deref(), Some("23:45"));
+    assert_eq!(services[1].restart_time, None);
     assert_eq!(services[1].dependencies, [key("database")]);
     assert_eq!(
         services[1].variables.values,
@@ -223,6 +230,12 @@ fn rejects_an_invalid_file_naming_the_line_and_field() {
         ("key: a\npath: /a\n", P::Missing, &["name"], Some(1)),
         ("name: A\nkey: A B\npath: /a\n", invalid(E::InvalidKey("A B".into())), &["key"], Some(2)),
         ("name: A\nkey: a\npath: a\n", invalid(E::InvalidProjectPath("a".into())), &["path"], Some(3)),
+        (
+            "name: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    restart_time: 25:00\n",
+            invalid(E::InvalidRestartTime("25:00".into())),
+            &["services", "web", "restart_time"],
+            Some(7),
+        ),
         ("name: A\nkey: a\npath: /a\ncolour: red\n", P::UnknownField, &["colour"], Some(4)),
         ("name: A\nname: B\n", P::Duplicate, &["name"], Some(2)),
         ("name: |\n  A\n", P::UnsupportedYaml("block scalars (| and >)".into()), &[], Some(1)),

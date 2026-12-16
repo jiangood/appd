@@ -9,6 +9,7 @@
 //! operation waits.
 
 mod run;
+mod schedule;
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -172,6 +173,8 @@ impl ServiceManager {
                 }
             }
         });
+        // Daily scheduled restarts, while the manager lives.
+        tokio::spawn(schedule::run(Arc::downgrade(&inner)));
         ServiceManager { inner }
     }
 
@@ -268,7 +271,8 @@ impl ServiceManager {
         });
         let mut starts = JoinSet::new();
         for &(service_id, token) in &begun {
-            let operation = self.inner.clone().complete_pending_start(service_id, token, project.clone(), None, origin);
+            let operation =
+                self.inner.clone().complete_pending_start(service_id, token, project.clone(), None, origin, false);
             starts.spawn(operation);
         }
         for &service_id in &service_ids {
@@ -573,7 +577,7 @@ impl Inner {
             let Some(token) = self.lock_and(|inner, state| inner.begin_pending_start(state, service_id)) else {
                 return;
             };
-            self.complete_pending_start(service_id, token, project, requested_port, origin).await;
+            self.complete_pending_start(service_id, token, project, requested_port, origin, false).await;
         })
     }
 
@@ -600,6 +604,7 @@ impl Inner {
         project: Project,
         requested_port: Option<u16>,
         origin: Origin,
+        inside_operation: bool,
     ) -> BoxFuture<()> {
         Box::pin(async move {
             let dependencies = project.service(service_id).map(|s| s.dependencies.clone()).unwrap_or_default();
@@ -648,8 +653,12 @@ impl Inner {
                 true
             });
             if should_launch {
-                let operation = self.clone().launch_pending_start(service_id, token, requested_port, origin);
-                self.serialized(service_id, operation).await;
+                if inside_operation {
+                    self.clone().launch_pending_start(service_id, token, requested_port, origin).await;
+                } else {
+                    let operation = self.clone().launch_pending_start(service_id, token, requested_port, origin);
+                    self.serialized(service_id, operation).await;
+                }
             }
         })
     }
@@ -720,8 +729,14 @@ impl Inner {
                         let _ = update.await;
                     }
                     Next::Start(token) => {
-                        let operation =
-                            self.clone().complete_pending_start(service_id, token, project.clone(), None, origin);
+                        let operation = self.clone().complete_pending_start(
+                            service_id,
+                            token,
+                            project.clone(),
+                            None,
+                            origin,
+                            false,
+                        );
                         tokio::spawn(operation);
                     }
                 }

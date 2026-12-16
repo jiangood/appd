@@ -555,7 +555,7 @@ export type AppdError = { kind: "invalidKey"; detail: string } | { kind: "invali
 /**
  * No folder is at the Project's path on this machine.
  */
-{ kind: "projectFolderMissing"; detail: string } | { kind: "invalidDistroName"; detail: string } | { kind: "invalidWorkingDirectory"; detail: string } | { kind: "emptyCommandLine" } | { kind: "invalidEnvironmentVariableName"; detail: string } | { kind: "duplicateVariableName"; detail: string } | { kind: "duplicateProfileName"; detail: string } | { kind: "invalidPort"; detail: number } | { kind: "invalidUrl"; detail: string } | { kind: "duplicateProjectKey"; detail: Key } | { kind: "duplicateServiceKey"; detail: { key: Key; project_id: Id } } | 
+{ kind: "projectFolderMissing"; detail: string } | { kind: "invalidDistroName"; detail: string } | { kind: "invalidWorkingDirectory"; detail: string } | { kind: "emptyCommandLine" } | { kind: "invalidEnvironmentVariableName"; detail: string } | { kind: "duplicateVariableName"; detail: string } | { kind: "duplicateProfileName"; detail: string } | { kind: "invalidPort"; detail: number } | { kind: "invalidUrl"; detail: string } | { kind: "invalidRestartTime"; detail: string } | { kind: "duplicateProjectKey"; detail: Key } | { kind: "duplicateServiceKey"; detail: { key: Key; project_id: Id } } | 
 /**
  * The Dependency would make a Service depend on itself, e.g. `[api, worker, api]`.
  */
@@ -902,6 +902,10 @@ export type OnboardingLaunch = { onboarding: Onboarding | null; hasOpenedBefore:
  */
 export type Origin = "mainWindow" | "menuBar" | "cli" | 
 /**
+ * A Service's daily scheduled restart.
+ */
+"schedule" | 
+/**
  * The app of another Machine, through `appd remote`.
  */
 "machine"
@@ -1130,7 +1134,12 @@ url?: string | null;
  * use`, `source env.sh`) applies to the command. If it fails, the
  * command doesn't run and the Run is Failed.
  */
-runBefore?: string | null }
+runBefore?: string | null; 
+/**
+ * A local time of day (`HH:MM`) to restart the Service daily while it is
+ * Running. None means no scheduled restart.
+ */
+restartTime?: string | null }
 /**
  * The Service editor's fields.
  */
@@ -1146,7 +1155,11 @@ url: string; variables: VariableEdit[]; dependencies: Id[]; isExcludedFromStartA
 /**
  * Empty for none.
  */
-runBefore: string }
+runBefore: string; 
+/**
+ * `HH:MM`; empty for none.
+ */
+restartTime: string }
 /**
  * What a Service's editor needs to know about the others of its Project.
  */

@@ -74,6 +74,8 @@ pub struct ServiceChanges {
     pub url: Option<Option<String>>,
     #[serde(with = "double_option", skip_serializing_if = "Option::is_none")]
     pub run_before: Option<Option<String>>,
+    #[serde(with = "double_option", skip_serializing_if = "Option::is_none")]
+    pub restart_time: Option<Option<String>>,
 }
 
 /// `Option<Option<T>>` as a field that is absent (`None`), `null`
@@ -361,6 +363,7 @@ impl ProjectLibrary {
                 port: imported.port,
                 url: imported.url.clone(),
                 run_before: imported.run_before.clone(),
+                restart_time: imported.restart_time.clone(),
             })
             .collect();
         let ids_by_key: HashMap<Key, Id> =
@@ -476,6 +479,9 @@ impl ProjectLibrary {
         }
         if let Some(run_before) = changes.run_before {
             service.run_before = validate::optional_text(run_before.as_deref());
+        }
+        if let Some(restart_time) = changes.restart_time {
+            service.restart_time = validate::restart_time(restart_time.as_deref())?;
         }
         project.services[index] = service;
         if let Some(dependencies) = changes.dependencies {
@@ -678,6 +684,7 @@ fn make_service(new: NewService) -> Result<Service, AppdError> {
         port: validate::port(new.port)?,
         url: validate::url(new.url.as_deref())?,
         run_before: validate::optional_text(new.run_before.as_deref()),
+        restart_time: validate::restart_time(new.restart_time.as_deref())?,
     })
 }
 

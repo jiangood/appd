@@ -66,6 +66,9 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
   );
   const [commandLine, setCommandLine] = useState(editing?.commandLine ?? "");
   const [runBefore, setRunBefore] = useState(editing?.runBefore ?? "");
+  const [restartTime, setRestartTime] = useState(
+    editing?.restartTime ?? "",
+  );
   const [port, setPort] = useState(
     editing?.port != null ? String(editing.port) : "",
   );
@@ -146,6 +149,7 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
       dependencies,
       isExcludedFromStartAll: isManual,
       runBefore,
+      restartTime,
     };
     if (editing) {
       const result = await editor.editService(editing.id, service);
@@ -224,6 +228,21 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
             value={runBefore}
             onChange={setRunBefore}
             placeholder="nvm use"
+            isMonospaced
+          />
+        )}
+      </Field>
+      <Field
+        title="Scheduled restart"
+        note="optional · daily"
+        hint="Restarts the service at this local time every day while it is running. 24-hour HH:MM, e.g. 03:00."
+      >
+        {(id) => (
+          <TextField
+            id={id}
+            value={restartTime}
+            onChange={setRestartTime}
+            placeholder="03:00"
             isMonospaced
           />
         )}

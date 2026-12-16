@@ -96,6 +96,21 @@ pub(crate) fn port(port: Option<i64>) -> Result<Option<u16>, AppdError> {
     }
 }
 
+/// A local time of day as `HH:MM` (24-hour); blank means none.
+pub(crate) fn restart_time(raw: Option<&str>) -> Result<Option<String>, AppdError> {
+    let Some(time) = raw.map(str::trim).filter(|time| !time.is_empty()) else { return Ok(None) };
+    let bytes = time.as_bytes();
+    let is_digits =
+        |range: std::ops::Range<usize>| bytes.get(range).is_some_and(|part| part.iter().all(u8::is_ascii_digit));
+    let valid_shape = bytes.len() == 5 && bytes[2] == b':' && is_digits(0..2) && is_digits(3..5);
+    let parsed = valid_shape.then(|| {
+        let hour = time[..2].parse::<u32>().ok()?;
+        let minute = time[3..].parse::<u32>().ok()?;
+        (hour < 24 && minute < 60).then(|| format!("{hour:02}:{minute:02}"))
+    });
+    parsed.flatten().map(Some).ok_or_else(|| AppdError::InvalidRestartTime(time.to_string()))
+}
+
 /// An absolute http(s) URL with a host; blank means none.
 pub(crate) fn url(raw: Option<&str>) -> Result<Option<String>, AppdError> {
     let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else { return Ok(None) };
@@ -206,6 +221,18 @@ mod tests {
         assert_eq!(port(Some(65_535)), Ok(Some(65_535)));
         assert_eq!(port(Some(0)), Err(AppdError::InvalidPort(0)));
         assert_eq!(port(Some(65_536)), Err(AppdError::InvalidPort(65_536)));
+    }
+
+    #[test]
+    fn restart_times_are_daily_24_hour_times() {
+        assert_eq!(restart_time(None), Ok(None));
+        assert_eq!(restart_time(Some("  ")), Ok(None));
+        assert_eq!(restart_time(Some(" 03:05 ")), Ok(Some("03:05".into())));
+        assert_eq!(restart_time(Some("23:59")), Ok(Some("23:59".into())));
+        assert_eq!(restart_time(Some("00:00")), Ok(Some("00:00".into())));
+        for bad in ["3:05", "24:00", "12:60", "12:5", "12-30", "noon", "12:30:00", "１２:３０"] {
+            assert_eq!(restart_time(Some(bad)), Err(AppdError::InvalidRestartTime(bad.into())), "{bad}");
+        }
     }
 
     #[test]

@@ -96,6 +96,7 @@ impl From<ServiceSuggestion> for NewService {
             is_excluded_from_start_all: false,
             dependency_keys: Vec::new(),
             run_before: None,
+            restart_time: None,
         }
     }
 }

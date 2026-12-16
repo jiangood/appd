@@ -33,6 +33,53 @@ use windows as groups;
 #[cfg(windows)]
 use windows as imp;
 
+// MARK: Local time
+
+/// A wall-clock date and time in the machine's local time zone, as the OS
+/// reports it (for daily scheduled restarts).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LocalTime {
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+    pub hour: u32,
+    pub minute: u32,
+    pub second: u32,
+}
+
+#[cfg(windows)]
+pub(crate) fn local_time() -> Option<LocalTime> {
+    let mut time: windows_sys::Win32::Foundation::SYSTEMTIME = unsafe { std::mem::zeroed() };
+    unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut time) };
+    Some(LocalTime {
+        year: time.wYear as i32,
+        month: time.wMonth as u32,
+        day: time.wDay as u32,
+        hour: time.wHour as u32,
+        minute: time.wMinute as u32,
+        second: time.wSecond as u32,
+    })
+}
+
+#[cfg(unix)]
+pub(crate) fn local_time() -> Option<LocalTime> {
+    let now = unsafe { libc::time(std::ptr::null_mut()) };
+    let mut tm = std::mem::MaybeUninit::<libc::tm>::uninit();
+    let result = unsafe { libc::localtime_r(&now, tm.as_mut_ptr()) };
+    if result.is_null() {
+        return None;
+    }
+    let tm = unsafe { tm.assume_init() };
+    Some(LocalTime {
+        year: tm.tm_year + 1900,
+        month: (tm.tm_mon + 1) as u32,
+        day: tm.tm_mday as u32,
+        hour: tm.tm_hour as u32,
+        minute: tm.tm_min as u32,
+        second: tm.tm_sec as u32,
+    })
+}
+
 /// A process id: `pid_t` on every Unix appd runs on; a Windows process
 /// id (a `DWORD`, always small enough) on Windows.
 pub type Pid = i32;

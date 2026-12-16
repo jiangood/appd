@@ -106,6 +106,7 @@ impl Project {
                 port,
                 url: None,
                 run_before: None,
+                restart_time: None,
             })
             .collect();
         project
@@ -192,6 +193,10 @@ pub struct Service {
     /// command doesn't run and the Run is Failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_before: Option<String>,
+    /// A local time of day (`HH:MM`) to restart the Service daily while it is
+    /// Running. None means no scheduled restart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restart_time: Option<String>,
 }
 
 impl Service {
@@ -234,6 +239,9 @@ pub struct NewService {
     pub dependency_keys: Vec<Key>,
     #[serde(default)]
     pub run_before: Option<String>,
+    /// A daily local restart time (`HH:MM`), if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restart_time: Option<String>,
 }
 
 impl NewService {
@@ -249,6 +257,7 @@ impl NewService {
             is_excluded_from_start_all: false,
             dependency_keys: Vec::new(),
             run_before: None,
+            restart_time: None,
         }
     }
 }
@@ -338,6 +347,7 @@ mod tests {
         assert!(!service.is_excluded_from_start_all);
         assert_eq!(service.port, None);
         assert_eq!(service.run_before, None);
+        assert_eq!(service.restart_time, None);
     }
 
     #[test]

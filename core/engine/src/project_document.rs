@@ -42,6 +42,7 @@ pub struct DocumentService {
     pub url: Option<String>,
     pub is_excluded_from_start_all: bool,
     pub run_before: Option<String>,
+    pub restart_time: Option<String>,
     /// The Keys of the Services of the same file it needs, in order.
     pub dependencies: Vec<Key>,
     pub variables: Variables,
@@ -75,6 +76,7 @@ impl From<&Project> for ProjectDocument {
                     url: service.url.clone(),
                     is_excluded_from_start_all: service.is_excluded_from_start_all,
                     run_before: service.run_before.clone(),
+                    restart_time: service.restart_time.clone(),
                     dependencies: service
                         .dependencies
                         .iter()
@@ -167,6 +169,9 @@ impl ProjectDocument {
                 lines.push(format!("    command: {}", write_scalar(&service.command_line)));
                 if let Some(run_before) = &service.run_before {
                     lines.push(format!("    run_before: {}", write_scalar(run_before)));
+                }
+                if let Some(restart_time) = &service.restart_time {
+                    lines.push(format!("    restart_time: {}", write_scalar(restart_time)));
                 }
                 lines.push(format!("    cwd: {}", write_scalar(&service.working_directory)));
                 if let Some(port) = service.port {
@@ -297,6 +302,7 @@ fn read_service(entry: &YamlEntry) -> Result<(DocumentService, Vec<DependencyIte
         url: fields.optional("url", |raw| Ok(validate::url(Some(raw))?))?.flatten(),
         is_excluded_from_start_all: !fields.boolean("start_all")?.unwrap_or(true),
         run_before: fields.optional("run_before", |raw| Ok(validate::optional_text(Some(raw))))?.flatten(),
+        restart_time: fields.optional("restart_time", |raw| Ok(validate::restart_time(Some(raw))?))?.flatten(),
         dependencies: Vec::new(),
         variables: read_variables(&mut fields)?,
     };
@@ -325,6 +331,7 @@ fn resolve_dependencies(lists: &[Vec<DependencyItem>], services: &mut [DocumentS
             port: None,
             url: None,
             run_before: None,
+            restart_time: None,
         })
         .collect();
     for (index, list) in lists.iter().enumerate() {
@@ -551,6 +558,64 @@ impl ProjectFileProblem {
             UnknownDependency(key) => format!("No service in this file has the key “{key}”."),
             UnknownProfile(name) => format!("No profile in this file is called “{name}”."),
             Invalid(error) => error.message(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Key, NewService, Origin, ProjectLibrary};
+
+    fn library_with_project() -> (tempfile::TempDir, ProjectLibrary, Id) {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("project");
+        std::fs::create_dir_all(&folder).unwrap();
+        let library = ProjectLibrary::open(root.path()).unwrap();
+        let project = library
+            .add_project("App", Key::new("app").unwrap(), folder.to_str().unwrap(), vec![], Origin::Cli)
+            .unwrap();
+        (root, library, project.id)
+    }
+
+    #[test]
+    fn restart_time_round_trips_through_yaml_and_is_omitted_when_unset() {
+        let (_root, library, project_id) = library_with_project();
+        let mut web = NewService::new("Web", Key::new("web").unwrap(), "pnpm dev");
+        web.restart_time = Some("03:00".into());
+        library.add_service(project_id, web, vec![], vec![], Origin::Cli).unwrap();
+        let api = NewService::new("API", Key::new("api").unwrap(), "uvicorn app:app");
+        library.add_service(project_id, api, vec![], vec![], Origin::Cli).unwrap();
+
+        let project = library.project(project_id).unwrap();
+        let yaml = ProjectDocument::from(&project).to_yaml();
+        assert!(yaml.contains("    restart_time: \"03:00\"\n"), "{yaml}");
+        assert_eq!(yaml.matches("restart_time").count(), 1, "{yaml}");
+        let parsed = ProjectDocument::from_yaml(&yaml).unwrap();
+        assert_eq!(parsed.services()[0].restart_time.as_deref(), Some("03:00"));
+        assert_eq!(parsed.services()[1].restart_time, None);
+        assert_eq!(parsed.to_yaml(), yaml);
+    }
+
+    #[test]
+    fn an_invalid_restart_time_names_the_field_and_line() {
+        let (_root, _library, _project_id) = library_with_project();
+        let path = if cfg!(windows) { r"C:\a" } else { "/a" };
+        let text = format!(
+            "name: A\nkey: a\npath: {}\nservices:\n  web:\n    command: x\n    restart_time: \"25:00\"\n",
+            write_scalar(path)
+        );
+        let error = ProjectDocument::from_yaml(&text).unwrap_err();
+        match error {
+            AppdError::InvalidProjectFile { problem, field, line } => {
+                assert_eq!(line, Some(7));
+                assert_eq!(field, ["services", "web", "restart_time"]);
+                assert_eq!(
+                    problem,
+                    ProjectFileProblem::Invalid(Box::new(AppdError::InvalidRestartTime("25:00".into())))
+                );
+            }
+            other => panic!("unexpected error: {other:?}"),
         }
     }
 }

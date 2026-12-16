@@ -195,6 +195,7 @@ describe("Sheets", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^API/ }));
     fireEvent.change(field("Port"), { target: { value: "8080" } });
+    fireEvent.change(field("Scheduled restart"), { target: { value: "03:00" } });
     await act(async () =>
       fireEvent.click(screen.getByRole("button", { name: "Save" })),
     );
@@ -212,6 +213,7 @@ describe("Sheets", () => {
       dependencies: [],
       isExcludedFromStartAll: false,
       runBefore: "",
+      restartTime: "03:00",
     });
   });
 

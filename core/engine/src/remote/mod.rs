@@ -37,7 +37,7 @@ pub use server::serve;
 use crate::{AppdError, Id, Listener, Origin, Orphan, OutputLine, Project, RunStats, ServiceEvent, ServiceOutputLine};
 
 /// Changes whenever a message changes shape; both ends must speak the same.
-pub const PROTOCOL_VERSION: u32 = 9;
+pub const PROTOCOL_VERSION: u32 = 10;
 
 /// What a connection is, which decides what its disconnecting stops.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
