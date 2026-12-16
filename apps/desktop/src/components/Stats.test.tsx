@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RunStats } from "../bindings";
+import type { Id, RunStats } from "../bindings";
 import { viewFromSnapshot } from "../core";
 import { project, run, service, status } from "../test/fixtures";
 import {
@@ -11,6 +11,7 @@ import {
   appendSample,
   formatCpu,
   formatMemory,
+  useRunStats,
 } from "./Stats";
 
 const commands = vi.hoisted(() => ({ runStats: vi.fn() }));
@@ -65,6 +66,15 @@ describe("stats popovers", () => {
 
   const tick = () => act(async () => vi.advanceTimersByTimeAsync(STATS_INTERVAL));
 
+  function HistoryProbe({ ids }: { ids: Id[] }) {
+    const histories = useRunStats(ids);
+    return (
+      <div data-testid="probe">
+        {ids.map((id) => `${id}:${histories.get(id)?.samples.length ?? 0}`).join(" ")}
+      </div>
+    );
+  }
+
   it("samples a Service only while its popover is open, passing the previous sample", async () => {
     const web = service("Web");
     const first = stats();
@@ -118,5 +128,40 @@ describe("stats popovers", () => {
     expect(commands.runStats.mock.calls.map(([serviceId]) => serviceId).sort()).toEqual([web.id, api.id].sort());
     const rows = screen.getAllByRole("row").map((row) => row.textContent);
     expect(rows).toEqual(["ServiceCPUMemory", "Web10%1.0 MB", "API5.0%1.0 MB", "Total15%2.0 MB"]);
+  });
+
+  it("keeps each Service's previous sample when another joins", async () => {
+    const web = service("Web");
+    const api = service("API");
+    const first = stats();
+    const second = stats({ cpuPercent: 12, sampledAtMicroseconds: 6_500_000 });
+    commands.runStats.mockResolvedValueOnce({ status: "ok", data: first }).mockResolvedValue({ status: "ok", data: second });
+    const { rerender } = render(<HistoryProbe ids={[web.id]} />);
+    await act(async () => {});
+    expect(commands.runStats).toHaveBeenLastCalledWith(web.id, null);
+
+    rerender(<HistoryProbe ids={[web.id, api.id]} />);
+    await act(async () => {});
+    expect(commands.runStats).toHaveBeenCalledWith(web.id, first);
+    expect(commands.runStats).toHaveBeenCalledWith(api.id, null);
+    expect(screen.getByTestId("probe").textContent).toBe(`${web.id}:2 ${api.id}:1`);
+  });
+
+  it("keeps polling after one Service's sample fails", async () => {
+    const web = service("Web");
+    const api = service("API");
+    let apiCalls = 0;
+    commands.runStats.mockImplementation(async (serviceId: Id) => {
+      if (serviceId === api.id && apiCalls++ === 0) throw new Error("sample failed");
+      return { status: "ok", data: stats({ runId: serviceId }) };
+    });
+    render(<HistoryProbe ids={[web.id, api.id]} />);
+    await act(async () => {});
+    expect(commands.runStats).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("probe").textContent).toBe(`${web.id}:1 ${api.id}:0`);
+
+    await tick();
+    expect(commands.runStats).toHaveBeenCalledTimes(4);
+    expect(screen.getByTestId("probe").textContent).toBe(`${web.id}:2 ${api.id}:1`);
   });
 });

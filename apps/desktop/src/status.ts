@@ -103,14 +103,21 @@ export function spokenSummary(status: StatusView): string {
 }
 
 /**
- * A Service row as one sentence: its name, then state and summary, Port and
- * command, e.g. "Web, Running, port 3000, pnpm dev".
+ * A Service row as one sentence: its name, then state and summary, Port,
+ * command and any inline metrics, e.g. "Web, Running, port 3000, pnpm dev".
  */
-export function serviceRowLabel(project: Project, service: Service, status: StatusView, port?: number | null): string {
+export function serviceRowLabel(
+  project: Project,
+  service: Service,
+  status: StatusView,
+  port?: number | null,
+  metrics?: string,
+): string {
   const summary = withState(status.state, spoken(rowSummary(project, service, status)));
   const parts = [service.name, summary];
   if (port != null && !summary.includes(`port ${port}`)) parts.push(`port ${port}`);
   parts.push(service.commandLine);
+  if (metrics) parts.push(metrics);
   return parts.join(", ");
 }
 

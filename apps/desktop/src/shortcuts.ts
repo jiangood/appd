@@ -15,6 +15,7 @@ import {
   trackBadgeModifiers,
 } from "./keyboard";
 import type { Navigator } from "./palette";
+import { toggleMonitoring } from "./monitoring";
 import type { ServiceSelection } from "./selection";
 import { isStoppable } from "./status";
 import { currentUi, setPaletteOpen, showAlert, showSheet } from "./ui";
@@ -36,6 +37,7 @@ export type ShortcutContext = {
  *   selected Project's Services, Ctrl+[ / Ctrl+] the previous / next row.
  * - Ctrl+R starts (or restarts) the selected Service, Ctrl+. stops it,
  *   Ctrl+Shift+O opens its URL; Ctrl+Shift+R / Ctrl+Shift+. Start / Stop All.
+ * - Ctrl+Shift+M toggles CPU and memory monitoring under each Service.
  * - Ctrl+N New Project, Ctrl+Shift+N New Service, Ctrl+/ Keyboard Shortcuts.
  * - Ctrl+W closes the window (Services keep running), Ctrl+Q quits; these
  *   work under sheets and alerts too.
@@ -92,6 +94,7 @@ function runShortcut(event: KeyboardEvent, context: ShortcutContext): boolean {
 
   if (is(SHORTCUTS.palette)) setPaletteOpen(true);
   else if (is(SHORTCUTS.ports)) navigator.selectPorts();
+  else if (is(SHORTCUTS.monitor)) toggleMonitoring();
   else if (is(SHORTCUTS.keyboardShortcuts)) showAlert({ kind: "keyboardShortcuts" });
   else if (is(SHORTCUTS.newProject)) showSheet({ kind: "addProject" });
   else if (is(SHORTCUTS.newService)) {

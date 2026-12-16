@@ -122,6 +122,9 @@ describe("what a screen reader says", () => {
     const web = service("Web", 3000);
     const shop = project("Shop", 0, [web]);
     expect(serviceRowLabel(shop, web, status(web.id, "running"), 3000)).toBe("Web, Running, port 3000, run Web");
+    expect(serviceRowLabel(shop, web, status(web.id, "running"), 3000, "CPU 2.3%, memory 84.2 MB")).toBe(
+      "Web, Running, port 3000, run Web, CPU 2.3%, memory 84.2 MB",
+    );
     const moved = status(web.id, "running", {
       run: run(web.id, { port: 3001, portChange: { configuredPort: 3000, reason: { kind: "portInUse", holder: null } } }),
     });

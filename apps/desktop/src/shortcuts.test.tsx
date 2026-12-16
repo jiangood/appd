@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandPalette } from "./components/CommandPalette";
 import { KeyboardShortcutsDialog } from "./components/KeyboardShortcutsDialog";
 import { viewFromSnapshot } from "./core";
+import { isMonitoringOn, setMonitoring } from "./monitoring";
 import type { ServiceSelection } from "./selection";
 import { adjacentRow, useWindowShortcuts } from "./shortcuts";
 import { project, service, status } from "./test/fixtures";
@@ -72,6 +73,7 @@ describe("window shortcuts", () => {
   });
   afterEach(() => {
     act(resetUi);
+    act(() => setMonitoring(false));
     vi.clearAllMocks();
   });
 
@@ -107,6 +109,14 @@ describe("window shortcuts", () => {
     expect(commands.quitApp).toHaveBeenCalled();
     press({ code: "KeyW", key: "w", ctrlKey: true });
     expect(closeWindow).toHaveBeenCalled();
+  });
+
+  it("toggles CPU and memory monitoring with Ctrl+Shift+M", () => {
+    render(<Window initial={{ kind: "all" }} />);
+    press({ code: "KeyM", key: "M", ctrlKey: true, shiftKey: true });
+    expect(isMonitoringOn()).toBe(true);
+    press({ code: "KeyM", key: "M", ctrlKey: true, shiftKey: true });
+    expect(isMonitoringOn()).toBe(false);
   });
 
   it("moves through the list with ↑/↓ and across the columns with ←/→ and Escape", () => {

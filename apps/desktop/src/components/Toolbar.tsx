@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
+import { SHORTCUTS, shortcutLabel } from "../keyboard";
+import { toggleMonitoring, useMonitoring } from "../monitoring";
 import { showAlert } from "../ui";
-import { GearIcon } from "./Icons";
+import { GaugeIcon, GearIcon } from "./Icons";
 import styles from "./Toolbar.module.css";
 
 type Props = {
@@ -12,10 +14,11 @@ type Props = {
 
 /**
  * The window's toolbar: one strip across the Services column and the log,
- * its title over the column and its actions over the log, with Settings at
- * the window's top right.
+ * its title over the column and its actions over the log, with the monitor
+ * and Settings at the window's top right.
  */
 export function Toolbar({ title, subtitle, actions }: Props) {
+  const isMonitoring = useMonitoring();
   return (
     <>
       <div className={styles.title}>
@@ -24,6 +27,15 @@ export function Toolbar({ title, subtitle, actions }: Props) {
       </div>
       <div className={styles.actions}>
         {actions}
+        <button
+          className={`iconButton ${styles.monitor}`}
+          aria-label="Monitor CPU and Memory"
+          aria-pressed={isMonitoring}
+          title={`Monitor CPU and Memory (${shortcutLabel(SHORTCUTS.monitor)})`}
+          onClick={toggleMonitoring}
+        >
+          <GaugeIcon size={15} />
+        </button>
         <button className="iconButton" aria-label="Settings" title="Settings" onClick={() => showAlert({ kind: "settings" })}>
           <GearIcon size={15} />
         </button>

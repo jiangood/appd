@@ -79,6 +79,7 @@ export function shortcutGuide(): GuideGroup[][] {
       {
         title: "App",
         entries: [
+          entry("Monitor CPU and Memory", SHORTCUTS.monitor),
           entry("Keyboard Shortcuts", SHORTCUTS.keyboardShortcuts),
           entry("Close Window", SHORTCUTS.closeWindow),
           entry("Quit", SHORTCUTS.quit),

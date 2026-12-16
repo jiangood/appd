@@ -192,7 +192,7 @@ The hard-to-reverse choices, and why. Changing one is an issue and a discussion 
 - **Configuration stored by appd, not in the Project folder.** Writing into users' repos is a surprising side effect. The Project file is the explicit bridge.
 - **Pipes, not a PTY.** Keeping stderr distinct matters for failures. The colour hints make up for the missing terminal.
 - **`$PORT`.** It is the existing convention, needs no parser and works the same from any client. A start never rewrites the configuration.
-- **Run stats sampled on request.** Nothing is sampled unless a stats popover is open (every 1.5 s). The tree includes descendants that left the session. Memory is each platform's honest number.
+- **Run stats sampled on request.** Nothing is sampled unless a stats popover is open or the inline monitor is on (every 1.5 s). The tree includes descendants that left the session. Memory is each platform's honest number.
 - **One release channel: GitHub Releases.** The NSIS installer is built from a tag and attached to the release. No updater, no Homebrew, no npm package, no website: fewer moving parts and nothing to keep in step across channels.
 - **Not sandboxed.** Sandboxes can't run arbitrary host commands or manage Job Objects.
 

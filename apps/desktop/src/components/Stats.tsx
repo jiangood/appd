@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { commands, type Id, type Project, type RunStats, type Service } from "../bindings";
 import { type CoreView, serviceStatus } from "../core";
 import { isActive } from "../status";
@@ -6,7 +6,7 @@ import { GaugeIcon } from "./Icons";
 import { serviceColor } from "./ServicesColumn";
 import styles from "./Stats.module.css";
 
-/** Stats are sampled only while a stats popover is open, this often. */
+/** Stats are sampled only while a stats popover is open or monitoring is on, this often. */
 export const STATS_INTERVAL = 1_500;
 /** How many samples the sparklines keep: the last minute. */
 export const HISTORY_LENGTH = 40;
@@ -24,34 +24,145 @@ export function appendSample(history: StatsHistory | undefined, stats: RunStats 
   };
 }
 
-/** Samples the Services' active Runs every `STATS_INTERVAL` while mounted, each with its previous sample. */
+// One sampler per window, shared by the popovers and the inline monitor. Each
+// caller registers the Services it wants; sampling runs while any are wanted.
+const listeners = new Set<() => void>();
+const wanted = new Map<symbol, Id[]>();
+let histories = new Map<Id, StatsHistory>();
+let timer: ReturnType<typeof setTimeout> | undefined;
+let version = 0;
+let isSampling = false;
+let samplingIds = new Set<Id>();
+let needsResample = false;
+
+function wantedIds(): Id[] {
+  return [...new Set([...wanted.values()].flat())];
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function notify() {
+  version += 1;
+  listeners.forEach((listener) => listener());
+}
+
+function stopTimer() {
+  if (timer === undefined) return;
+  clearTimeout(timer);
+  timer = undefined;
+}
+
+function schedule() {
+  stopTimer();
+  if (wantedIds().length === 0) return;
+  timer = setTimeout(() => {
+    timer = undefined;
+    void sample();
+  }, STATS_INTERVAL);
+}
+
+async function sample() {
+  const ids = wantedIds();
+  if (ids.length === 0) return;
+  if (isSampling) {
+    if (ids.some((id) => !samplingIds.has(id))) needsResample = true;
+    return;
+  }
+  isSampling = true;
+  samplingIds = new Set(ids);
+  stopTimer();
+  const previous = new Map(ids.map((id) => [id, histories.get(id)?.samples.at(-1) ?? null]));
+  const sampled = await Promise.all(
+    ids.map(async (id) => {
+      try {
+        const result = await commands.runStats(id, previous.get(id) ?? null);
+        return [id, result.status === "ok" ? result.data : null] as const;
+      } catch {
+        return [id, null] as const;
+      }
+    }),
+  );
+  isSampling = false;
+  samplingIds = new Set();
+  const live = new Set(wantedIds());
+  if (live.size === 0) {
+    needsResample = false;
+    return;
+  }
+  const next = new Map(histories);
+  for (const [id, stats] of sampled) {
+    if (!live.has(id)) continue;
+    const updated = appendSample(next.get(id), stats);
+    if (updated) next.set(id, updated);
+    else next.delete(id);
+  }
+  histories = next;
+  notify();
+  if (needsResample) {
+    needsResample = false;
+    void sample();
+  } else {
+    schedule();
+  }
+}
+
+function register(token: symbol, serviceIds: Id[]) {
+  const before = new Set(wantedIds());
+  if (serviceIds.length === 0) wanted.delete(token);
+  else wanted.set(token, serviceIds);
+  const afterList = wantedIds();
+  const after = new Set(afterList);
+  let changed = false;
+  for (const id of [...histories.keys()]) {
+    if (!after.has(id)) {
+      histories.delete(id);
+      changed = true;
+    }
+  }
+  if (afterList.length === 0) {
+    stopTimer();
+    needsResample = false;
+    if (changed) notify();
+    return;
+  }
+  const added = afterList.some((id) => !before.has(id));
+  if (added) {
+    stopTimer();
+    void sample();
+  } else if (changed) {
+    notify();
+  }
+}
+
+/**
+ * Samples the given Services every `STATS_INTERVAL` while mounted and returns
+ * their recent history. Sampling is shared with every other mounted caller.
+ */
 export function useRunStats(serviceIds: Id[]): Map<Id, StatsHistory> {
-  const [histories, setHistories] = useState(() => new Map<Id, StatsHistory>());
+  const token = useRef<symbol | null>(null);
+  if (token.current === null) token.current = Symbol();
   const key = serviceIds.join(",");
   useEffect(() => {
-    let isCancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let current = new Map<Id, StatsHistory>();
-    const sample = async () => {
-      const sampled = await Promise.all(
-        serviceIds.map(async (serviceId) => {
-          const result = await commands.runStats(serviceId, current.get(serviceId)?.samples.at(-1) ?? null);
-          return [serviceId, appendSample(current.get(serviceId), result.status === "ok" ? result.data : null)] as const;
-        }),
-      );
-      if (isCancelled) return;
-      current = new Map(sampled.filter((entry): entry is [Id, StatsHistory] => entry[1] !== undefined));
-      setHistories(current);
-      timer = setTimeout(() => void sample(), STATS_INTERVAL);
-    };
-    void sample();
-    return () => {
-      isCancelled = true;
-      clearTimeout(timer);
-    };
+    register(token.current!, serviceIds);
     // The ids are in `key`.
   }, [key]);
-  return histories;
+  useEffect(() => {
+    const current = token.current!;
+    return () => register(current, []);
+  }, []);
+  const snapshot = useSyncExternalStore(subscribe, () => version);
+  return useMemo(() => {
+    const wantedNow = new Set(serviceIds);
+    const result = new Map<Id, StatsHistory>();
+    for (const [id, history] of histories) {
+      if (wantedNow.has(id)) result.set(id, history);
+    }
+    return result;
+    // `snapshot` changes when histories do; `key` when the wanted ids do.
+  }, [snapshot, key]);
 }
 
 /** CPU use where 100% is one core; "–" until there are two samples. */

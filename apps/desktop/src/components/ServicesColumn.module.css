@@ -92,6 +92,44 @@
   white-space: nowrap;
 }
 
+/* Under the command while monitoring is on; a fixed line keeps rows steady. */
+.metrics {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 16px;
+  padding-left: 23px;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.metricValue {
+  color: var(--text);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpu {
+  display: inline-block;
+  min-width: 32px;
+}
+
+.memory {
+  display: inline-block;
+  min-width: 48px;
+}
+
+.separator {
+  color: var(--text-tertiary);
+}
+
+.inactive {
+  color: var(--text-secondary);
+}
+
 .actions {
   display: flex;
   align-items: center;

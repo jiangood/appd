@@ -7,6 +7,7 @@ import type { ServiceSelection } from "../selection";
 import { isActive, isManual, isStoppable, isWarning, projectServicesSummary, rowSummary, rowSummaryHelp, serviceRowLabel } from "../status";
 import { SHORTCUTS, shortcutLabel } from "../keyboard";
 import { SERVICE_CONCEPT } from "../concepts";
+import { useMonitoring } from "../monitoring";
 import { showAlert, showSheet } from "../ui";
 import { EmptyState } from "./EmptyState";
 import { ArrowUpRightIcon, LayersIcon, PlayIcon, PlusIcon, StopIcon, TerminalIcon } from "./Icons";
@@ -14,7 +15,7 @@ import { Menu, type MenuItem, useContextMenu } from "./Menu";
 import { ServiceDots } from "./ServiceDots";
 import { ShortcutBadge } from "./ShortcutBadge";
 import { StateGlyph } from "./StateGlyph";
-import { ProjectStats } from "./Stats";
+import { formatCpu, formatMemory, ProjectStats, type StatsHistory, useRunStats } from "./Stats";
 import styles from "./ServicesColumn.module.css";
 
 type Props = {
@@ -26,6 +27,13 @@ type Props = {
 
 /** The selected Project's Services with their state and actions, the combined stream on top. */
 export function ServicesColumn({ project, view, selection, onSelect }: Props) {
+  const isMonitoring = useMonitoring();
+  const statuses = project.services.map((service) => serviceStatus(view, service.id));
+  const active = statuses.map((status) => isActive(status.state));
+  const activeServiceIds = project.services.flatMap((service, index) => (active[index] ? [service.id] : []));
+  const histories = useRunStats(isMonitoring ? activeServiceIds : []);
+  // Orca follows the selected row, as focus stays on the list.
+  const listId = useId();
   if (project.services.length === 0) {
     return (
       <section className={styles.column} aria-label={`${project.name} services`} data-column="list">
@@ -49,12 +57,8 @@ export function ServicesColumn({ project, view, selection, onSelect }: Props) {
       </section>
     );
   }
-  const statuses = project.services.map((service) => serviceStatus(view, service.id));
-  const active = statuses.map((status) => isActive(status.state));
   const activeCount = active.filter(Boolean).length;
   const failedCount = statuses.filter((status) => status.state === "failed").length;
-  // Orca follows the selected row, as focus stays on the list.
-  const listId = useId();
   const optionId = (key: string) => `${listId}-${key}`;
   const selectedKey =
     selection.kind === "all"
@@ -97,6 +101,8 @@ export function ServicesColumn({ project, view, selection, onSelect }: Props) {
             index={index}
             id={optionId(service.id)}
             isSelected={selection.kind === "service" && selection.serviceId === service.id}
+            isMonitoring={isMonitoring}
+            history={histories.get(service.id)}
             onSelect={() => onSelect({ kind: "service", serviceId: service.id })}
           />
         ))}
@@ -218,14 +224,21 @@ type RowProps = {
   index: number;
   id: string;
   isSelected: boolean;
+  isMonitoring: boolean;
+  history?: StatsHistory;
   onSelect: () => void;
 };
 
 /** A Service: a rail in its colour, its state, name and Port, its command, and, while selected, its actions. */
-function ServiceRow({ project, service, status, index, id, isSelected, onSelect }: RowProps) {
+function ServiceRow({ project, service, status, index, id, isSelected, isMonitoring, history, onSelect }: RowProps) {
   const state = status.state;
+  const active = isActive(state);
   // The active Run's port, which may have moved, else the Service's Port.
-  const port = isActive(state) ? (status.run?.port ?? service.port) : service.port;
+  const port = active ? (status.run?.port ?? service.port) : service.port;
+  const latest = history?.samples.at(-1);
+  const cpu = formatCpu(latest?.cpuPercent);
+  const memory = latest ? formatMemory(latest.memoryBytes) : "–";
+  const metricsLabel = isMonitoring ? (active ? `CPU ${cpu}, memory ${memory}` : "Not running") : undefined;
   const summary = rowSummary(project, service, status);
   const summaryClass = state === "failed" ? styles.failed : isWarning(status) ? styles.warning : "secondary";
   const edit = () => showSheet({ kind: "editService", serviceId: service.id });
@@ -244,7 +257,7 @@ function ServiceRow({ project, service, status, index, id, isSelected, onSelect 
       className={`${styles.row} selectable ${isManual(service, status) ? styles.manual : ""}`}
       role="option"
       aria-selected={isSelected}
-      aria-label={serviceRowLabel(project, service, status, port)}
+      aria-label={serviceRowLabel(project, service, status, port, metricsLabel)}
       onClick={onSelect}
       onDoubleClick={edit}
       onContextMenu={context.onContextMenu}
@@ -259,6 +272,25 @@ function ServiceRow({ project, service, status, index, id, isSelected, onSelect 
         </span>
       </div>
       <div className={`${styles.command} mono secondary`}>{service.commandLine}</div>
+      {isMonitoring && (
+        <div className={styles.metrics}>
+          {active ? (
+            <>
+              <span>
+                CPU <span className={`${styles.metricValue} ${styles.cpu}`}>{cpu}</span>
+              </span>
+              <span className={styles.separator} aria-hidden="true">
+                ·
+              </span>
+              <span>
+                Memory <span className={`${styles.metricValue} ${styles.memory}`}>{memory}</span>
+              </span>
+            </>
+          ) : (
+            <span className={styles.inactive}>Not running</span>
+          )}
+        </div>
+      )}
       {isSelected && <ServiceActions service={service} status={status} />}
       <ShortcutBadge kind="services" index={index} />
       {context.menu}
