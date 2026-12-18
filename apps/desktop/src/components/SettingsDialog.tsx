@@ -29,10 +29,21 @@ export function SettingsDialog({
   onClose: () => void;
 }) {
   const [section, setSection] = useState<SettingsSection>(initialSection);
+  const [version, setVersion] = useState<string | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   // Starts on the current section; Tab stays inside, Escape closes.
   const onKeyDown = useModal(panel, onClose);
+
+  useEffect(() => {
+    let isCurrent = true;
+    void commands.appVersion().then((value) => {
+      if (isCurrent) setVersion(value);
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, []);
 
   return (
     <div className={styles.backdrop}>
@@ -66,6 +77,7 @@ export function SettingsDialog({
           {section === "appearance" && <AppearanceSettings />}
           {section === "storage" && <StorageSettings />}
         </div>
+        <span className={`mono ${styles.version}`}>{version ? `appd ${version}` : "appd"}</span>
         <button className={`button ${styles.done}`} onClick={onClose}>
           Done
         </button>

@@ -1,7 +1,6 @@
 import {
   commands,
   type Id,
-  type Project,
   type Service,
   type ServiceSuggestion,
   type SuggestionEdit,
@@ -13,8 +12,8 @@ import type { MachineRef } from "./editing";
 import { showAlert, showSheet } from "./ui";
 
 // What the editors work on before saving: variable rows and reviewed
-// Suggestions, and the actions around them (import, export, favourite, the
-// active Profile). Parsing and validation happen in the core, on save.
+// Suggestions, and the actions around them (import, export, the active
+// Profile). Parsing and validation happen in the core, on save.
 
 let nextDraftId = 0;
 const draftId = () => ++nextDraftId;
@@ -337,10 +336,6 @@ export async function exportProject(projectId: Id) {
 }
 
 // Each on this computer.
-
-export async function setFavorite(project: Project, isFavorite: boolean, _machineId: Id | null = null) {
-  report(await commands.setFavorite(project.id, isFavorite));
-}
 
 export async function setActiveProfile(projectId: Id, profileId: Id | null, _machineId: Id | null = null) {
   report(await commands.setActiveProfile(projectId, profileId));

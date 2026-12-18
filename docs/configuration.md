@@ -122,7 +122,7 @@ Unknown fields are errors too, so a typo (`dependson:`) can't silently do nothin
 
 - Fields at their default are left out (`working_dir` and `command` are always written), and environment variables and Secrets are sorted, so the same configuration always gives the same file: export, import and export again gives an identical file.
 - Values that another YAML reader could take for something else than text (`true`, `no`, `8080`, `~`, a leading `-` or `#`, …) are written in double quotes.
-- What isn't exported: internal identifiers, the Projects' order in the sidebar, whether a Project is a favourite, the app's settings, and logs.
+- What isn't exported: internal identifiers, the Projects' order in the sidebar, the app's settings, and logs.
 
 ## Importing
 

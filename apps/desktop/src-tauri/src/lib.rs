@@ -115,7 +115,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             editors::key_from_name,
             editors::add_project,
             editors::edit_project,
-            editors::set_favorite,
+            editors::app_version,
             editors::remove_project,
             editors::add_service,
             editors::edit_service,

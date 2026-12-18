@@ -143,7 +143,7 @@ function ProjectRow({ project, view, index, id, isSelected, onSelect }: ProjectR
       className={`${styles.row} selectable`}
       role="option"
       aria-selected={isSelected}
-      aria-label={`${project.name}${project.isFavorite ? ", favourite" : ""}, ${projectServicesSummary(
+      aria-label={`${project.name}, ${projectServicesSummary(
         project,
         project.services.map((service) => serviceState(view, service.id)),
       )}`}
@@ -152,11 +152,6 @@ function ProjectRow({ project, view, index, id, isSelected, onSelect }: ProjectR
     >
       <StateGlyph state={state} />
       <span className={styles.name}>{project.name}</span>
-      {project.isFavorite && (
-        <span className={styles.star} aria-hidden="true">
-          ★
-        </span>
-      )}
       {index !== undefined && <ShortcutBadge kind="projects" index={index} />}
       {context.menu}
     </li>

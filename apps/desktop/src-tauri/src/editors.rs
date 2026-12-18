@@ -265,10 +265,8 @@ pub async fn edit_project(state: tauri::State<'_, AppState>, project_id: Id, nam
 
 #[tauri::command]
 #[specta::specta]
-pub fn set_favorite(state: tauri::State<'_, AppState>, project_id: Id, is_favorite: bool) -> CommandResult {
-    let changes = ProjectChanges { is_favorite: Some(is_favorite), ..Default::default() };
-    state.core()?.library.edit_project(project_id, changes, ORIGIN)?;
-    Ok(())
+pub fn app_version(app: tauri::AppHandle) -> String {
+    app.package_info().version.to_string()
 }
 
 /// Stops the Project's Services, then removes it and their logs.

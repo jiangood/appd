@@ -27,7 +27,6 @@ pub struct Project {
     #[serde(skip_serializing_if = "ExecutionTarget::is_this_machine", default)]
     pub execution_target: ExecutionTarget,
     pub sort_order: i64,
-    pub is_favorite: bool,
     pub services: Vec<Service>,
     /// Variables every Service of the Project gets, below its own.
     #[serde(default)]
@@ -46,7 +45,6 @@ impl Project {
             name,
             execution_target: ExecutionTarget::ThisMachine,
             sort_order,
-            is_favorite: false,
             services: Vec::new(),
             variables: Variables::default(),
             profiles: Vec::new(),
@@ -93,7 +91,6 @@ struct ProjectData {
     #[serde(default)]
     execution_target: ExecutionTarget,
     sort_order: i64,
-    is_favorite: bool,
     services: Vec<Service>,
     #[serde(default)]
     variables: Variables,
@@ -118,7 +115,6 @@ impl<'de> Deserialize<'de> for Project {
             name,
             execution_target: data.execution_target,
             sort_order: data.sort_order,
-            is_favorite: data.is_favorite,
             services: data.services,
             variables: data.variables,
             profiles: data.profiles,

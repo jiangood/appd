@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { viewFromSnapshot } from "./core";
-import { isMonitoringOn, setMonitoring } from "./monitoring";
 import { emptyQueryResults, paletteItems, rankItems } from "./palette";
 import { project, service, status } from "./test/fixtures";
 
@@ -28,20 +27,10 @@ describe("palette", () => {
       ["Stop All in Shop", "Ctrl+Shift+."],
       ["Blog", "Ctrl+2"],
       ["Ports", "Ctrl+0"],
-      ["Monitor CPU and Memory", "Ctrl+Shift+M"],
       ["New Project…", "Ctrl+N"],
       ["Keyboard Shortcuts", "Ctrl+/"],
     ]);
     expect(items.some((item) => item.title === "Start Hugo" && item.id.startsWith("other:"))).toBe(true);
-  });
-
-  it("toggles CPU and memory monitoring from the palette", () => {
-    const items = paletteItems(view, shop, { kind: "all" }, navigator);
-    const item = items.find((entry) => entry.title === "Monitor CPU and Memory");
-    expect(item?.shortcut).toBe("Ctrl+Shift+M");
-    item?.run();
-    expect(isMonitoringOn()).toBe(true);
-    setMonitoring(false);
   });
 
   it("ranks matches with the core's scores and the items' boosts, dropping the rest", async () => {

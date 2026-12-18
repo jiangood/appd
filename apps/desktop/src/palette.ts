@@ -2,7 +2,6 @@ import { openFolder, restart, start, startAll, stop, stopAll } from "./actions";
 import { commands, type Id, type Project, type Service, type ServiceState } from "./bindings";
 import { type CoreView, serviceStatus } from "./core";
 import { projectShortcut, SHORTCUTS, type Shortcut, serviceShortcut, shortcutLabel } from "./keyboard";
-import { toggleMonitoring } from "./monitoring";
 import type { ServiceSelection } from "./selection";
 import { isStoppable } from "./status";
 import { showAlert, showSheet } from "./ui";
@@ -20,7 +19,7 @@ export type Navigator = {
 export type PaletteIcon =
   | {
       kind: "symbol";
-      name: "folder" | "service" | "play" | "stop" | "restart" | "terminal" | "ports" | "gauge" | "new" | "keyboard" | "help";
+      name: "folder" | "service" | "play" | "stop" | "restart" | "terminal" | "ports" | "new" | "keyboard" | "help";
     }
   /** A Service: its colour (by position) and state glyph. */
   | { kind: "service"; index: number; state: ServiceState };
@@ -76,15 +75,6 @@ export function paletteItems(
     shortcut: label(SHORTCUTS.ports),
     keywords: "listeners",
     run: navigator.selectPorts,
-  });
-  items.push({
-    id: "monitor",
-    title: "Monitor CPU and Memory",
-    subtitle: "Show CPU and memory under every Service",
-    icon: { kind: "symbol", name: "gauge" },
-    shortcut: label(SHORTCUTS.monitor),
-    keywords: "stats usage performance memory cpu",
-    run: toggleMonitoring,
   });
   items.push({
     id: "new-project",

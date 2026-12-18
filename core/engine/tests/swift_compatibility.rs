@@ -36,7 +36,6 @@ fn loads_every_field_the_swift_core_wrote() {
     let shop = &projects[0];
     assert_eq!(shop.id, id("CB62D167-59CC-426A-9C05-BAC3C869DBCA"));
     assert_eq!(shop.name.as_str(), "acme-shop");
-    assert!(shop.is_favorite);
     assert_eq!(shop.variables.values.get("NODE_ENV").map(String::as_str), Some("development"));
     assert_eq!(shop.variables.secret_names, ["DB_PASSWORD"]);
     assert_eq!(shop.active_profile().unwrap().name, "Testing");
@@ -71,6 +70,7 @@ fn rewriting_a_swift_file_keeps_every_field_the_format_still_has() {
     let key_value = project.remove("key").unwrap();
     project.insert("name".into(), key_value);
     project.remove("path");
+    project.remove("isFavorite");
     for service in project["services"].as_array_mut().unwrap() {
         let service = service.as_object_mut().unwrap();
         service.remove("name");
@@ -79,12 +79,8 @@ fn rewriting_a_swift_file_keeps_every_field_the_format_still_has() {
     }
 
     // A change and its undo rewrite the file.
-    library
-        .edit_project(shop_id, ProjectChanges { is_favorite: Some(false), ..Default::default() }, Origin::MainWindow)
-        .unwrap();
-    library
-        .edit_project(shop_id, ProjectChanges { is_favorite: Some(true), ..Default::default() }, Origin::MainWindow)
-        .unwrap();
+    library.edit_project(shop_id, ProjectChanges::default(), Origin::MainWindow).unwrap();
+    library.edit_project(shop_id, ProjectChanges::default(), Origin::MainWindow).unwrap();
 
     let rewritten: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     assert_eq!(rewritten, expected, "same fields, same uppercase ids, omitted optionals still omitted");

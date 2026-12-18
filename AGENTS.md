@@ -195,7 +195,7 @@ The hard-to-reverse choices, and why. Changing one is an issue and a discussion 
 - **Configuration stored by appd, not in the Project folder.** Writing into users' repos is a surprising side effect. The Project file is the explicit bridge.
 - **Pipes, not a PTY.** Keeping stderr distinct matters for failures. The colour hints make up for the missing terminal.
 - **`$PORT`.** It is the existing convention, needs no parser and works the same from any client. A start never rewrites the configuration.
-- **Run stats sampled on request.** Nothing is sampled unless a stats popover is open or the inline monitor is on (every 1.5 s). The tree includes descendants that left the session. Memory is each platform's honest number.
+- **Run stats sampled on request.** Nothing is sampled unless a stats popover is open (every 1.5 s), or `appd stats` asks for a sample. The tree includes descendants that left the session. Memory is each platform's honest number.
 - **One release channel: GitHub Releases.** The Windows NSIS installer and the Linux `.deb`, `.rpm` and AppImage (each bundling the `appd` command) are built from a tag and attached to the release. No updater, no Homebrew, no npm package, no website: fewer moving parts and nothing to keep in step across channels.
 - **One `appd` command, one app binary.** The desktop binary is `appd-app` so the bundled command can be `appd` in `/usr/bin` on Linux and beside `appd-app.exe` on Windows. The CLI is a sidecar built from `core/cli` and stamped with the release version through `APPD_VERSION`.
 - **Not sandboxed.** Sandboxes can't run arbitrary host commands or manage process trees and Job Objects.
@@ -210,7 +210,7 @@ The look is "Graded glass": dense, calm, light and dark. **No Liquid Glass.**
 - **Monospace is a voice**: Keys, ports, commands and paths are always monospaced.
 - **Primary actions are labelled**; icon-only controls name their shortcut in a tooltip; rare actions live in `⋯` and context menus.
 - Colours live in `apps/desktop/src/styles/tokens.css`, with views never hard-coding colours.
-- The tray is a quick control, not a second app: Projects with an active or Failed Service plus favourites, their Services' Start / Stop / Restart / Open, Start All / Stop All, and a red dot while anything is Failed. Configuration, environment and logs stay in the main window.
+- The tray is a quick control, not a second app: Projects with an active or Failed Service, their Services' Start / Stop / Restart / Open, Start All / Stop All, and a red dot while anything is Failed. Configuration, environment and logs stay in the main window.
 
 ## Accessibility
 

@@ -22,7 +22,6 @@ fn make_full_project(library: &ProjectLibrary) -> Project {
     let web_dir = home_path("Code/my-saas/web");
     let project = library.add_project(key("my-saas"), vec![], Origin::MainWindow).unwrap();
     let changes = ProjectChanges {
-        is_favorite: Some(true),
         variables: Some(vec![
             VariableInput::plain("LOG_LEVEL", "debug"),
             VariableInput::secret("SENTRY_DSN", "https://sentry.example/1"),
@@ -147,7 +146,6 @@ fn export_import_export_gives_the_same_file_and_the_same_project_but_for_identit
 
     assert_eq!(ProjectDocument::from(&imported).to_yaml(), exported);
     assert_ne!(imported.id, original.id);
-    assert!(!imported.is_favorite);
     assert_eq!(ProjectDocument::from(&imported), ProjectDocument::from(&original));
     let api = imported.services.iter().find(|service| service.key.as_str() == "api").unwrap();
     assert_eq!(api.secret_names, ["STRIPE_KEY"]);
@@ -388,7 +386,6 @@ fn replace_keeps_the_projects_identity_and_matching_services_and_profiles() {
 
     assert_eq!(replaced.id, existing.id);
     assert_eq!(replaced.sort_order, existing.sort_order);
-    assert!(replaced.is_favorite);
     assert_eq!(replaced.name, key("my-saas"));
     let keys: Vec<&str> = replaced.services.iter().map(|service| service.key.as_str()).collect();
     assert_eq!(keys, ["database", "api", "jobs", "worker"]);

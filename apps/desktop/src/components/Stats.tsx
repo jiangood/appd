@@ -6,7 +6,7 @@ import { GaugeIcon } from "./Icons";
 import { serviceColor } from "./ServicesColumn";
 import styles from "./Stats.module.css";
 
-/** Stats are sampled only while a stats popover is open or monitoring is on, this often. */
+/** Stats are sampled only while a stats popover is open, this often. */
 export const STATS_INTERVAL = 1_500;
 /** How many samples the sparklines keep: the last minute. */
 export const HISTORY_LENGTH = 40;
@@ -24,8 +24,8 @@ export function appendSample(history: StatsHistory | undefined, stats: RunStats 
   };
 }
 
-// One sampler per window, shared by the popovers and the inline monitor. Each
-// caller registers the Services it wants; sampling runs while any are wanted.
+// One sampler per window, shared by the popovers. Each caller registers
+// the Services it wants; sampling runs while any are wanted.
 const listeners = new Set<() => void>();
 const wanted = new Map<symbol, Id[]>();
 let histories = new Map<Id, StatsHistory>();

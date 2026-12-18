@@ -224,13 +224,8 @@ async editProject(projectId: Id, name: string) : Promise<Result<null, CommandErr
     else return { status: "error", error: e  as any };
 }
 },
-async setFavorite(projectId: Id, isFavorite: boolean) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_favorite", { projectId, isFavorite }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
+async appVersion() : Promise<string> {
+    return await TAURI_INVOKE("app_version");
 },
 /**
  * Stops the Project's Services, then removes it and their logs.
@@ -941,7 +936,7 @@ export type Project = { id: Id; name: Key;
 /**
  * Where its Services run. Left out of the file for this machine.
  */
-executionTarget?: ExecutionTarget; sortOrder: number; isFavorite: boolean; services: Service[]; 
+executionTarget?: ExecutionTarget; sortOrder: number; services: Service[]; 
 /**
  * Variables every Service of the Project gets, below its own.
  */

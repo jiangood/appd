@@ -53,7 +53,6 @@ export function isTextField(element: Element | null): boolean {
 export const SHORTCUTS = {
   palette: { code: "KeyK" },
   ports: { code: "Digit0" },
-  monitor: { code: "KeyM", shift: true },
   newProject: { code: "KeyN" },
   newService: { code: "KeyN", shift: true },
   startOrRestart: { code: "KeyR" },

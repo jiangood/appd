@@ -15,7 +15,7 @@ export function service(name: string, port: number | null = null): Service {
 }
 
 export function project(name: string, sortOrder: number, services: Service[] = []): Project {
-  return { id: id(), name, sortOrder, isFavorite: false, services };
+  return { id: id(), name, sortOrder, services };
 }
 
 export function status(serviceId: string, state: ServiceState, changes: Partial<StatusView> = {}): StatusView {

@@ -37,7 +37,7 @@ pub enum ProjectLibraryEvent {
 #[serde(rename_all = "camelCase")]
 pub enum KeyClash {
     /// Swap the imported Configuration into the Project with that Key,
-    /// keeping its identity (and so its logs), sort order and favourite.
+    /// keeping its identity (and so its logs) and sort order.
     Replace,
     /// Add the import under a free Key (`free_project_key`).
     KeepBoth,
@@ -48,7 +48,6 @@ pub enum KeyClash {
 #[serde(rename_all = "camelCase", default)]
 pub struct ProjectChanges {
     pub key: Option<Key>,
-    pub is_favorite: Option<bool>,
     pub variables: Option<Vec<VariableInput>>,
 }
 
@@ -261,9 +260,6 @@ impl ProjectLibrary {
             ensure_project_key_is_free(&state, &name)?;
             project.name = name;
         }
-        if let Some(is_favorite) = changes.is_favorite {
-            project.is_favorite = is_favorite;
-        }
         if let Some(variables) = changes.variables {
             project.variables = self.apply(&variables)?;
         }
@@ -309,7 +305,6 @@ impl ProjectLibrary {
             (Some(existing), Some(KeyClash::Replace)) => {
                 let mut project = Project::new(existing.name.clone(), existing.sort_order);
                 project.id = existing.id;
-                project.is_favorite = existing.is_favorite;
                 project
             }
         };

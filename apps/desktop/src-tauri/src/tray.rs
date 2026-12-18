@@ -1,7 +1,7 @@
 //! The tray icon and its menu: the macOS menu bar companion's content as a
 //! native menu, since an AppIndicator can
-//! only show a menu. Projects with any active or Failed Service, plus
-//! favourites; Start / Stop / Restart per Service, Start All / Stop All per
+//! only show a menu. Projects with any active or Failed Service;
+//! Start / Stop / Restart per Service, Start All / Stop All per
 //! Project; warnings about Unmanaged Listeners holding a configured Port; a
 //! red dot on the icon while any Service is Failed.
 //!
@@ -74,11 +74,10 @@ impl TrayMenu {
     pub fn new(projects: &[Project], statuses: &HashMap<Id, ServiceStatus>, warnings: &[PortWarning]) -> TrayMenu {
         let state = |id: Id| statuses.get(&id).map_or(ServiceState::Stopped, |status| status.state);
         let shown = projects.iter().filter(|project| {
-            project.is_favorite
-                || project.services.iter().any(|service| {
-                    let state = state(service.id);
-                    state.is_active() || state == ServiceState::Failed
-                })
+            project.services.iter().any(|service| {
+                let state = state(service.id);
+                state.is_active() || state == ServiceState::Failed
+            })
         });
         TrayMenu {
             warnings: warnings.iter().map(|warning| warning_text(warning, projects)).collect(),
@@ -125,8 +124,8 @@ impl ProjectSection {
                 ServiceRow { label: format!("{} {} — {}", glyph(state), service.key, summary(status)), actions }
             })
             .collect();
-        let star = if project.is_favorite { " ★" } else { "" };
-        ProjectSection { id: project.id, label: format!("{}{star}", project.name), actions, services }
+        let label = project.name.to_string();
+        ProjectSection { id: project.id, label, actions, services }
     }
 }
 
@@ -278,7 +277,6 @@ fn render(app: &AppHandle, tray: &TrayIcon, actions: &Actions, menu: &TrayMenu) 
     }
     if menu.projects.is_empty() {
         items.push(Box::new(MenuItem::new(app, "No services running", false, None::<&str>)?));
-        items.push(Box::new(MenuItem::new(app, "Favourite a project to keep it here.", false, None::<&str>)?));
     }
     for (index, project) in menu.projects.iter().enumerate() {
         if index > 0 {
@@ -428,7 +426,7 @@ fn icon(Look { has_failure, is_taskbar_light }: Look) -> Image<'static> {
 mod tests {
     use std::time::SystemTime;
 
-    use engine::{Key, NewService, ProjectChanges, ProjectLibrary, Run};
+    use engine::{Key, NewService, ProjectLibrary, Run};
 
     use super::*;
 
@@ -458,11 +456,6 @@ mod tests {
                 })
                 .collect();
             self.library.add_project(key(name), services, Origin::Cli).unwrap()
-        }
-
-        fn favourite(&self, project: &Project) -> Project {
-            let changes = ProjectChanges { is_favorite: Some(true), ..Default::default() };
-            self.library.edit_project(project.id, changes, Origin::Cli).unwrap()
         }
     }
 
@@ -502,17 +495,17 @@ mod tests {
     }
 
     #[test]
-    fn shows_projects_with_an_active_or_failed_service_and_favourites() {
+    fn shows_projects_with_an_active_or_failed_service() {
         let library = Library::new();
         let shop = library.add("Shop", &["Web", "API"]);
         let game = library.add("Game", &["Server"]);
-        let docs = library.favourite(&library.add("Docs", &["Site"]));
+        let docs = library.add("Docs", &["Site"]);
         let statuses = HashMap::from([status(shop.services[0].id, ServiceState::Running, None)]);
 
         let menu = TrayMenu::new(&[shop.clone(), game, docs], &statuses, &[]);
 
         let labels: Vec<&str> = menu.projects.iter().map(|project| project.label.as_str()).collect();
-        assert_eq!(labels, ["shop", "docs ★"]);
+        assert_eq!(labels, ["shop"]);
         assert!(!menu.has_failure);
         assert_eq!(titles(&menu.projects[0].actions), ["Show in appd", "Start All", "Stop All"]);
         let web = &menu.projects[0].services[0];
@@ -521,7 +514,6 @@ mod tests {
         let api = &menu.projects[0].services[1];
         assert_eq!(api.label, "○ api — Stopped");
         assert_eq!(api.actions[1], ("Start", Action::Start(shop.services[1].id)));
-        assert_eq!(titles(&menu.projects[1].actions), ["Show in appd", "Start All"], "nothing to stop");
     }
 
     #[test]

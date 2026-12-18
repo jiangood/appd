@@ -14,7 +14,6 @@ import type { ServiceSelection } from "../selection";
 import { setPaletteOpen } from "../ui";
 import {
   FolderIcon,
-  GaugeIcon,
   GlobeIcon,
   HelpIcon,
   KeyboardIcon,
@@ -187,8 +186,6 @@ function ItemIcon({ icon }: { icon: PaletteIcon }) {
       return <FolderIcon size={13} />;
     case "ports":
       return <GlobeIcon size={13} />;
-    case "gauge":
-      return <GaugeIcon size={13} />;
     case "new":
       return <PlusIcon size={12} />;
     case "keyboard":

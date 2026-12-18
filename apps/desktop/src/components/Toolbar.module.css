@@ -40,9 +40,3 @@
   padding: 0 12px;
 }
 
-/* Monitoring is a toggle: a filled pill while on, not just an icon tint. */
-button.monitor[aria-pressed="true"],
-button.monitor[aria-pressed="true"]:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent-text);
-}

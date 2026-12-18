@@ -1,24 +1,14 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-import { isMonitoringOn, setMonitoring } from "../monitoring";
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 import { Toolbar } from "./Toolbar";
 
 describe("Toolbar", () => {
-  afterEach(() => act(() => setMonitoring(false)));
+  it("shows the actions and Settings at the top right, without a monitor toggle", () => {
+    render(<Toolbar title="Shop" actions={<button>Start All</button>} />);
 
-  it("toggles CPU and memory monitoring from the top right", () => {
-    render(<Toolbar title="Shop" />);
-    const monitor = screen.getByRole("button", { name: "Monitor CPU and Memory" });
-    expect(monitor.getAttribute("aria-pressed")).toBe("false");
-    expect(monitor.getAttribute("title")).toContain("Ctrl+Shift+M");
-    expect(isMonitoringOn()).toBe(false);
-
-    fireEvent.click(monitor);
-    expect(monitor.getAttribute("aria-pressed")).toBe("true");
-    expect(isMonitoringOn()).toBe(true);
-
-    fireEvent.click(monitor);
-    expect(monitor.getAttribute("aria-pressed")).toBe("false");
-    expect(isMonitoringOn()).toBe(false);
+    expect(screen.getByRole("heading", { name: "Shop" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Start All" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Monitor CPU and Memory" })).toBeNull();
   });
 });

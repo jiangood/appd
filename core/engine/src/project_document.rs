@@ -9,7 +9,7 @@ use crate::yaml::{YamlEntry, YamlKind, YamlValue, write_scalar};
 use crate::{AppdError, ExecutionTarget, Id, Key, Project, Service, Variables, validate};
 
 /// A Project's Configuration as a Project file, so it can move between
-/// machines. It has no ids, sort order or favourite. Secrets keep their
+/// machines. It has no ids or sort order. Secrets keep their
 /// values, so the file holds them in plain text.
 ///
 /// A document read from YAML is validated with the editors' rules, so

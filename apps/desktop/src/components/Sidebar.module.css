@@ -122,11 +122,6 @@
   white-space: nowrap;
 }
 
-.star {
-  font-size: 10px;
-  color: var(--text-secondary);
-}
-
 .footer {
   display: flex;
   align-items: center;

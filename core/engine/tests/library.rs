@@ -30,7 +30,6 @@ fn adds_a_project_named_by_its_key_and_persists_it() {
 
     assert_eq!(project.name, key("my-saas"));
     assert!(project.services.is_empty());
-    assert!(!project.is_favorite);
 
     let json: serde_json::Value =
         serde_json::from_slice(&std::fs::read(fixture.project_file(project.id)).unwrap()).unwrap();
@@ -47,9 +46,6 @@ fn reloads_exactly_what_was_saved() {
     service.working_directory = work();
     library
         .add_service(project.id, service, VariableInput::plain_all([("PORT", "3000")]), vec![], Origin::MainWindow)
-        .unwrap();
-    library
-        .edit_project(project.id, ProjectChanges { is_favorite: Some(true), ..Default::default() }, Origin::MenuBar)
         .unwrap();
 
     assert_eq!(fixture.library().projects(), library.projects());
@@ -204,14 +200,9 @@ fn editing_a_project_can_keep_its_own_name_and_free_up_an_old_one() {
     let library = Fixture::new().library();
     let project = library.add_project(key("app"), vec![], Origin::MainWindow).unwrap();
     let edited = library
-        .edit_project(
-            project.id,
-            ProjectChanges { key: Some(key("app")), is_favorite: Some(true), ..Default::default() },
-            Origin::MainWindow,
-        )
+        .edit_project(project.id, ProjectChanges { key: Some(key("app")), ..Default::default() }, Origin::MainWindow)
         .unwrap();
     assert_eq!(edited.name, key("app"));
-    assert!(edited.is_favorite);
     let renamed = library
         .edit_project(
             project.id,

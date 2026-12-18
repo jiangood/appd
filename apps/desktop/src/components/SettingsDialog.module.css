@@ -71,6 +71,14 @@
   bottom: 14px;
 }
 
+.version {
+  position: absolute;
+  left: 18px;
+  bottom: 19px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
 .sectionHeader {
   margin-bottom: 16px;
 }
