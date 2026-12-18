@@ -87,12 +87,10 @@ impl ServiceSuggestion {
 impl From<ServiceSuggestion> for NewService {
     fn from(suggestion: ServiceSuggestion) -> NewService {
         NewService {
-            name: suggestion.name,
             key: suggestion.key,
             working_directory: suggestion.working_directory,
             command_line: suggestion.command_line,
             port: suggestion.port.map(i64::from),
-            url: None,
             is_excluded_from_start_all: false,
             dependency_keys: Vec::new(),
             run_before: None,
@@ -178,17 +176,22 @@ impl ProjectScanner {
         making_keys_unique(self.suggestions_for_folder(path), HashSet::new())
     }
 
-    /// Suggestions for an existing Project's folder, leaving out those its
+    /// Suggestions for an existing Project's folders, leaving out those its
     /// Services already cover (see `grouping::is_covered_by`: the same
     /// command line, or a `docker compose up` running those Compose
     /// services) and avoiding the Keys they use. The Services themselves are
     /// never changed: only what is new is offered.
     pub fn scan_project(&self, project: &Project) -> Vec<ServiceSuggestion> {
-        let new: Vec<ServiceSuggestion> = self
-            .suggestions_for_folder(&project.path)
-            .into_iter()
-            .filter(|suggestion| !project.services.iter().any(|service| grouping::is_covered_by(suggestion, service)))
-            .collect();
+        let mut roots: Vec<String> = Vec::new();
+        let mut new: Vec<ServiceSuggestion> = Vec::new();
+        for service in &project.services {
+            if !roots.contains(&service.working_directory) {
+                roots.push(service.working_directory.clone());
+                new.extend(self.suggestions_for_folder(&service.working_directory).into_iter().filter(|suggestion| {
+                    !project.services.iter().any(|service| grouping::is_covered_by(suggestion, service))
+                }));
+            }
+        }
         let taken = project.services.iter().map(|service| service.key.to_string()).collect();
         making_keys_unique(new, taken)
     }
@@ -204,6 +207,10 @@ impl ProjectScanner {
             for detector in &self.detectors {
                 suggestions.extend(detector.suggestions(&directory));
             }
+        }
+        for suggestion in &mut suggestions {
+            let relative = suggestion.working_directory.clone();
+            suggestion.working_directory = standardize(&root.root.join(&relative)).to_string_lossy().into_owned();
         }
         suggestions
     }

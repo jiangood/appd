@@ -509,12 +509,12 @@ mod tests {
         let describe = |owner, kind| listener(owner, kind, &[1]).owner_description(&projects);
         use ListenerKind::*;
 
-        assert_eq!(describe(ListenerOwner::Run { service_id, run_id: Id::new() }, Development), "My SaaS › API");
+        assert_eq!(describe(ListenerOwner::Run { service_id, run_id: Id::new() }, Development), "my-saas › api");
         assert_eq!(
             describe(ListenerOwner::Run { service_id: Id::new(), run_id: Id::new() }, Development),
             "A removed service"
         );
-        assert_eq!(describe(ListenerOwner::Project { project_id }, Development), "In My SaaS");
+        assert_eq!(describe(ListenerOwner::Project { project_id }, Development), "In my-saas");
         assert_eq!(describe(ListenerOwner::Project { project_id: Id::new() }, Development), "In a removed project");
         assert_eq!(describe(ListenerOwner::Unmanaged, Docker), "Docker");
         assert_eq!(describe(ListenerOwner::Unmanaged, Development), "Unmanaged");

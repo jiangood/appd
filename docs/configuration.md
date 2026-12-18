@@ -10,48 +10,47 @@ You can also write a Project file by hand and import it.
 ## Example
 
 ```yaml
-name: My SaaS
-key: my-saas
-path: ~/Code/my-saas
-variables:
+name: my-saas
+environment:
   LOG_LEVEL: debug
 secrets:
   SENTRY_DSN: https://sentry.example/1
 services:
   database:
-    name: Database
     command: docker compose up postgres
-    cwd: .
-    port: 5432
+    working_dir: /home/you/code/my-saas
+    ports:
+      - "5432"
   api:
-    name: API
     command: uvicorn app.main:app --reload --port $PORT
-    cwd: api
-    port: 8000
+    working_dir: /home/you/code/my-saas/api
+    ports:
+      - "8000"
     depends_on:
       - database
-    variables:
+    environment:
       DATABASE_URL: postgres://localhost:5432/app
     secrets:
       STRIPE_KEY: sk_test_123
   web:
-    name: Web
     command: pnpm dev
     run_before: nvm use
     restart_time: "03:00"
-    cwd: web
-    port: 3000
-    url: http://localhost:3000/admin
+    working_dir: /home/you/code/my-saas/web
+    ports:
+      - "3000"
     start_all: false
     depends_on:
       - api
 profiles:
   Development:
-    variables:
+    environment:
       NODE_ENV: development
   Testing: {}
 active_profile: Development
 ```
+
+The fields follow Docker Compose's names where they can: top-level `name`, then `command`, `working_dir`, `ports`, `environment` and `depends_on`.
 
 ## Fields
 
@@ -59,46 +58,42 @@ active_profile: Development
 
 | Field | Required | Value |
 |---|---|---|
-| `name` | yes | The display name. |
-| `key` | yes | The Project's Key: lowercase letters and digits in groups separated by single hyphens (`my-saas`), at most 64 characters. Unique among your Projects. |
-| `path` | yes | The Project's folder, absolute. `~` stands for your home folder; export writes it that way. A Windows path (`C:\Code\shop`) for a Project that runs on Windows itself. |
-| `variables` | no | Environment variables for every Service: `NAME: value` lines. |
+| `name` | yes | The Project's name: lowercase letters and digits in groups separated by single hyphens (`my-saas`), at most 64 characters. Unique among your Projects. It identifies a group of Services, like Compose's top-level `name`. |
+| `environment` | no | Environment variables for every Service: `NAME: value` lines, or Compose's list form (`- NAME=value`). |
 | `secrets` | no | Secrets for every Service: `NAME: value` lines. Their values are masked in the app but **written in plain text**, here and in the stored configuration. |
-| `services` | no | The Services, keyed by their Key (below), in the order they appear in the app. |
+| `services` | no | The Services, keyed by their service key (below), in the order they appear in the app. |
 | `profiles` | no | Environment Profiles, keyed by name (below). |
 | `active_profile` | no | The name of the active Profile. It must be one of `profiles`. |
 
 ### Service
 
-Each entry under `services` is keyed by the Service's Key (same rules as the Project's; unique within the Project).
+Each entry under `services` is keyed by the Service's key (same rules as the Project's name; unique within the Project).
 
 | Field | Required | Default | Value |
 |---|---|---|---|
-| `command` | yes | | The command line, run as `$SHELL -l -c "<command>"` in the working directory (`cmd.exe /s /c "<command>"` for a Project on Windows itself). |
+| `command` | yes | | The command line, run as `$SHELL -l -c "<command>"` in the working directory (`cmd.exe /s /c "<command>"` for a Project on Windows itself). Compose's list form (`[uvicorn, app:app, --port, "8000"]`) is joined into one quoted command line. |
+| `working_dir` | yes | | The absolute working directory the command runs in, on the machine running the Service (`/home/you/code/my-saas/web` or `C:\Code\my-saas\web`). A leading `~` stands for your home folder and is resolved; export writes the resolved absolute path. |
 | `run_before` | no | none | A command line run first, in the same shell as `command`, so what it sets applies to it: `nvm use`, `source ./env.sh`, `direnv export bash`. If it fails, `command` doesn't run, the Service is Failed and its log says “Run before failed”. See [Run before](#run-before). |
 | `restart_time` | no | none | A local time of day, `HH:MM` in 24-hour form (e.g. `"03:00"`). Every day at that time the Service is restarted if it is Running; see [Scheduled restart](#scheduled-restart). |
-| `name` | no | the Key | The display name. |
-| `cwd` | no | `.` | The working directory, relative to the Project's `path` (`web`, `packages/api`, `../shared`). `.` is the Project folder. Absolute paths and `~` aren't allowed. |
-| `port` | no | none | The Service's Port, 1–65535. The command gets the actual port as `$PORT` (`%PORT%` in cmd), and the Service counts as Running once it accepts connections. |
-| `url` | no | none | An `http` or `https` URL for Open in Browser. Its port is replaced by the actual port of the Run. Without one, Open in Browser uses `http://localhost:<port>`. |
+| `ports` | no | none | The Service's Port, as a Compose-style list with one entry: `- "3000"`, `- "3000:3000"`, `- "127.0.0.1:3000:3000"` or `- "3000/tcp"`. The command gets the actual port as `$PORT` (`%PORT%` in cmd), and the Service counts as Running once it accepts connections. appd runs the command directly on this machine, so a different published and listening port, UDP, or more than one entry can't be used. |
 | `start_all` | no | `true` | `false`: Start All skips this Service (shown as **Manual** in the app), unless something being started depends on it. |
-| `depends_on` | no | none | Keys of Services of this file that must be Running (or have Exited) before this one starts, as a list. |
-| `variables` | no | none | The Service's own environment variables. |
+| `depends_on` | no | none | Keys of Services of this file that must be Running (or have Exited) before this one starts, as a list or Compose's mapping form (`api: { condition: service_healthy }`). Conditions are accepted for compatibility; appd always waits until the Service is Running or has Exited. |
+| `environment` | no | none | The Service's own environment variables, as `NAME: value` lines or Compose's list form (`- NAME=value`). |
 | `secrets` | no | none | The Service's own Secrets, as `NAME: value` lines. |
 
 ### Environment Profile
 
-Each entry under `profiles` is keyed by the Profile's name (any text, unique within the file). It has `variables` and `secrets`, both optional; write `{}` for a Profile with neither.
+Each entry under `profiles` is keyed by the Profile's name (any text, unique within the file). It has `environment` and `secrets`, both optional; write `{}` for a Profile with neither.
 
-### Variables and Secrets
+### Environment and Secrets
 
 On every layer (Project, Service, Profile):
 
-- `variables` is a mapping of names to values. A name is a portable shell name: letters, digits and `_`, not starting with a digit. Values are always text: `PORT_OFFSET: 10` is the text `10`. An empty value (`DEBUG:` with nothing after it) is the empty text.
-- `secrets` is a mapping of names to values, like `variables`. A Secret is a variable the app masks: its value is written in the Project file and in the stored configuration **in plain text**, so keep the file to yourself. It keeps its value across an export and import.
-- A name can't be both a variable and a Secret on the same layer.
+- `environment` is a mapping of names to values, or a list of `NAME=value` entries as in Docker Compose. Mapping values are always text: `PORT_OFFSET: 10` is the text `10`; an empty value (`DEBUG:` with nothing after it) is the empty text. List entries need `NAME=value` (use `NAME=` for empty). A name is a portable shell name: letters, digits and `_`, not starting with a digit.
+- `secrets` is a mapping of names to values, like `environment`: its values are masked in the app but stored in plain text. A Secret is a variable the app masks: its value is written in the Project file and in the stored configuration **in plain text**, so keep the file to yourself. It keeps its value across an export and import.
+- A name can't be both an environment variable and a Secret on the same layer.
 
-When a Service starts, its environment is built from (later ones win): the login shell's environment, the Project's variables, the Service's, then the active Profile's. `PORT` is set when the Service has a Port.
+When a Service starts, its environment is built from (later ones win): the login shell's environment, the Project's `environment`, the Service's, then the active Profile's. `PORT` is set when the Service has a Port.
 
 ### Run before
 
@@ -125,23 +120,24 @@ Unknown fields are errors too, so a typo (`dependson:`) can't silently do nothin
 
 ## How export writes it
 
-- Fields at their default are left out (`cwd` is always written), and variables and Secrets are sorted, so the same configuration always gives the same file: export, import and export again gives an identical file.
+- Fields at their default are left out (`working_dir` and `command` are always written), and environment variables and Secrets are sorted, so the same configuration always gives the same file: export, import and export again gives an identical file.
 - Values that another YAML reader could take for something else than text (`true`, `no`, `8080`, `~`, a leading `-` or `#`, …) are written in double quotes.
 - What isn't exported: internal identifiers, the Projects' order in the sidebar, whether a Project is a favourite, the app's settings, and logs.
 
 ## Importing
 
-The import review shows the Project's Services, its environment and its Secrets, and checks the file with the same rules as the app's editors: Keys, working directories, ports, URLs, Dependencies (a Key no Service has, or a cycle such as `api → web → api`) and the active Profile. An invalid file is rejected with what is wrong and where, for example “Line 27, services › web › depends_on: No service in this file has the key “ap”.”
+The import review shows the Project's name, Services, environment and Secrets, and checks the file with the same rules as the app's editors: names, absolute working directories, ports, Dependencies (a key no Service has, or a cycle such as `api → web → api`) and the active Profile. An invalid file is rejected with what is wrong and where, for example “Line 27, services › web › depends_on: No service in this file has the key “ap”.”
 
-- **Folder**: prefilled from `path`. If that folder isn't on this computer, choose where the Project is.
-- **Key already used** by one of your Projects: choose
-  - **Keep both**: the import gets a free Key (`my-saas-2`); or
-  - **Replace**: the existing Project takes the file's configuration and keeps its logs. Services matching by Key and Profiles matching by name keep their logs; Services the file doesn't have are stopped and removed. The review lists them.
+- **Name already used** by one of your Projects: choose
+  - **Keep both**: the import gets a free name (`my-saas-2`); or
+  - **Replace**: the existing Project takes the file's configuration and keeps its logs. Services matching by key and Profiles matching by name keep their logs; Services the file doesn't have are stopped and removed. The review lists them.
 
 Nothing is ever overwritten without choosing Replace.
 
 ## Files from earlier versions
 
-Earlier versions wrote a `localhost: 1` line at the top, a `port_can_change` line under a Service, and a `wsl: <distro>` line for a Project in a WSL distro. None is a field of the format any more, so importing such a file fails on it as an unknown field. Delete those lines; a file from a WSL Project also needs its `path` changed to a Windows folder, and then imports as a Windows Project.
+Earlier versions wrote a display name and `key`, a Project `path`, relative `working_dir`, Service display `name`, a `url`, and aliases such as `variables` and `cwd`. None of these is a field of the format any more: importing such a file fails on them as unknown fields. Change `key` to the Project's `name`, remove the display names, `path` and `url`, give every Service an absolute `working_dir`, and rename `cwd` to `working_dir` and `variables` to `environment` or `secrets`.
+
+Even older files also had `localhost: 1`, `port_can_change` and `wsl: <distro>` lines; these are rejected as unknown fields as well. Delete them.
 
 Fields added later, such as `run_before`, are only written when set. A file that has them is refused by an older appd, which doesn't know them (unknown fields are errors); update appd there, or remove the fields.

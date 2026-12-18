@@ -31,7 +31,7 @@ export function settledAnnouncements(
     const found = findService(view, status.serviceId);
     if (!found) continue;
     const service = found.project.services[found.index];
-    const subject = found.project.id === selectedProjectId ? service.name : `${found.project.name}, ${service.name}`;
+    const subject = found.project.id === selectedProjectId ? service.key : `${found.project.name}, ${service.key}`;
     announcements.push({ text: `${subject}, ${spokenSummary(status)}`, isUrgent: status.state === "failed" });
   }
   return announcements;

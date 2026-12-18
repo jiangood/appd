@@ -1,9 +1,8 @@
-import { openFolder, openUrl, restart, start, startAll, stop, stopAll } from "./actions";
+import { openFolder, restart, start, startAll, stop, stopAll } from "./actions";
 import { commands, type Id, type Project, type Service, type ServiceState } from "./bindings";
 import { type CoreView, serviceStatus } from "./core";
 import { projectShortcut, SHORTCUTS, type Shortcut, serviceShortcut, shortcutLabel } from "./keyboard";
 import { toggleMonitoring } from "./monitoring";
-import { tildePath } from "./paths";
 import type { ServiceSelection } from "./selection";
 import { isStoppable } from "./status";
 import { showAlert, showSheet } from "./ui";
@@ -21,7 +20,7 @@ export type Navigator = {
 export type PaletteIcon =
   | {
       kind: "symbol";
-      name: "folder" | "service" | "play" | "stop" | "restart" | "browser" | "terminal" | "ports" | "gauge" | "new" | "keyboard" | "help";
+      name: "folder" | "service" | "play" | "stop" | "restart" | "terminal" | "ports" | "gauge" | "new" | "keyboard" | "help";
     }
   /** A Service: its colour (by position) and state glyph. */
   | { kind: "service"; index: number; state: ServiceState };
@@ -142,10 +141,9 @@ function projectJump(project: Project, index: number, navigator: Navigator): Pal
   return {
     id: `project:${project.id}`,
     title: project.name,
-    subtitle: tildePath(project.path),
     icon: { kind: "symbol", name: "folder" },
     shortcut: label(projectShortcut(index)),
-    keywords: `${project.key} go project`,
+    keywords: `${project.name} go project`,
     boost: 3,
     run: () => navigator.selectProject(project.id),
   };
@@ -161,11 +159,11 @@ function serviceJump(
 ): PaletteItem {
   return {
     id: `${isInSelectedProject ? "" : "other:"}service:${service.id}`,
-    title: service.name,
+    title: service.key,
     subtitle: `${project.name} · ${service.commandLine}`,
     icon: { kind: "service", index, state: serviceStatus(view, service.id).state },
     shortcut: isInSelectedProject ? label(serviceShortcut(index)) : undefined,
-    keywords: `${service.key} ${project.key} go service`,
+    keywords: `${service.key} ${project.name} go service`,
     boost: isInSelectedProject ? 4 : 2,
     run: () => navigator.selectService(project.id, service.id),
   };
@@ -182,7 +180,7 @@ function serviceActions(view: CoreView, service: Service, project: Project, isSe
       subtitle: project.name,
       icon,
       shortcut: isSelected ? label(shortcut) : undefined,
-      keywords: `${service.key} ${project.name} ${project.key}`,
+      keywords: `${service.key} ${project.name}`,
       boost: isSelected ? 2 : 0,
       run,
     });
@@ -190,22 +188,19 @@ function serviceActions(view: CoreView, service: Service, project: Project, isSe
   switch (status.state) {
     case "starting":
     case "running":
-      item("restart", `Restart ${service.name}`, symbol("restart"), SHORTCUTS.startOrRestart, () => void restart(service.id));
-      item("stop", `Stop ${service.name}`, symbol("stop"), SHORTCUTS.stop, () => void stop(service.id));
-      if (status.urlToOpen) {
-        item("open-url", `Open ${service.name} in Browser`, symbol("browser"), SHORTCUTS.openUrl, () => void openUrl(service.id));
-      }
+      item("restart", `Restart ${service.key}`, symbol("restart"), SHORTCUTS.startOrRestart, () => void restart(service.id));
+      item("stop", `Stop ${service.key}`, symbol("stop"), SHORTCUTS.stop, () => void stop(service.id));
       break;
     case "stopping":
       break;
     default:
-      item("start", `Start ${service.name}`, symbol("play"), SHORTCUTS.startOrRestart, () => void start(service.id));
+      item("start", `Start ${service.key}`, symbol("play"), SHORTCUTS.startOrRestart, () => void start(service.id));
       if (status.state === "failed") {
-        item("dismiss", `Dismiss ${service.name}`, symbol("stop"), SHORTCUTS.stop, () => void stop(service.id));
+        item("dismiss", `Dismiss ${service.key}`, symbol("stop"), SHORTCUTS.stop, () => void stop(service.id));
       }
   }
   const folder = { kind: "service", serviceId: service.id } as const;
-  item("terminal", `Open ${service.name} in Terminal`, symbol("terminal"), null, () => void openFolder(folder, "terminal"));
+  item("terminal", `Open ${service.key} in Terminal`, symbol("terminal"), null, () => void openFolder(folder, "terminal"));
   return items;
 }
 
@@ -218,7 +213,7 @@ function projectActions(view: CoreView, project: Project, isSelected: boolean): 
       title,
       icon: { kind: "symbol", name },
       shortcut: isSelected ? label(shortcut) : undefined,
-      keywords: project.key,
+      keywords: project.name,
       boost: isSelected ? 1 : 0,
       run,
     });
@@ -228,8 +223,5 @@ function projectActions(view: CoreView, project: Project, isSelected: boolean): 
   if (project.services.some((service) => isStoppable(serviceStatus(view, service.id).state))) {
     item("stop-all", `Stop All in ${project.name}`, "stop", SHORTCUTS.stopAll, () => void stopAll(project.id));
   }
-  const folder = { kind: "project", projectId: project.id } as const;
-  item("project-terminal", `Open ${project.name} in Terminal`, "terminal", null, () => void openFolder(folder, "terminal"));
-  item("project-files", `Open ${project.name} in File Manager`, "folder", null, () => void openFolder(folder, "fileManager"));
   return items;
 }

@@ -1,6 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useRef } from "react";
-import { openUrl, restart, start, startAll, stop, stopAll } from "./actions";
+import { restart, start, startAll, stop, stopAll } from "./actions";
 import { commands, type Project } from "./bindings";
 import { type CoreView, serviceStatus } from "./core";
 import {
@@ -35,8 +35,8 @@ export type ShortcutContext = {
  *
  * - Ctrl+K the palette, Ctrl+0 Ports, Ctrl+1–9 Projects, Ctrl+Alt+1–9 the
  *   selected Project's Services, Ctrl+[ / Ctrl+] the previous / next row.
- * - Ctrl+R starts (or restarts) the selected Service, Ctrl+. stops it,
- *   Ctrl+Shift+O opens its URL; Ctrl+Shift+R / Ctrl+Shift+. Start / Stop All.
+ * - Ctrl+R starts (or restarts) the selected Service, Ctrl+. stops it;
+ *   Ctrl+Shift+R / Ctrl+Shift+. Start / Stop All.
  * - Ctrl+Shift+M toggles CPU and memory monitoring under each Service.
  * - Ctrl+N New Project, Ctrl+Shift+N New Service, Ctrl+/ Keyboard Shortcuts.
  * - Ctrl+W closes the window (Services keep running), Ctrl+Q quits; these
@@ -103,8 +103,6 @@ function runShortcut(event: KeyboardEvent, context: ShortcutContext): boolean {
     if (service && state !== "stopping") void (isLive ? restart(service.id) : start(service.id, null));
   } else if (is(SHORTCUTS.stop)) {
     if (service && (isLive || state === "failed")) void stop(service.id);
-  } else if (is(SHORTCUTS.openUrl)) {
-    if (service && isLive && serviceStatus(view, service.id).urlToOpen) void openUrl(service.id);
   } else if (is(SHORTCUTS.startAll)) {
     if (selected && selected.services.length > 0) void startAll(selected.id);
   } else if (is(SHORTCUTS.stopAll)) {

@@ -97,6 +97,7 @@ pub struct Services {
     pub logs: StdArc<LogStore>,
     pub manager: ServiceManager,
     pub project: Project,
+    pub folder: PathBuf,
 }
 
 impl Services {
@@ -110,11 +111,10 @@ impl Services {
         let logs = StdArc::new(LogStore::new(fixture.path()));
         let folder = fixture.path().join("project");
         std::fs::create_dir_all(&folder).unwrap();
-        let project =
-            library.add_project("App", key("app"), folder.to_str().unwrap(), vec![], Origin::MainWindow).unwrap();
+        let project = library.add_project(key("app"), vec![], Origin::MainWindow).unwrap();
         let manager =
             ServiceManager::new(library.clone(), logs.clone(), StdArc::new(RunRegistry::new(fixture.path())), options);
-        Services { fixture, library, logs, manager, project }
+        Services { fixture, library, logs, manager, project, folder }
     }
 
     /// Another manager on the same library and storage, e.g. with other options.
@@ -128,15 +128,23 @@ impl Services {
     }
 
     pub fn project_folder(&self) -> std::path::PathBuf {
-        std::path::PathBuf::from(&self.project.path)
+        self.folder.clone()
     }
 
     /// Adds a Service with a unique Key.
     pub fn service(&self, command_line: &str) -> Service {
-        self.add(NewService::new("Service", unique_key("svc"), command_line), vec![], vec![])
+        let mut service = NewService::new(unique_key("svc"), command_line);
+        service.working_directory = self.folder.to_string_lossy().into_owned();
+        self.add(service, vec![], vec![])
     }
 
-    pub fn add(&self, service: NewService, variables: Vec<VariableInput>, dependencies: Vec<Id>) -> Service {
+    pub fn add(&self, mut service: NewService, variables: Vec<VariableInput>, dependencies: Vec<Id>) -> Service {
+        let current = std::env::current_dir().map(|path| path.to_string_lossy().into_owned()).unwrap_or_default();
+        if service.working_directory == current {
+            service.working_directory = self.folder.to_string_lossy().into_owned();
+        } else if std::path::Path::new(&service.working_directory).is_relative() {
+            service.working_directory = self.folder.join(&service.working_directory).to_string_lossy().into_owned();
+        }
         self.library.add_service(self.project.id, service, variables, dependencies, Origin::MainWindow).unwrap()
     }
 }

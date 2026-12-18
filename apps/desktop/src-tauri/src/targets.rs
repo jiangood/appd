@@ -41,10 +41,8 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let library = std::sync::Arc::new(ProjectLibrary::open(&root).unwrap());
         let wsl = ExecutionTarget::Wsl { distro: "Ubuntu".into() };
-        let services = vec![NewService::new("Web", Key::new("web").unwrap(), "sleep 30")];
-        let project = library
-            .add_project_on(wsl, "Shop", Key::new("shop").unwrap(), "/home/me/shop", services, Origin::Cli)
-            .unwrap();
+        let services = vec![NewService::new(Key::new("web").unwrap(), "sleep 30")];
+        let project = library.add_project_on(wsl, Key::new("shop").unwrap(), services, Origin::Cli).unwrap();
         let targets = Targets::open(library, &root, Default::default(), launcher(&root));
 
         let error = targets.start(project.services[0].id, None, Origin::MainWindow).await.unwrap_err();

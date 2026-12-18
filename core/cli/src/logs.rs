@@ -24,7 +24,7 @@ pub fn run(library: &ProjectLibrary, project: &str, service: Option<&str>, termi
         let service = resolve::service(&project, query)?;
         let lines = store.stored_lines(service.id);
         if lines.is_empty() {
-            terminal.error(&format!("No logs yet for {}.", service.name));
+            terminal.error(&format!("No logs yet for {}.", service.key));
         }
         for output in &lines {
             terminal.print(&line(None, output, 0));

@@ -27,8 +27,7 @@ async fn setup(idle_timeout: Duration) -> Setup {
     let library = fixture.library();
     let folder = fixture.path().join("project");
     std::fs::create_dir_all(&folder).unwrap();
-    let project =
-        library.add_project("Shop", key("shop"), folder.to_str().unwrap(), vec![], Origin::MainWindow).unwrap();
+    let project = library.add_project(key("shop"), vec![], Origin::MainWindow).unwrap();
     let root = fixture.path().to_path_buf();
     let listener = shared::bind(&root).unwrap();
     let core = tokio::spawn(async move {
@@ -39,7 +38,7 @@ async fn setup(idle_timeout: Duration) -> Setup {
 
 impl Setup {
     fn service(&self, key_text: &str, dependencies: Vec<Id>) -> Service {
-        let service = NewService::new(key_text.to_uppercase(), key(key_text), SLEEPING);
+        let service = NewService::new(key(key_text), SLEEPING);
         self.library.add_service(self.project.id, service, vec![], dependencies, Origin::MainWindow).unwrap()
     }
 

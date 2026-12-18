@@ -1,4 +1,4 @@
-import type { ExecutionTarget, Project, ProjectFolder } from "./bindings";
+import type { ExecutionTarget } from "./bindings";
 
 // Execution Targets as the UI shows them: this machine, or a stored WSL
 // target, which is legacy on Windows and can't run in this fork.
@@ -19,11 +19,6 @@ export function isNativeWindows(target: ExecutionTarget): boolean {
 /** How a command line on the target reads the Port: cmd's `%PORT%` on Windows. */
 export function portVariable(target: ExecutionTarget): string {
   return isNativeWindows(target) ? "%PORT%" : "$PORT";
-}
-
-/** The Project's folder, on the target it runs on. */
-export function projectFolder(project: Project): ProjectFolder {
-  return { target: project.executionTarget ?? thisMachine, path: project.path };
 }
 
 /** The distro's name; `null` for this machine. */

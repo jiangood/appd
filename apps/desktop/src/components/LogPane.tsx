@@ -1,5 +1,5 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
-import { openUrl, start, startAll } from "../actions";
+import { start, startAll } from "../actions";
 import { commands, type Id, type LogSource, type Project, type Run } from "../bindings";
 import { type CoreView, serviceStatus } from "../core";
 import type { LogBuffer } from "../log/buffer";
@@ -12,7 +12,7 @@ import { hasPortWarning, isActive, lineText, portChangeExplanation, statusSummar
 import { showAlert } from "../ui";
 import { KeyTip } from "./EmptyState";
 import { FailedBanner } from "./FailedBanner";
-import { ArrowUpRightIcon, ClearIcon, FilterIcon, PlayIcon } from "./Icons";
+import { ClearIcon, FilterIcon, PlayIcon } from "./Icons";
 import { type LogPrefix, LogView } from "./LogView";
 import { Menu } from "./Menu";
 import { ServiceDots } from "./ServiceDots";
@@ -78,7 +78,7 @@ export function LogPane({ project, view, selection }: Props) {
   const header = service && status ? (
     <>
       <span className={styles.swatch} style={{ "--service": serviceColor(index) } as CSSProperties} aria-hidden="true" />
-      <span className={styles.title}>{service.name}</span>
+      <span className={styles.title}>{service.key}</span>
       <span
         className={`${styles.summary} ${status.state === "failed" ? styles.failed : hasPortWarning(status) ? styles.warning : "secondary"}`}
         title={portChangeExplanation(status) ?? undefined}
@@ -86,17 +86,6 @@ export function LogPane({ project, view, selection }: Props) {
         {statusSummary(status)}
       </span>
       {status.run && <RunTime run={status.run} />}
-      {isActive(status.state) && status.urlToOpen && (
-        <button
-          className={styles.url}
-          title={`Open ${status.urlToOpen}`}
-          aria-label={`Open ${status.urlToOpen} in Browser`}
-          onClick={() => void openUrl(service.id)}
-        >
-          <span>{status.urlToOpen.replace(/^http:\/\//, "")}</span>
-          <ArrowUpRightIcon size={9} />
-        </button>
-      )}
       {(status.state === "starting" || status.state === "running") && status.run && !status.run.endedAt && (
         <ServiceStatsButton service={service} index={index} />
       )}
@@ -113,7 +102,7 @@ export function LogPane({ project, view, selection }: Props) {
   );
 
   return (
-    <section className={styles.pane} aria-label={`${service?.name ?? "All services"} log`} data-column="detail">
+    <section className={styles.pane} aria-label={`${service?.key ?? "All services"} log`} data-column="detail">
       <LogHeader
         filter={filter}
         onFilter={setFilter}
@@ -137,7 +126,7 @@ export function LogPane({ project, view, selection }: Props) {
           <LogView
             buffer={buffer}
             prefixes={linePrefixes}
-            label={`${service?.name ?? "All services"} output`}
+            label={`${service?.key ?? "All services"} output`}
             filter={filter}
             rowHeight={logRowHeight(settings)}
           />
@@ -148,7 +137,7 @@ export function LogPane({ project, view, selection }: Props) {
                 <>
                   <button className="button accent" title="Start" onClick={() => void start(service.id, null)}>
                     <PlayIcon size={11} />
-                    Start {service.name}
+                    Start {service.key}
                   </button>
                   <KeyTip before="or press" keys={shortcutLabel(SHORTCUTS.startOrRestart)} />
                 </>

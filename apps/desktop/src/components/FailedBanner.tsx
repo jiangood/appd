@@ -24,7 +24,7 @@ export function FailedBanner({ service, run, failureMessage, buffer, onHide }: P
   const excerpt = failureExcerpt(buffer.lines);
   const duration = runDuration(run);
   return (
-    <div className={styles.banner} role="region" aria-label={`Why ${service.name} failed`}>
+    <div className={styles.banner} role="region" aria-label={`Why ${service.key} failed`}>
       <div className={styles.line}>
         <StateGlyph state="failed" />
         <span className={styles.title}>{failureTitle(service, run, failureMessage)}</span>

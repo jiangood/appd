@@ -19,19 +19,13 @@ impl Setup {
     fn new() -> Setup {
         let fixture = Fixture::new();
         let library = fixture.library();
-        let project = library.add_project("App", key("app"), "/tmp/app", vec![], Origin::MainWindow).unwrap();
+        let project = library.add_project(key("app"), vec![], Origin::MainWindow).unwrap();
         Setup { fixture, library, project }
     }
 
     fn service(&self, variables: Vec<VariableInput>) -> Service {
         self.library
-            .add_service(
-                self.project.id,
-                NewService::new("Web", key("web"), "true"),
-                variables,
-                vec![],
-                Origin::MainWindow,
-            )
+            .add_service(self.project.id, NewService::new(key("web"), "true"), variables, vec![], Origin::MainWindow)
             .unwrap()
     }
 

@@ -15,15 +15,21 @@ cargo fmt
 
 ```sh
 cargo run -p cli -- projects           # every Project
+cargo run -p cli -- ps [project] [-a]  # running Services
 cargo run -p cli -- status acme        # which Services are running
+cargo run -p cli -- stats --no-stream acme [web]
 cargo run -p cli -- logs acme [web]    # the latest Run's output
-cargo run -p cli -- up acme [web …]    # run in the foreground; Ctrl-C stops everything
+cargo run -p cli -- start acme [web …] # in the background
+cargo run -p cli -- stop acme [web …]
+cargo run -p cli -- restart acme [web …]
+cargo run -p cli -- up acme [web …]    # in the foreground; Ctrl-C stops everything
+cargo run -p cli -- down [acme]
 cargo install --path cli               # put `appd` in ~/.cargo/bin
 ```
 
-Projects and Services are named by Key, name, or letters of either in order (`FuzzyMatch`). The app bundles the command: `/usr/bin/appd` in the Linux `.deb` and `.rpm`, and `appd.exe` beside the app on Windows. Set `APPD_VERSION` when building it to stamp the app's release version into `--version`.
+Projects and Services are matched by their names (keys), or by letters in order (`FuzzyMatch`). The app bundles the command: `/usr/bin/appd` in the Linux `.deb` and `.rpm`, and `appd.exe` beside the app on Windows. Set `APPD_VERSION` when building it to stamp the app's release version into `--version`.
 
-`up` runs its own `ServiceManager` in the foreground; the Runs of such a session are read from the Run records, never started twice or stopped. `daemon` runs the shared core the app drives.
+`up` runs its own `ServiceManager` in the foreground; the Runs of such a session are read from the Run records, never started twice or stopped. `daemon` runs the shared core the app drives. `start` launches a background `hold` session that drives that shared core and keeps its Runs alive until they are stopped; `stop`, `restart` and `down` drive the same core (or a foreground Run's records). `stats` samples them from their Run records, like `docker stats`.
 
 ## The shared core
 

@@ -2,7 +2,6 @@
 //! unset, and no panic when the reader goes away (`appd logs | head`).
 
 use std::io::{IsTerminal, Write};
-use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use engine::Ansi;
@@ -67,19 +66,6 @@ impl Terminal {
     }
 }
 
-/// `path` with the home folder shown as `~`, as the app shows it.
-pub fn abbreviated(path: &str) -> String {
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
-    let Some(home) = home else {
-        return path.to_string();
-    };
-    let path = Path::new(path);
-    let Ok(rest) = path.strip_prefix(&home) else {
-        return path.to_string_lossy().into_owned();
-    };
-    if rest.as_os_str().is_empty() { "~".into() } else { format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()) }
-}
-
 /// How long something has been up, at most two units: `42s`, `5m 2s`, `3h 4m`, `2d 3h`.
 pub fn duration(duration: Duration) -> String {
     let seconds = duration.as_secs();
@@ -102,21 +88,5 @@ mod tests {
         assert_eq!(duration(Duration::from_secs(302)), "5m 2s");
         assert_eq!(duration(Duration::from_secs(3 * 3600 + 4 * 60 + 5)), "3h 4m");
         assert_eq!(duration(Duration::from_secs(2 * 86_400 + 3 * 3600 + 59)), "2d 3h");
-    }
-
-    #[test]
-    fn abbreviates_the_home_folder_only() {
-        let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) else {
-            return;
-        };
-        let home = PathBuf::from(home);
-        let separator = std::path::MAIN_SEPARATOR;
-        assert_eq!(
-            abbreviated(&home.join("Code").join("a").to_string_lossy()),
-            format!("~{separator}Code{separator}a")
-        );
-        assert_eq!(abbreviated(&home.to_string_lossy()), "~");
-        let sibling = format!("{}-other", home.display());
-        assert_eq!(abbreviated(&sibling), sibling);
     }
 }

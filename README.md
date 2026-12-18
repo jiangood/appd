@@ -7,14 +7,14 @@ appd is a fork of [localhost](https://github.com/marcellosso/localhost), MIT lic
 ## What it does
 
 - **Start at login**: Settings turns on launching appd at sign-in, optionally running Start All for every Project. Closing the window keeps appd and its Services running in the tray.
-- **Projects and Services**: a Project is a folder; a Service is one long-running command in it (`pnpm dev`, `uv run fastapi dev`, `docker compose up postgres`, `cargo run`). appd runs the command in your login shell (`$SHELL -l -c`; `cmd.exe` on Windows) and stops the whole process tree on demand.
+- **Projects and Services**: a Project is a named group of Services; a Service is one long-running command with its own working directory (`pnpm dev`, `uv run fastapi dev`, `docker compose up postgres`, `cargo run`). appd runs the command in your login shell (`$SHELL -l -c`; `cmd.exe` on Windows) and stops the whole process tree on demand.
 - **Start All and Dependencies**: start every Service in dependency order, wait for each Dependency to be Running or Exited, and stop everything in reverse.
 - **Port readiness**: a Service with a Port counts as Running once the Port accepts connections. If the Port is taken, appd says who holds it.
 - **Ports view**: every TCP listener on the machine, attributed to a Service, a Project folder, or an Unmanaged Listener.
 - **Logs**: each Run keeps its output in memory and on disk. All services merges the Project's logs, each line prefixed with its Service Key.
 - **Environment and Secrets**: variables on the Project, each Service and an Environment Profile. Any variable can be a Secret: masked in the app, stored in the Project Configuration like the others.
-- **Project files**: export a Project to YAML and import it back, Secrets and their values included. See [docs/configuration.md](docs/configuration.md).
-- **Command line**: `appd projects`, `status`, `logs` and `up` read the same Projects and storage as the app, and run Services in the foreground until Ctrl-C.
+- **Project files**: export a Project to YAML and import it back, Secrets and their values included. Field names follow Docker Compose where they can (`command`, `working_dir`, `ports`, `environment`, `depends_on`). See [docs/configuration.md](docs/configuration.md).
+- **Command line**: Docker-like commands over the same Projects and storage as the app: `ps`, `status`, `stats`, `logs`, `start`, `stop`, `restart`, `up` and `down`. `up` runs Services in the foreground until Ctrl-C; `start` runs them in the background.
 
 appd is not a bootloader, a CI runner, a production process manager, a Docker Desktop replacement or a terminal emulator. It runs the commands you already use, on your own machine, and never restarts a Service on its own.
 
@@ -41,12 +41,18 @@ The `appd` command uses the same core and the same data as the app:
 
 ```sh
 appd projects                # every Project
-appd status my-saas          # which Services are running
+appd ps [project] [-a]       # running Services, like docker ps
+appd status my-saas          # which Services are running in a Project
+appd stats [--no-stream] my-saas [web]   # CPU and memory, like docker stats
 appd logs my-saas [web]      # the latest Run's output
+appd start my-saas [web …]   # start in the background
+appd stop my-saas [web …]    # stop running Services
+appd restart my-saas [web …] # stop and start again
 appd up my-saas [web …]      # run in the foreground; Ctrl-C stops everything
+appd down [my-saas]          # stop a Project, or every Project
 ```
 
-Projects and Services are named by Key, name, or letters of either in order: `appd up ashop web` finds Acme Shop and its Service `web`. See [core/README.md](core/README.md#the-appd-command) for more.
+Projects and Services are matched by their names, or by letters of either in order: `appd up ashop web` finds Project `acme-shop` and its Service `web`. See [core/README.md](core/README.md#the-appd-command) for more.
 
 ## Build from source
 

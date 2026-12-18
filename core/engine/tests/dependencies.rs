@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Fixture, key, some_project_path};
+use common::{Fixture, key};
 use engine::{AppdError, Id, NewService, Origin, Project, ProjectLibrary, Service, ServiceChanges};
 
 struct Setup {
@@ -16,8 +16,7 @@ impl Setup {
     fn new() -> Setup {
         let fixture = Fixture::new();
         let library = fixture.library();
-        let project =
-            library.add_project("App", key("app"), &some_project_path("app"), vec![], Origin::MainWindow).unwrap();
+        let project = library.add_project(key("app"), vec![], Origin::MainWindow).unwrap();
         Setup { fixture, library, project }
     }
 
@@ -25,7 +24,7 @@ impl Setup {
         self.library
             .add_service(
                 self.project.id,
-                NewService::new(raw, key(raw), "true"),
+                NewService::new(key(raw), "true"),
                 vec![],
                 dependencies.iter().map(|s| s.id).collect(),
                 Origin::MainWindow,
@@ -49,7 +48,7 @@ impl Setup {
 fn starting_after(raw: &str, dependencies: &[&str]) -> NewService {
     NewService {
         dependency_keys: dependencies.iter().map(|raw| key(raw)).collect(),
-        ..NewService::new(raw, key(raw), "true")
+        ..NewService::new(key(raw), "true")
     }
 }
 
@@ -69,13 +68,7 @@ fn services_added_together_can_start_after_each_other_whatever_their_order() {
 
     let project = setup
         .library
-        .add_project(
-            "Shop",
-            key("shop"),
-            &some_project_path("shop"),
-            vec![starting_after("web", &["api"]), starting_after("api", &[])],
-            Origin::MainWindow,
-        )
+        .add_project(key("shop"), vec![starting_after("web", &["api"]), starting_after("api", &[])], Origin::MainWindow)
         .unwrap();
     assert_eq!(project.services[0].dependencies, [project.services[1].id]);
     let reloaded = setup.fixture.library().project(project.id).unwrap();
@@ -113,7 +106,7 @@ fn stores_dependencies_in_order_without_duplicates_and_reloads_them() {
     let setup = Setup::new();
     let database = setup.service("database", &[]);
     let cache = setup.service("cache", &[]);
-    let mut api = NewService::new("API", key("api"), "true");
+    let mut api = NewService::new(key("api"), "true");
     api.is_excluded_from_start_all = true;
     let api = setup
         .library
@@ -150,13 +143,10 @@ fn rejects_a_dependency_that_closes_a_cycle_naming_it() {
 fn rejects_a_dependency_on_a_service_of_another_project() {
     let setup = Setup::new();
     let api = setup.service("api", &[]);
-    let other = setup
-        .library
-        .add_project("Other", key("other"), &some_project_path("other"), vec![], Origin::MainWindow)
-        .unwrap();
+    let other = setup.library.add_project(key("other"), vec![], Origin::MainWindow).unwrap();
     let foreign = setup
         .library
-        .add_service(other.id, NewService::new("DB", key("db"), "true"), vec![], vec![], Origin::MainWindow)
+        .add_service(other.id, NewService::new(key("db"), "true"), vec![], vec![], Origin::MainWindow)
         .unwrap();
     assert_eq!(setup.set_dependencies(&api, &[&foreign]), Err(AppdError::ServiceNotFound(foreign.id)));
 }

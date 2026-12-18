@@ -155,17 +155,6 @@ async leaveOrphans() : Promise<Result<null, CommandError>> {
 }
 },
 /**
- * Opens the Service's URL (see `Service::url_to_open`) in the browser.
- */
-async openServiceUrl(serviceId: Id) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("open_service_url", { serviceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Opens a URL printed in a log. Only web addresses: anything else could
  * open a file or an app.
  */
@@ -186,7 +175,7 @@ async openFolder(folder: Folder, app: FolderApp) : Promise<Result<null, CommandE
 }
 },
 /**
- * A Key derived from `name` that no other Project uses.
+ * A Name derived from `name` that no other Project uses.
  */
 async suggestedProjectKey(name: string, excluding: Id | null) : Promise<Result<Key, CommandError>> {
     try {
@@ -216,21 +205,20 @@ async keyFromName(name: string) : Promise<string> {
 /**
  * Adds a Project with the reviewed Suggestions as its first Services.
  */
-async addProject(name: string, key: string, folder: ProjectFolder, services: SuggestionEdit[]) : Promise<Result<Project, CommandError>> {
+async addProject(name: string, services: SuggestionEdit[]) : Promise<Result<Project, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("add_project", { name, key, folder, services }) };
+    return { status: "ok", data: await TAURI_INVOKE("add_project", { name, services }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
 /**
- * Saves the Project's editor. A Project moved to another Execution Target
- * has its Services stopped first, and their logs on the old one removed.
+ * Saves the Project's editor.
  */
-async editProject(projectId: Id, name: string, key: string, folder: ProjectFolder) : Promise<Result<null, CommandError>> {
+async editProject(projectId: Id, name: string) : Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("edit_project", { projectId, name, key, folder }) };
+    return { status: "ok", data: await TAURI_INVOKE("edit_project", { projectId, name }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -245,8 +233,7 @@ async setFavorite(projectId: Id, isFavorite: boolean) : Promise<Result<null, Com
 }
 },
 /**
- * Stops the Project's Services, then removes it and their logs. The
- * folder is not touched.
+ * Stops the Project's Services, then removes it and their logs.
  */
 async removeProject(projectId: Id) : Promise<Result<null, CommandError>> {
     try {
@@ -306,20 +293,18 @@ async serviceRelations(serviceId: Id) : Promise<Result<ServiceRelations, Command
 }
 },
 /**
- * Suggestions for a folder being added as a Project, scanned where it
- * will run.
+ * Suggestions for a folder, scanned on this machine.
  */
-async scanFolder(folder: ProjectFolder) : Promise<Result<ServiceSuggestion[], CommandError>> {
+async scanFolder(path: string) : Promise<Result<ServiceSuggestion[], CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("scan_folder", { folder }) };
+    return { status: "ok", data: await TAURI_INVOKE("scan_folder", { path }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
 /**
- * Suggestions for an existing Project, where it runs, without what its
- * Services cover.
+ * Suggestions for an existing Project, without what its Services cover.
  */
 async scanProject(projectId: Id) : Promise<Result<ServiceSuggestion[], CommandError>> {
     try {
@@ -368,13 +353,12 @@ async readProjectFile(file: string) : Promise<Result<ImportPreview, CommandError
 }
 },
 /**
- * Imports the Project file into `folder`. On Replace, Services the file no
- * longer has are stopped first, and their logs removed after; all of them
- * if the Project moves to another Execution Target.
+ * Imports the Project file. On Replace, Services the file no longer has are
+ * stopped first, and their logs removed after.
  */
-async importProject(file: string, folder: ProjectFolder, choice: ImportChoice | null) : Promise<Result<Project, CommandError>> {
+async importProject(file: string, choice: ImportChoice | null) : Promise<Result<Project, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("import_project", { file, folder, choice }) };
+    return { status: "ok", data: await TAURI_INVOKE("import_project", { file, choice }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -392,18 +376,16 @@ async exportProject(projectId: Id, file: string) : Promise<Result<null, CommandE
 }
 },
 /**
- * A Project's folder, starting in `start` when it exists.
+ * A folder, starting in `start` when it exists.
  */
-async chooseFolder(start: string | null) : Promise<ProjectFolder | null> {
+async chooseFolder(start: string | null) : Promise<string | null> {
     return await TAURI_INVOKE("choose_folder", { start });
 },
 /**
- * A folder for a Service's working directory, relative to the Project's
- * folder, e.g. `web` or `../shared`. `None` if it isn't where the Project
- * runs, or is on another drive.
+ * A Service's absolute working directory, starting in `start` when it exists.
  */
-async chooseWorkingDirectory(project: ProjectFolder) : Promise<string | null> {
-    return await TAURI_INVOKE("choose_working_directory", { project });
+async chooseWorkingDirectory(start: string | null) : Promise<string | null> {
+    return await TAURI_INVOKE("choose_working_directory", { start });
 },
 /**
  * A Project file to import.
@@ -412,7 +394,7 @@ async chooseProjectFile() : Promise<string | null> {
     return await TAURI_INVOKE("choose_project_file");
 },
 /**
- * Where to save the Project's file, named after its Key.
+ * Where to save the Project's file, named after it.
  */
 async chooseExportFile(projectId: Id) : Promise<Result<string | null, CommandError>> {
     try {
@@ -655,8 +637,7 @@ dependents: string[] }
 export type CommandError = { error: AppdError; message: string }
 export type CoreEvent = { kind: "library"; event: ProjectLibraryEvent } | 
 /**
- * A Service's state changed (Runs starting and ending show up here too),
- * or its Service was edited, which may change its URL.
+ * A Service's state changed (Runs starting and ending show up here too).
  */
 { kind: "status"; event: StatusView } | 
 /**
@@ -683,10 +664,6 @@ export type ExecutionTarget = { kind: "thisMachine" } |
  */
 export type Folder = 
 /**
- * The Project's root folder.
- */
-{ kind: "project"; projectId: Id } | 
-/**
  * The Service's working directory.
  */
 { kind: "service"; serviceId: Id }
@@ -699,26 +676,22 @@ export type FolderApp = "fileManager" | "terminal"
  */
 export type Id = string
 /**
- * What to do when the imported Key is taken.
+ * What to do when the imported Name is taken.
  */
 export type ImportChoice = "keepBoth" | "replace"
-export type ImportClash = { projectName: string; 
+export type ImportClash = { projectName: Key; 
 /**
- * The Key "Keep both" imports it under.
+ * The Name "Keep both" imports it under.
  */
 freeKey: Key; 
 /**
- * What Replace removes, e.g. "Web (running, stopped first)"; empty if nothing.
+ * What Replace removes, e.g. "web (running, stopped first)"; empty if nothing.
  */
 removed: string[] }
 /**
  * The review step of an import: what the file brings, read again on Import.
  */
-export type ImportPreview = { fileName: string; name: string; key: Key; 
-/**
- * The folder the file names; it may not exist here.
- */
-folder: ProjectFolder; folderExists: boolean; services: ImportedService[]; 
+export type ImportPreview = { fileName: string; name: Key; services: ImportedService[]; 
 /**
  * e.g. "2 project variables · profiles Development (active), Testing".
  */
@@ -728,7 +701,7 @@ environment: string | null;
  */
 secrets: ImportedSecret[]; 
 /**
- * The Project already using the file's Key, if any.
+ * The Project already using the file's Name, if any.
  */
 clash: ImportClash | null }
 export type ImportedSecret = { 
@@ -737,10 +710,10 @@ export type ImportedSecret = {
  */
 name: string; 
 /**
- * "project", the Service's name, or "profile Testing".
+ * "project", the Service's Key, or "profile Testing".
  */
 owner: string }
-export type ImportedService = { name: string; key: Key; workingDirectory: string; commandLine: string; port: number | null; isExcludedFromStartAll: boolean; dependencies: Key[] }
+export type ImportedService = { key: Key; workingDirectory: string; commandLine: string; port: number | null; isExcludedFromStartAll: boolean; dependencies: Key[] }
 /**
  * The short, human-readable, stable handle of a Project or Service
  * (e.g. `my-saas`, `api`).
@@ -961,14 +934,10 @@ export type ProcessStartTime = { seconds: number; microseconds: number }
  */
 export type ProfileEdit = { profileId: Id | null; name: string; variables: VariableEdit[] }
 /**
- * One local development project, rooted at a folder on the developer's
- * machine, grouping the Services needed to work on it.
+ * One local project grouping the Services needed to work on it. Its `name`
+ * is its Key: unique app-wide, lowercase letters, digits and single hyphens.
  */
-export type Project = { id: Id; name: string; key: Key; 
-/**
- * Absolute path of the Project's root folder, on its Execution Target.
- */
-path: string; 
+export type Project = { id: Id; name: Key; 
 /**
  * Where its Services run. Left out of the file for this machine.
  */
@@ -990,6 +959,23 @@ export type ProjectFileProblem = { kind: "expectedKeyValue" } | { kind: "unexpec
  */
 { kind: "unsupportedYaml"; detail: string } | { kind: "duplicate" } | { kind: "missing" } | { kind: "unknownField" } | { kind: "expected"; detail: ValueKind } | 
 /**
+ * A Compose-style environment list item that isn't `NAME=value`.
+ */
+{ kind: "expectedAssignment" } | 
+/**
+ * More than one entry under `ports`; appd Services have one Port.
+ */
+{ kind: "multiplePorts" } | 
+/**
+ * A `ports` entry that publishes to a different port, or UDP, which
+ * appd can't express for a process running directly on this machine.
+ */
+{ kind: "unsupportedPortMapping"; detail: string } | 
+/**
+ * A `depends_on` mapping condition other than Compose's three.
+ */
+{ kind: "unknownCondition"; detail: string } | 
+/**
  * A `depends_on` Key that no Service of the file has.
  */
 { kind: "unknownDependency"; detail: string } | 
@@ -1001,10 +987,6 @@ export type ProjectFileProblem = { kind: "expectedKeyValue" } | { kind: "unexpec
  * The value breaks an editor's rule (Key, port, URL, cycle, …).
  */
 { kind: "invalid"; detail: AppdError }
-/**
- * A Project's folder: the Execution Target it runs on, and its path there.
- */
-export type ProjectFolder = { target: ExecutionTarget; path: string }
 /**
  * A change to the Project Configuration, tagged with the Origin that caused it.
  */
@@ -1058,14 +1040,11 @@ portChange: PortChange | null;
  * Whether the Run became Running because its Port did not accept
  * connections in time; cleared once it does.
  */
-isPortUnresponsive: boolean; 
-/**
- * The first local URL the Run printed (`0.0.0.0` shown as `localhost`).
- */
-detectedUrl: string | null }
+isPortUnresponsive: boolean }
 /**
  * What a Run's process tree used at one moment. CPU use needs two samples,
- * so each call to `ServiceManager::run_stats` is given the previous one.
+ * so each call to `ServiceManager::run_stats` (or
+ * [`sample_process_group`]) is given the previous one.
  */
 export type RunStats = { runId: Id; 
 /**
@@ -1098,9 +1077,9 @@ cpuPercent: number | null }
  * The command line is run through the user's login shell, so
  * there is no separate arguments field.
  */
-export type Service = { id: Id; name: string; key: Key; 
+export type Service = { id: Id; key: Key; 
 /**
- * Relative to the Project's path; `.` is the Project root.
+ * Absolute path of the directory the command runs in.
  */
 workingDirectory: string; commandLine: string; 
 /**
@@ -1126,10 +1105,6 @@ isExcludedFromStartAll?: boolean;
  */
 port?: number | null; 
 /**
- * Where to open the Service, e.g. `http://localhost:3000/admin`.
- */
-url?: string | null; 
-/**
  * A command line run first, in the same shell, so what it sets (`nvm
  * use`, `source env.sh`) applies to the command. If it fails, the
  * command doesn't run and the Run is Failed.
@@ -1143,15 +1118,11 @@ restartTime?: string | null }
 /**
  * The Service editor's fields.
  */
-export type ServiceEdit = { name: string; key: string; workingDirectory: string; commandLine: string; 
+export type ServiceEdit = { key: string; workingDirectory: string; commandLine: string; 
 /**
  * As typed; empty for none.
  */
-port: string; 
-/**
- * Empty for none.
- */
-url: string; variables: VariableEdit[]; dependencies: Id[]; isExcludedFromStartAll: boolean; 
+port: string; variables: VariableEdit[]; dependencies: Id[]; isExcludedFromStartAll: boolean; 
 /**
  * Empty for none.
  */
@@ -1170,7 +1141,7 @@ export type ServiceRelations = {
  */
 cycles: Cycle[]; 
 /**
- * The names of the Services that depend on it.
+ * The Keys of the Services that depend on it.
  */
 dependents: string[] }
 /**
@@ -1259,8 +1230,7 @@ statuses: StatusView[]; projectStates: ProjectState[] }
  */
 export type Span = { text: string; style: TextStyle }
 /**
- * A Service's status with the message of its Run's failure, if any, and
- * where Open in Browser goes (`Service::url_to_open`).
+ * A Service's status with the message of its Run's failure, if any.
  */
 export type StatusView = ({ serviceId: Id; state: ServiceState; run: Run | null; 
 /**
@@ -1273,11 +1243,11 @@ awaitedDependencies: Id[];
  * (command line, working directory, variables, Port) differs from what
  * a start would use now. Nothing restarts on its own.
  */
-isRestartNeeded: boolean }) & { failureMessage: string | null; urlToOpen: string | null }
+isRestartNeeded: boolean }) & { failureMessage: string | null }
 /**
  * A reviewed Suggestion to add, as edited.
  */
-export type SuggestionEdit = { name: string; key: string; workingDirectory: string; commandLine: string; 
+export type SuggestionEdit = { key: string; workingDirectory: string; commandLine: string; 
 /**
  * As typed; empty for none.
  */

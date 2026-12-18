@@ -12,20 +12,16 @@ use std::time::SystemTime;
 use engine::{Orphan, ProjectLibrary, RunRegistry, default_storage_root};
 
 use crate::resolve;
-use crate::terminal::{Terminal, abbreviated, duration};
+use crate::terminal::{Terminal, duration};
 
 pub fn run(library: &ProjectLibrary, query: &str, terminal: &Terminal) -> Result<(), String> {
     let project = resolve::project(&library.projects(), query)?;
-    terminal.print(&format!(
-        "{} {}",
-        terminal.bold(&project.name),
-        terminal.dim(&format!("({}) · {}", project.key, abbreviated(&project.path)))
-    ));
+    terminal.print(terminal.bold(project.name.as_str()).as_str());
     let runs = live_runs(&default_storage_root());
-    let header = ["SERVICE", "NAME", "STATE", "PORT", "PID", "UP"].map(String::from).to_vec();
+    let header = ["SERVICE", "STATE", "PORT", "PID", "UP"].map(String::from).to_vec();
     let rows = project.services.iter().map(|service| {
         let port = service.port.map(|port| port.to_string()).unwrap_or_default();
-        let mut row = vec![service.key.to_string(), service.name.clone()];
+        let mut row = vec![service.key.to_string()];
         match runs.iter().find(|run| run.service_id == service.id) {
             Some(run) => {
                 let up = SystemTime::now().duration_since(run.started_at).unwrap_or_default();

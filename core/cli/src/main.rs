@@ -3,10 +3,15 @@
 //! through the core it shares with the app (`appd daemon`).
 
 mod arguments;
+mod detached;
+mod hold;
+mod lifecycle;
 mod logs;
 mod projects;
+mod ps;
 mod resolve;
 mod signals;
+mod stats;
 mod status;
 mod terminal;
 mod up;
@@ -50,10 +55,19 @@ fn run(command: Command, terminal: &Terminal) -> Result<ExitCode, String> {
         Command::Help => terminal.print(arguments::USAGE),
         Command::Version => terminal.print(&format!("appd {}", engine::VERSION)),
         Command::Projects => projects::run(&open()?, terminal),
+        Command::Ps { project, all } => ps::run(&open()?, project.as_deref(), all, terminal)?,
         Command::Status { project } => status::run(&open()?, &project, terminal)?,
+        Command::Stats { project, services, no_stream } => {
+            stats::run(&open()?, project.as_deref(), &services, no_stream, terminal)?
+        }
         Command::Logs { project, service } => logs::run(&open()?, &project, service.as_deref(), terminal)?,
+        Command::Start { project, services } => lifecycle::start(&open()?, &project, &services, terminal)?,
+        Command::Stop { project, services } => lifecycle::stop(&open()?, &project, &services, terminal)?,
+        Command::Restart { project, services } => lifecycle::restart(&open()?, &project, &services, terminal)?,
         Command::Up { project, services } => return up::run(open()?, &project, &services, terminal),
+        Command::Down { project } => lifecycle::down(&open()?, project.as_deref(), terminal)?,
         Command::Daemon { storage_root } => engine::remote::shared::run(storage_root.as_ref())?,
+        Command::Hold { project, services } => return hold::run(open()?, &project, &services),
     }
     Ok(ExitCode::SUCCESS)
 }

@@ -111,7 +111,7 @@ async fn blocked_start(core: &Core, status: &ServiceStatus) -> CommandResult<Opt
         port,
         holder: owner.map(|owner| ListenerDetails::new(project.execution_target.clone(), *owner, &projects)),
         next_free_port,
-        dependents: project.dependents(service_id).iter().map(|service| service.name.clone()).collect(),
+        dependents: project.dependents(service_id).iter().map(|service| service.key.to_string()).collect(),
     }))
 }
 
@@ -129,13 +129,9 @@ mod tests {
         // This test process holds the port, so it is a holder appd won't stop.
         let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = socket.local_addr().unwrap().port();
-        let web =
-            NewService { port: Some(port.into()), ..NewService::new("Web", Key::new("web").unwrap(), "sleep 30") };
-        let worker = NewService::new("Worker", Key::new("worker").unwrap(), "sleep 30");
-        let project = core
-            .library
-            .add_project("Shop", Key::new("shop").unwrap(), &root.to_string_lossy(), vec![web, worker], Origin::Cli)
-            .unwrap();
+        let web = NewService { port: Some(port.into()), ..NewService::new(Key::new("web").unwrap(), "sleep 30") };
+        let worker = NewService::new(Key::new("worker").unwrap(), "sleep 30");
+        let project = core.library.add_project(Key::new("shop").unwrap(), vec![web, worker], Origin::Cli).unwrap();
         let (web, worker) = (&project.services[0], &project.services[1]);
         let changes = ServiceChanges { dependencies: Some(vec![web.id]), ..Default::default() };
         core.library.edit_service(worker.id, changes, Origin::Cli).unwrap();
@@ -146,7 +142,7 @@ mod tests {
         assert_eq!(blocked.port, port);
         let next = blocked.next_free_port.expect("a free port above it");
         assert!(next > port && next <= port + 100);
-        assert_eq!(blocked.dependents, ["Worker"]);
+        assert_eq!(blocked.dependents, ["worker"]);
         let holder = blocked.holder.expect("this process holds it");
         assert_eq!(holder.listener.pid, std::process::id() as i32);
         assert_eq!(holder.reason_not_stoppable, Some(AppdError::ListenerIsAppd.message()));

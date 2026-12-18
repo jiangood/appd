@@ -139,9 +139,7 @@ mod tests {
             std::fs::create_dir_all(&folder).unwrap();
             let library = Arc::new(ProjectLibrary::open(root.path()).unwrap());
             let logs = Arc::new(LogStore::new(root.path()));
-            let project = library
-                .add_project("App", crate::Key::new("app").unwrap(), folder.to_str().unwrap(), vec![], Origin::Cli)
-                .unwrap();
+            let project = library.add_project(crate::Key::new("app").unwrap(), vec![], Origin::Cli).unwrap();
             let base_environment = if cfg!(windows) {
                 std::env::vars().collect::<BTreeMap<_, _>>()
             } else {
@@ -170,7 +168,7 @@ mod tests {
         }
 
         fn add(&self, key: &str, restart_time: Option<&str>) -> Id {
-            let mut new = NewService::new("Web", crate::Key::new(key).unwrap(), SLEEPER);
+            let mut new = NewService::new(crate::Key::new(key).unwrap(), SLEEPER);
             new.restart_time = restart_time.map(String::from);
             self.library.add_service(self.project_id, new, vec![], vec![], Origin::Cli).unwrap().id
         }

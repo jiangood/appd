@@ -58,7 +58,6 @@ export const SHORTCUTS = {
   newService: { code: "KeyN", shift: true },
   startOrRestart: { code: "KeyR" },
   stop: { code: "Period" },
-  openUrl: { code: "KeyO", shift: true },
   startAll: { code: "KeyR", shift: true },
   stopAll: { code: "Period", shift: true },
   previousService: { code: "BracketLeft" },

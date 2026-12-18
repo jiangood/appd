@@ -26,7 +26,7 @@ export function Sidebar({ view, selection, onSelect }: Props) {
   const [search, setSearch] = useState("");
   const query = search.trim().toLowerCase();
   const matching = (projects: Project[]) =>
-    query ? projects.filter((p) => p.name.toLowerCase().includes(query) || p.key.includes(query)) : projects;
+    query ? projects.filter((p) => p.name.toLowerCase().includes(query)) : projects;
   const projects = matching(view.projects);
   const running = [...view.statuses.values()].filter((status) => isActive(status.state)).length;
   // Orca follows the selected row, as focus stays on the list.

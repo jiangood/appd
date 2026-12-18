@@ -13,7 +13,7 @@ fn long_grace() -> ServiceManagerOptions {
 }
 
 fn service(s: &Services, raw: &str, command_line: &str, dependencies: &[&Service], excluded: bool) -> Service {
-    let mut new = NewService::new(raw, key(raw), command_line);
+    let mut new = NewService::new(key(raw), command_line);
     new.is_excluded_from_start_all = excluded;
     s.add(new, vec![], dependencies.iter().map(|d| d.id).collect())
 }

@@ -261,8 +261,8 @@ impl<'a> Session<'a> {
                     .and_then(|run| Some((run.port?, run.port_change.as_ref()?)))
                     .map(|(port, change)| format!(" on port {port} instead of {}", change.configured_port))
                     .unwrap_or_default();
-                let url = service.url_to_open(run).map(|url| format!(" · {url}")).unwrap_or_default();
-                Some(format!("running{moved}{url}"))
+                let _ = service;
+                Some(format!("running{moved}"))
             }
             ServiceState::Failed => {
                 self.has_failure = true;

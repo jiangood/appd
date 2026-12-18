@@ -236,7 +236,15 @@ mod tests {
     fn a_record_whose_process_group_is_gone_is_not_an_orphan_and_is_removed() {
         let root = tempfile::tempdir().unwrap();
         // A pid that is not running: a process we started and reaped.
-        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let mut child = if cfg!(windows) {
+            let mut command = std::process::Command::new("cmd");
+            command.args(["/C", "exit", "0"]);
+            command
+        } else {
+            std::process::Command::new("true")
+        }
+        .spawn()
+        .unwrap();
         let pid = child.id() as i32;
         child.wait().unwrap();
         RunRegistry::new(root.path()).record(
@@ -395,7 +403,7 @@ mod tests {
             started_at: SystemTime::now(),
             start_time: ProcessStartTime { seconds: 0, microseconds: 0 },
         };
-        assert_eq!(orphan(projects[0].services[0].id).description(&projects), "My SaaS › API");
+        assert_eq!(orphan(projects[0].services[0].id).description(&projects), "my-saas › api");
         assert_eq!(orphan(Id::new()).description(&projects), "A removed service (process group 4242)");
     }
 }

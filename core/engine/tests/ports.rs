@@ -21,8 +21,6 @@ mod commands {
 
     pub const LISTENER_NAME: &str = "nc";
     pub const SLEEPING: &str = "sleep 1000";
-    pub const PRINTING_URLS: &str =
-        r"printf '\033[32mLocal:\033[0m http://0.0.0.0:5173/\n'; echo http://localhost:9999; exec sleep 1000";
 
     /// Listens on `port` (a number or `$PORT`) until stopped.
     pub fn listening(port: &str) -> String {
@@ -53,7 +51,6 @@ mod commands {
 
     pub const LISTENER_NAME: &str = "python.exe";
     pub const SLEEPING: &str = r#"python -c "import time; time.sleep(1000)""#;
-    pub const PRINTING_URLS: &str = r#"python -u -c "print('\x1b[32mLocal:\x1b[0m http://0.0.0.0:5173/'); print('http://localhost:9999'); import time; time.sleep(1000)""#;
 
     fn listen_py() -> String {
         format!(r#"python "{}\tests\fixtures\listen.py""#, env!("CARGO_MANIFEST_DIR"))
@@ -89,7 +86,7 @@ fn port_options(port_timeout: Duration) -> ServiceManagerOptions {
 }
 
 fn with_port(s: &Services, raw: &str, command_line: &str, port: Option<u16>, deps: &[&Service]) -> Service {
-    let mut new = NewService::new(raw, key(raw), command_line);
+    let mut new = NewService::new(key(raw), command_line);
     new.port = port.map(i64::from);
     s.add(new, vec![], deps.iter().map(|d| d.id).collect())
 }
@@ -203,30 +200,13 @@ async fn the_command_gets_the_port_as_port_overriding_a_service_variable() {
     let s = Services::new();
     let marker = s.fixture.path().join("port.txt");
     let port = free_port();
-    let mut web = NewService::new("Web", key("web"), writing_port_then_sleeping(&marker));
+    let mut web = NewService::new(key("web"), writing_port_then_sleeping(&marker));
     web.port = Some(i64::from(port));
     let service = s.add(web, VariableInput::plain_all([("PORT", "1")]), vec![]);
     s.manager.start(service.id, None, Origin::MainWindow).await.unwrap();
     wait_until(|| std::fs::read_to_string(&marker).is_ok_and(|text| text.ends_with('\n'))).await;
 
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), format!("{port}\n"));
-    s.manager.stop(service.id, Origin::MainWindow).await.unwrap();
-}
-
-// MARK: URLs
-
-#[tokio::test(flavor = "multi_thread")]
-async fn remembers_the_first_local_url_a_run_prints() {
-    let s = Services::new();
-    let service = s.service(PRINTING_URLS);
-    let (_, mut events) = s.manager.subscribe();
-    s.manager.start(service.id, None, Origin::MainWindow).await.unwrap();
-
-    let seen =
-        statuses_until(&mut events, service.id, |s| s.run.as_ref().is_some_and(|r| r.detected_url.is_some())).await;
-    let run = seen.last().unwrap().run.clone().unwrap();
-    assert_eq!(run.detected_url.as_deref(), Some("http://localhost:5173/"));
-    assert_eq!(service.url_to_open(Some(&run)).as_deref(), Some("http://localhost:5173/"));
     s.manager.stop(service.id, Origin::MainWindow).await.unwrap();
 }
 
@@ -260,7 +240,11 @@ async fn discovers_a_listeners_command_ports_and_working_directory_unmanaged_out
 async fn a_listener_working_inside_a_projects_folder_belongs_to_that_project() {
     let s = Services::new();
     let port = free_port();
-    let subfolder = s.project_folder().join("web");
+    let folder = s.project_folder();
+    let mut service = NewService::new(engine::Key::new("svc").unwrap(), "sleep 1000");
+    service.working_directory = folder.to_string_lossy().into_owned();
+    s.add(service, vec![], vec![]);
+    let subfolder = folder.join("web");
     std::fs::create_dir_all(&subfolder).unwrap();
     let tree = listen(&s, port, &subfolder, None).await;
 

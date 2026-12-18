@@ -4,12 +4,10 @@ import {
   type ImportedService,
   type ImportPreview,
   type Project,
-  type ProjectFolder,
 } from "../bindings";
 import { editorCommands, type MachineRef } from "../editing";
-import { directoryLabel } from "../editors";
 import { closeSheet } from "../ui";
-import { Field, FieldHint, FolderField, FormCard, FormSheet, cardRow } from "./Form";
+import { Field, FieldHint, FormCard, FormSheet, cardRow } from "./Form";
 import { ImportIcon, LockIcon } from "./Icons";
 import { serviceColor } from "./ServicesColumn";
 import styles from "./ImportProjectForm.module.css";
@@ -17,38 +15,28 @@ import styles from "./ImportProjectForm.module.css";
 type Props = {
   file: string;
   preview: ImportPreview;
-  /** The Machine the file is on, and the Project goes to, when it isn't this computer. */
+  /** The Machine the project goes to, when it isn't this computer. */
   machine?: MachineRef;
   onImported: (project: Project) => void;
 };
 
 /**
- * The review step of Import Project…: where the Project's folder is on this
- * computer, what to do if its Key is taken, and what the file brings
- * (Services, environment, and the Secrets that still need values). Nothing
- * is saved until Import or Replace.
+ * The review step of Import Project…: what to do if its Name is taken, and
+ * what the file brings (Services, environment, and the Secrets that still
+ * need values). Nothing is saved until Import or Replace.
  */
 export function ImportProjectForm({ file, preview, machine, onImported }: Props) {
   const editor = editorCommands(machine ?? null);
-  const [folder, setFolder] = useState<ProjectFolder>(preview.folder);
-  const [folderExists, setFolderExists] = useState(preview.folderExists);
   const [choice, setChoice] = useState<ImportChoice>("keepBoth");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const { clash } = preview;
   const isReplacing = clash !== null && choice === "replace";
 
-  const chooseFolder = async () => {
-    const chosen = await editor.chooseFolder(folderExists ? folder.path : null);
-    if (chosen === null) return;
-    setFolder(chosen);
-    setFolderExists(true);
-  };
-
   const save = async () => {
     setIsSaving(true);
     setError(null);
-    const result = await editor.importProject(file, folder, clash ? choice : null);
+    const result = await editor.importProject(file, clash ? choice : null);
     setIsSaving(false);
     if (result.status === "error") return setError(result.error.message);
     closeSheet();
@@ -66,32 +54,18 @@ export function ImportProjectForm({ file, preview, machine, onImported }: Props)
           {machine && ` on ${machine.name}`}
         </>
       }
-      hint={!folderExists ? null : isReplacing ? `Replaces “${clash.projectName}”` : "↩ to import"}
+      hint={isReplacing ? `Replaces “${clash.projectName}”` : "↩ to import"}
       error={error}
       primaryTitle={isReplacing ? "Replace" : "Import"}
-      isPrimaryDisabled={!folderExists || isSaving}
+      isPrimaryDisabled={isSaving}
       width={600}
       onCancel={closeSheet}
       onSubmit={() => void save()}
     >
-      <Field
-        title="Folder"
-        hint={folderExists ? null : `This folder isn’t on ${machine?.name ?? "this computer"}. Choose where the project is.`}
-      >
-        {(id) => (
-          <FolderField
-            id={id}
-            path={folder.path}
-            target={folder.target}
-            machine={machine?.name}
-            onChoose={() => void chooseFolder()}
-          />
-        )}
-      </Field>
       {clash && (
-        <Field title="Key" note={`“${preview.key}” is already used by ${clash.projectName}`} hint={replacementHint}>
+        <Field title="Name" note={`“${preview.name}” is already used by ${clash.projectName}`} hint={replacementHint}>
           {() => (
-            <div className={styles.choices} role="radiogroup" aria-label={`Key “${preview.key}” is already used by ${clash.projectName}`}>
+            <div className={styles.choices} role="radiogroup" aria-label={`Name “${preview.name}” is already used by ${clash.projectName}`}>
               <label className={styles.choice}>
                 <input type="radio" name="keyClash" checked={choice === "keepBoth"} onChange={() => setChoice("keepBoth")} />
                 Keep both: import as <span className="mono">{clash.freeKey}</span>
@@ -143,19 +117,18 @@ export function ImportProjectForm({ file, preview, machine, onImported }: Props)
   );
 }
 
-/** One Service of the file: its colour, name, Key, `./dir $ command`, Port and what it depends on. */
+/** One Service of the file: its colour, name, `dir $ command`, Port and what it depends on. */
 function ImportedServiceRow({ service, color }: { service: ImportedService; color: string }) {
   return (
     <div className={`${styles.service} ${cardRow}`} style={{ "--service": color } as CSSProperties}>
       <span className={styles.swatch} aria-hidden="true" />
       <div className={styles.text}>
         <div className={styles.title}>
-          <span className={styles.name}>{service.name}</span>
-          <span className="mono secondary">{service.key}</span>
+          <span className={styles.name}>{service.key}</span>
           {service.isExcludedFromStartAll && <span className={styles.tertiary}>not in Start All</span>}
         </div>
         <div className={`${styles.commandLine} mono secondary`}>
-          {directoryLabel(service.workingDirectory)} $ {service.commandLine}
+          {service.workingDirectory} $ {service.commandLine}
         </div>
         {service.dependencies.length > 0 && (
           <div className="secondary">after {service.dependencies.join(", ")}</div>

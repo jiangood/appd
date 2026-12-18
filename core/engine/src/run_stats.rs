@@ -10,7 +10,8 @@ use crate::Id;
 use crate::process::TreeUsage;
 
 /// What a Run's process tree used at one moment. CPU use needs two samples,
-/// so each call to `ServiceManager::run_stats` is given the previous one.
+/// so each call to `ServiceManager::run_stats` (or
+/// [`sample_process_group`]) is given the previous one.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -55,6 +56,14 @@ impl RunStats {
     }
 }
 
+/// Samples the live process tree of a Run recorded by any appd session, as
+/// `appd stats` does from outside the core that owns it. `previous` is the
+/// last sample of the same Run, for CPU use. Blocking.
+pub fn sample_process_group(run_id: Id, process_group_id: i32, previous: Option<&RunStats>) -> RunStats {
+    let usage = crate::process::group_usage(process_group_id);
+    RunStats::new(run_id, usage, sampling_clock(), previous)
+}
+
 /// Time on a monotonic clock that started with the first sample.
 pub(crate) fn sampling_clock() -> Duration {
     static START: OnceLock<Instant> = OnceLock::new();
@@ -90,5 +99,17 @@ mod tests {
         let first = RunStats::new(Id::new(), usage(0), Duration::from_secs(10), None);
         assert_eq!(RunStats::new(Id::new(), usage(500), Duration::from_secs(11), Some(&first)).cpu_percent, None);
         assert_eq!(RunStats::new(first.run_id, usage(500), Duration::from_secs(10), Some(&first)).cpu_percent, None);
+    }
+
+    #[test]
+    fn samples_the_live_process_group_of_another_session() {
+        let pid = std::process::id() as i32;
+        let first = sample_process_group(Id::new(), pid, None);
+        assert!(first.process_count >= 1);
+        assert!(first.memory_bytes > 0);
+        assert_eq!(first.cpu_percent, None);
+        let second = sample_process_group(first.run_id, pid, Some(&first));
+        assert!(second.sampled_at_microseconds >= first.sampled_at_microseconds);
+        assert!(second.cpu_percent.is_some());
     }
 }

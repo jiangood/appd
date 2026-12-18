@@ -81,8 +81,8 @@ export function rowSummary(project: Project, service: Service, status: StatusVie
   if (isManual(service, status)) return "Manual";
   if (status.isRestartNeeded) return `${statusSummary(status)} · restart to apply`;
   if (status.state === "starting" && status.awaitedDependencies.length > 0) {
-    const names = status.awaitedDependencies.flatMap((id) => project.services.find((s) => s.id === id)?.name ?? []);
-    if (names.length > 0) return `Waiting for ${listFormat.format(names)}…`;
+    const keys = status.awaitedDependencies.flatMap((id) => project.services.find((s) => s.id === id)?.key ?? []);
+    if (keys.length > 0) return `Waiting for ${listFormat.format(keys)}…`;
   }
   return statusSummary(status);
 }
@@ -114,7 +114,7 @@ export function serviceRowLabel(
   metrics?: string,
 ): string {
   const summary = withState(status.state, spoken(rowSummary(project, service, status)));
-  const parts = [service.name, summary];
+  const parts = [service.key, summary];
   if (port != null && !summary.includes(`port ${port}`)) parts.push(`port ${port}`);
   parts.push(service.commandLine);
   if (metrics) parts.push(metrics);
@@ -167,9 +167,9 @@ export function terminationSummary(termination: Termination): string {
 /** The failure banner's title, e.g. "Worker exited with code 1", or the typed reason. */
 export function failureTitle(service: Service, run: Run, failureMessage: string | null): string {
   if (failureMessage) return failureMessage;
-  if (run.termination?.kind === "exited") return `${service.name} exited with code ${run.termination.code}`;
-  if (run.termination?.kind === "signaled") return `${service.name} was ended by ${signalName(run.termination.signal)}`;
-  return `${service.name} failed`;
+  if (run.termination?.kind === "exited") return `${service.key} exited with code ${run.termination.code}`;
+  if (run.termination?.kind === "signaled") return `${service.key} was ended by ${signalName(run.termination.signal)}`;
+  return `${service.key} failed`;
 }
 
 /** How long a Run that ended ran, e.g. "after 1.2s", "after 3m 5s". */

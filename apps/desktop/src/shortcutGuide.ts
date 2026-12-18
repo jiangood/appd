@@ -44,7 +44,6 @@ export function shortcutGuide(): GuideGroup[][] {
         entries: [
           entry("Start or Restart", SHORTCUTS.startOrRestart),
           entry("Stop", SHORTCUTS.stop),
-          entry("Open URL", SHORTCUTS.openUrl),
           entry("New Service", SHORTCUTS.newService),
         ],
       },

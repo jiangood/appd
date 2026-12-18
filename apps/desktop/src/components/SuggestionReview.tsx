@@ -3,13 +3,11 @@ import {
   type Dispatch,
   type SetStateAction,
   useEffect,
-  useRef,
   useState,
 } from "react";
 import {
   commands,
   type Project,
-  type ProjectFolder,
   type Service,
 } from "../bindings";
 import { editorCommands, type MachineRef, onMachine } from "../editing";
@@ -24,7 +22,6 @@ import {
   suggestionDrafts,
   suggestionEdits,
 } from "../editors";
-import { projectFolder } from "../targets";
 import { closeSheet } from "../ui";
 import {
   ChipList,
@@ -48,8 +45,6 @@ type Props = {
   drafts: SuggestionDraft[];
   setDrafts: Dispatch<SetStateAction<SuggestionDraft[]>>;
   isScanning: boolean;
-  /** The Project's folder, where working directories are chosen. */
-  project: ProjectFolder;
   /** The Machine the folder is on, when it isn't this computer. */
   machine?: MachineRef;
   /**
@@ -70,7 +65,6 @@ export function SuggestionReview({
   drafts,
   setDrafts,
   isScanning,
-  project,
   machine,
   existingServices = [],
   emptyMessage,
@@ -103,7 +97,7 @@ export function SuggestionReview({
       const isOn = draft.startsAfterServices.includes(service.key);
       return {
         id: service.id,
-        name: service.name,
+        name: service.key,
         key: service.key,
         color: serviceColor(index),
         isOn,
@@ -120,7 +114,7 @@ export function SuggestionReview({
       .filter((other) => other.id !== draft.id)
       .map((other) => ({
         id: String(other.id),
-        name: other.name,
+        name: other.key,
         key: other.key,
         color: color(other),
         isOn: draft.startsAfter.includes(other.id),
@@ -158,7 +152,6 @@ export function SuggestionReview({
           key={draft.id}
           draft={draft}
           color={color(draft)}
-          project={project}
           machine={machine}
           isExpanded={merging === null && expandedId === draft.id}
           onToggleExpanded={() =>
@@ -298,7 +291,6 @@ type StartsAfterOption = {
 type RowProps = {
   draft: SuggestionDraft;
   color: string;
-  project: ProjectFolder;
   machine?: MachineRef;
   isExpanded: boolean;
   onToggleExpanded: () => void;
@@ -318,7 +310,6 @@ function SuggestionRow(props: RowProps) {
   const {
     draft,
     color,
-    project,
     isExpanded,
     onToggleExpanded,
     onChange,
@@ -326,18 +317,10 @@ function SuggestionRow(props: RowProps) {
     isPickedToMerge,
   } = props;
   const port = /^\d+$/.test(draft.port.trim()) ? draft.port.trim() : null;
-  const latestName = useRef(draft.name);
-  const setName = (name: string) => {
-    latestName.current = name;
-    onChange({ name });
-    if (!draft.isKeyEdited) {
-      void commands.keyFromName(name).then((key) => {
-        if (latestName.current === name) onChange({ key });
-      });
-    }
-  };
   const chooseDirectory = async () => {
-    const workingDirectory = await editorCommands(props.machine ?? null).chooseWorkingDirectory(project);
+    const workingDirectory = await editorCommands(props.machine ?? null).chooseWorkingDirectory(
+      draft.workingDirectory || null,
+    );
     if (workingDirectory !== null) onChange({ workingDirectory });
   };
   const after = draft.isChecked
@@ -357,7 +340,7 @@ function SuggestionRow(props: RowProps) {
           type="checkbox"
           className={styles.checkbox}
           checked={isMerging ? isPickedToMerge : draft.isChecked}
-          aria-label={isMerging ? `Merge ${draft.name}` : `Add ${draft.name}`}
+          aria-label={isMerging ? `Merge ${draft.key}` : `Add ${draft.key}`}
           onChange={(event) =>
             isMerging
               ? props.onPickToMerge(event.target.checked)
@@ -374,11 +357,10 @@ function SuggestionRow(props: RowProps) {
           }
         >
           <div className={styles.title}>
-            <span className={styles.name}>{draft.name}</span>
-            <span className="mono secondary">{draft.key}</span>
+            <span className={styles.name}>{draft.key}</span>
             {after.length > 0 && (
               <span className={styles.tertiary}>
-                after {after.map((other) => other.name).join(", ")}
+                after {after.map((other) => other.key).join(", ")}
               </span>
             )}
           </div>
@@ -392,7 +374,7 @@ function SuggestionRow(props: RowProps) {
             type="button"
             className={`iconButton ${styles.expand}`}
             aria-expanded={isExpanded}
-            aria-label={isExpanded ? "Close Editor" : `Edit ${draft.name}`}
+            aria-label={isExpanded ? "Close Editor" : `Edit ${draft.key}`}
             onClick={onToggleExpanded}
           >
             <ChevronIcon
@@ -405,25 +387,15 @@ function SuggestionRow(props: RowProps) {
       {isExpanded && (
         <div className={styles.editor}>
           <FieldRow>
-            <Field title="Name">
-              {(id) => (
-                <TextField
-                  id={id}
-                  value={draft.name}
-                  onChange={setName}
-                  placeholder="Web"
-                  autoFocus
-                />
-              )}
-            </Field>
-            <Field title="Key" width={140}>
+            <Field title="Key">
               {(id) => (
                 <TextField
                   id={id}
                   value={draft.key}
-                  onChange={(key) => onChange({ key, isKeyEdited: true })}
+                  onChange={(key) => onChange({ key })}
                   placeholder="web"
                   isMonospaced
+                  autoFocus
                 />
               )}
             </Field>
@@ -461,7 +433,7 @@ function SuggestionRow(props: RowProps) {
               }
             >
               {() => (
-                <ChipList label={`${draft.name} starts after`}>
+                <ChipList label={`${draft.key} starts after`}>
                   {startsAfter.map((other) => (
                     <ChipToggle
                       key={other.id}
@@ -471,7 +443,7 @@ function SuggestionRow(props: RowProps) {
                       isDisabled={other.isCycle && !other.isOn}
                       help={
                         other.isCycle
-                          ? `${other.name} already starts after ${draft.name}.`
+                          ? `${other.name} already starts after ${draft.key}.`
                           : other.key
                       }
                       onChange={other.onChange}
@@ -545,7 +517,7 @@ export function DetectServicesForm({
     <FormSheet
       icon={<DetectIcon size={15} />}
       title={`Detect Services${onMachine(machine)}`}
-      subtitle={<ProjectContext name={project.name} path={project.path} machine={machine?.name} />}
+      subtitle={<ProjectContext name={project.name} machine={machine?.name} />}
       hint={count === 0 ? null : "↩ to add"}
       error={error}
       primaryTitle={
@@ -562,7 +534,6 @@ export function DetectServicesForm({
         drafts={drafts}
         setDrafts={setDrafts}
         isScanning={isScanning}
-        project={projectFolder(project)}
         machine={machine}
         existingServices={project.services}
         emptyMessage="Nothing new found. Services this project already runs aren’t suggested again."

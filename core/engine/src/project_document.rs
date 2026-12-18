@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::paths::abbreviate_tilde;
 use crate::yaml::{YamlEntry, YamlKind, YamlValue, write_scalar};
 use crate::{AppdError, ExecutionTarget, Id, Key, Project, Service, Variables, validate};
 
@@ -15,13 +14,10 @@ use crate::{AppdError, ExecutionTarget, Id, Key, Project, Service, Variables, va
 ///
 /// A document read from YAML is validated with the editors' rules, so
 /// [`ProjectLibrary::import_project`](crate::ProjectLibrary::import_project)
-/// only fails on what changed since: the path the user picked, or a Key that
-/// became taken.
+/// only fails on what changed since: a name that became taken.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectDocument {
-    name: String,
-    key: Key,
-    path: String,
+    name: Key,
     execution_target: ExecutionTarget,
     variables: Variables,
     services: Vec<DocumentService>,
@@ -33,13 +29,11 @@ pub struct ProjectDocument {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DocumentService {
-    pub name: String,
     pub key: Key,
-    /// Relative to the Project's path; `.` is the Project root.
+    /// Absolute path of the directory the command runs in.
     pub working_directory: String,
     pub command_line: String,
     pub port: Option<u16>,
-    pub url: Option<String>,
     pub is_excluded_from_start_all: bool,
     pub run_before: Option<String>,
     pub restart_time: Option<String>,
@@ -60,20 +54,16 @@ impl From<&Project> for ProjectDocument {
     fn from(project: &Project) -> ProjectDocument {
         ProjectDocument {
             name: project.name.clone(),
-            key: project.key.clone(),
-            path: project.path.clone(),
             execution_target: project.execution_target.clone(),
             variables: project.variables.clone(),
             services: project
                 .services
                 .iter()
                 .map(|service| DocumentService {
-                    name: service.name.clone(),
                     key: service.key.clone(),
                     working_directory: service.working_directory.clone(),
                     command_line: service.command_line.clone(),
                     port: service.port,
-                    url: service.url.clone(),
                     is_excluded_from_start_all: service.is_excluded_from_start_all,
                     run_before: service.run_before.clone(),
                     restart_time: service.restart_time.clone(),
@@ -96,23 +86,8 @@ impl From<&Project> for ProjectDocument {
 }
 
 impl ProjectDocument {
-    pub fn name(&self) -> &str {
+    pub fn name(&self) -> &Key {
         &self.name
-    }
-
-    pub fn key(&self) -> &Key {
-        &self.key
-    }
-
-    /// The absolute path of the Project's folder.
-    pub fn path(&self) -> &str {
-        &self.path
-    }
-
-    /// Points the import elsewhere, e.g. where the folder is on this
-    /// machine. Validated on import.
-    pub fn set_path(&mut self, path: impl Into<String>) {
-        self.path = path.into();
     }
 
     /// Where the Project's Services run; a file read from YAML is on this
@@ -121,8 +96,7 @@ impl ProjectDocument {
         &self.execution_target
     }
 
-    /// Runs the import on another Execution Target. Validated on import,
-    /// with the path.
+    /// Runs the import on another Execution Target. Validated on import.
     pub fn set_execution_target(&mut self, target: ExecutionTarget) {
         self.execution_target = target;
     }
@@ -149,23 +123,12 @@ impl ProjectDocument {
     /// The Project file. Fields with their default value are left out, and
     /// variables are sorted, so the same Configuration always gives the same text.
     pub fn to_yaml(&self) -> String {
-        let mut lines =
-            vec![format!("name: {}", write_scalar(&self.name)), format!("key: {}", write_scalar(self.key.as_str()))];
-        match &self.execution_target {
-            ExecutionTarget::ThisMachine => {
-                lines.push(format!("path: {}", write_scalar(&abbreviate_tilde(&self.path))));
-            }
-            // `~` would stand for this machine's home folder, not the distro's.
-            ExecutionTarget::Wsl { .. } => {
-                lines.push(format!("path: {}", write_scalar(&self.path)));
-            }
-        }
+        let mut lines = vec![format!("name: {}", write_scalar(self.name.as_str()))];
         lines.extend(variable_lines(&self.variables, ""));
         if !self.services.is_empty() {
             lines.push("services:".into());
             for service in &self.services {
                 lines.push(format!("  {}:", write_scalar(service.key.as_str())));
-                lines.push(format!("    name: {}", write_scalar(&service.name)));
                 lines.push(format!("    command: {}", write_scalar(&service.command_line)));
                 if let Some(run_before) = &service.run_before {
                     lines.push(format!("    run_before: {}", write_scalar(run_before)));
@@ -173,12 +136,10 @@ impl ProjectDocument {
                 if let Some(restart_time) = &service.restart_time {
                     lines.push(format!("    restart_time: {}", write_scalar(restart_time)));
                 }
-                lines.push(format!("    cwd: {}", write_scalar(&service.working_directory)));
+                lines.push(format!("    working_dir: {}", write_scalar(&service.working_directory)));
                 if let Some(port) = service.port {
-                    lines.push(format!("    port: {port}"));
-                }
-                if let Some(url) = &service.url {
-                    lines.push(format!("    url: {}", write_scalar(url)));
+                    lines.push("    ports:".into());
+                    lines.push(format!("      - {}", write_scalar(&port.to_string())));
                 }
                 if service.is_excluded_from_start_all {
                     lines.push("    start_all: false".into());
@@ -214,10 +175,8 @@ impl ProjectDocument {
     pub fn from_yaml(text: &str) -> Result<ProjectDocument, AppdError> {
         let root = YamlValue::parse(text)?;
         let mut file = Fields::new(&root, Vec::new(), None)?;
-        let name = file.required("name", |raw| Ok(validate::name(raw)?))?;
-        let key = file.required("key", |raw| Ok(Key::new(raw)?))?;
+        let name = file.required("name", |raw| Ok(Key::new(raw)?))?;
         let execution_target = ExecutionTarget::ThisMachine;
-        let path = file.required("path", |raw| Ok(validate::project_path(raw, &execution_target)?))?;
         let variables = read_variables(&mut file)?;
 
         let mut services = Vec::new();
@@ -256,17 +215,17 @@ impl ProjectDocument {
             }
         })?;
         file.finish()?;
-        Ok(ProjectDocument { name, key, path, execution_target, variables, services, profiles, active_profile })
+        Ok(ProjectDocument { name, execution_target, variables, services, profiles, active_profile })
     }
 }
 
-/// A layer's `variables:` and `secrets:` lines, both name → value.
+/// A layer's `environment:` and `secrets:` lines, both name → value.
 fn variable_lines(variables: &Variables, indent: &str) -> Vec<String> {
     let mut lines = Vec::new();
     let plain: Vec<(&String, &String)> =
         variables.values.iter().filter(|(name, _)| !variables.secret_names.contains(name)).collect();
     if !plain.is_empty() {
-        lines.push(format!("{indent}variables:"));
+        lines.push(format!("{indent}environment:"));
         lines.extend(
             plain.into_iter().map(|(name, value)| format!("{indent}  {}: {}", write_scalar(name), write_scalar(value))),
         );
@@ -288,39 +247,151 @@ fn read_service(entry: &YamlEntry) -> Result<(DocumentService, Vec<DependencyIte
     let field = vec!["services".to_string(), entry.key.clone()];
     let key = Key::new(entry.key.as_str()).map_err(|error| invalid(error, field.clone(), entry.line))?;
     let mut fields = Fields::new(&entry.value, field, Some(entry.line))?;
+    let working_directory = fields.required("working_dir", |raw| Ok(validate::working_directory(raw)?))?;
+    let command_line =
+        fields.command_line()?.ok_or_else(|| fields.error(ProjectFileProblem::Missing, "command", fields.line))?;
+    let port = read_port(&mut fields)?;
     let service = DocumentService {
-        name: fields.optional("name", |raw| Ok(validate::name(raw)?))?.unwrap_or_else(|| entry.key.clone()),
         key,
-        working_directory: fields.optional("cwd", |raw| Ok(validate::working_directory(raw)?))?.unwrap_or(".".into()),
-        command_line: fields.required("command", |raw| Ok(validate::command_line(raw)?))?,
-        port: fields
-            .optional("port", |raw| {
-                let port = raw.parse::<i64>().map_err(|_| ProjectFileProblem::Expected(ValueKind::Number))?;
-                Ok(validate::port(Some(port))?)
-            })?
-            .flatten(),
-        url: fields.optional("url", |raw| Ok(validate::url(Some(raw))?))?.flatten(),
+        working_directory,
+        command_line,
+        port,
         is_excluded_from_start_all: !fields.boolean("start_all")?.unwrap_or(true),
         run_before: fields.optional("run_before", |raw| Ok(validate::optional_text(Some(raw))))?.flatten(),
         restart_time: fields.optional("restart_time", |raw| Ok(validate::restart_time(Some(raw))?))?.flatten(),
         dependencies: Vec::new(),
         variables: read_variables(&mut fields)?,
     };
-    let dependencies = fields.list("depends_on")?;
+    let dependencies = read_dependencies(&mut fields)?;
     fields.finish()?;
     Ok((service, dependencies))
+}
+
+/// A Service's Port, from Compose-style `ports`.
+fn read_port(fields: &mut Fields) -> Result<Option<u16>, AppdError> {
+    let Some(entry) = fields.entry("ports") else { return Ok(None) };
+    let items: Vec<&YamlValue> = match &entry.value.kind {
+        YamlKind::Null => Vec::new(),
+        YamlKind::Sequence(items) => items.iter().collect(),
+        YamlKind::Scalar(_) | YamlKind::Mapping(_) => {
+            return Err(fields.error(ProjectFileProblem::Expected(ValueKind::List), "ports", entry.line));
+        }
+    };
+    let mut ports = Vec::new();
+    for item in items {
+        let YamlKind::Scalar(raw) = &item.kind else {
+            return Err(fields.error(ProjectFileProblem::Expected(ValueKind::Text), "ports", item.line));
+        };
+        let port = compose_port(raw).map_err(|problem| fields.error(problem, "ports", item.line))?;
+        ports.push(port);
+    }
+    if ports.len() > 1 {
+        return Err(fields.error(ProjectFileProblem::MultiplePorts, "ports", entry.line));
+    }
+    Ok(ports.pop())
+}
+
+/// One port in Compose's short syntax: `3000`, `3000:3000`,
+/// `127.0.0.1:3000:3000`, optionally with `/tcp`. appd runs directly on
+/// the host, so a different published and listening port can't be expressed.
+fn compose_port(raw: &str) -> Result<u16, ProjectFileProblem> {
+    let text = raw.trim();
+    let text = match text.strip_suffix("/tcp") {
+        Some(port) => port,
+        None if text.contains('/') => return Err(ProjectFileProblem::UnsupportedPortMapping(raw.to_string())),
+        None => text,
+    };
+    let parts: Vec<&str> = text.split(':').collect();
+    let port_text = match parts.as_slice() {
+        [port] => *port,
+        [host, container] if host == container => *container,
+        [_, host, container] if host == container => *container,
+        _ => return Err(ProjectFileProblem::UnsupportedPortMapping(raw.to_string())),
+    };
+    if port_text.is_empty() || port_text.contains('-') {
+        return Err(ProjectFileProblem::UnsupportedPortMapping(raw.to_string()));
+    }
+    let port = port_text.parse::<i64>().map_err(|_| ProjectFileProblem::Expected(ValueKind::Number))?;
+    validate::port(Some(port)).map_err(ProjectFileProblem::from).map(|port| port.unwrap_or_default())
+}
+
+/// A `depends_on` list, or Compose's mapping form with a `condition`.
+fn read_dependencies(fields: &mut Fields) -> Result<Vec<DependencyItem>, AppdError> {
+    let Some(entry) = fields.entry("depends_on") else { return Ok(Vec::new()) };
+    match &entry.value.kind {
+        YamlKind::Null => Ok(Vec::new()),
+        YamlKind::Sequence(items) => items
+            .iter()
+            .map(|item| match &item.kind {
+                YamlKind::Scalar(raw) => Ok((raw.clone(), item.line)),
+                _ => Err(fields.error(ProjectFileProblem::Expected(ValueKind::Text), "depends_on", item.line)),
+            })
+            .collect(),
+        YamlKind::Mapping(dependencies) => {
+            let mut list = Vec::new();
+            for dependency in dependencies {
+                match &dependency.value.kind {
+                    YamlKind::Null => {}
+                    YamlKind::Mapping(options) => {
+                        for option in options {
+                            let field = [
+                                fields.field.clone(),
+                                vec!["depends_on".into(), dependency.key.clone(), option.key.clone()],
+                            ]
+                            .concat();
+                            if option.key != "condition" {
+                                return Err(AppdError::InvalidProjectFile {
+                                    problem: ProjectFileProblem::UnknownField,
+                                    field,
+                                    line: Some(option.line),
+                                });
+                            }
+                            let YamlKind::Scalar(condition) = &option.value.kind else {
+                                return Err(AppdError::InvalidProjectFile {
+                                    problem: ProjectFileProblem::Expected(ValueKind::Text),
+                                    field,
+                                    line: Some(option.line),
+                                });
+                            };
+                            if !matches!(
+                                condition.as_str(),
+                                "service_started" | "service_healthy" | "service_completed_successfully"
+                            ) {
+                                return Err(AppdError::InvalidProjectFile {
+                                    problem: ProjectFileProblem::UnknownCondition(condition.clone()),
+                                    field,
+                                    line: Some(option.line),
+                                });
+                            }
+                        }
+                    }
+                    _ => {
+                        return Err(fields.error(
+                            ProjectFileProblem::Expected(ValueKind::Mapping),
+                            "depends_on",
+                            dependency.line,
+                        ));
+                    }
+                }
+                list.push((dependency.key.clone(), dependency.line));
+            }
+            Ok(list)
+        }
+        YamlKind::Scalar(_) => {
+            Err(fields.error(ProjectFileProblem::Expected(ValueKind::List), "depends_on", entry.line))
+        }
+    }
 }
 
 /// Turns the `depends_on` Keys into Dependencies, rejecting unknown Keys and
 /// cycles as the Service editor does. Repeated Keys are dropped.
 fn resolve_dependencies(lists: &[Vec<DependencyItem>], services: &mut [DocumentService]) -> Result<(), AppdError> {
     // A scratch Project to reuse the editor's cycle check.
-    let mut project = Project::new(String::new(), Key::new("scratch")?, "/".into(), 0);
+    let mut project = Project::new(Key::new("scratch")?, 0);
     project.services = services
         .iter()
         .map(|service| Service {
             id: Id::new(),
-            name: service.name.clone(),
             key: service.key.clone(),
             working_directory: service.working_directory.clone(),
             command_line: service.command_line.clone(),
@@ -329,7 +400,6 @@ fn resolve_dependencies(lists: &[Vec<DependencyItem>], services: &mut [DocumentS
             dependencies: Vec::new(),
             is_excluded_from_start_all: false,
             port: None,
-            url: None,
             run_before: None,
             restart_time: None,
         })
@@ -358,42 +428,160 @@ fn resolve_dependencies(lists: &[Vec<DependencyItem>], services: &mut [DocumentS
     Ok(())
 }
 
-/// A layer's `variables` and `secrets`, both name → value.
+/// A layer's `environment` and `secrets`.
 fn read_variables(fields: &mut Fields) -> Result<Variables, AppdError> {
     let mut values = BTreeMap::new();
     let mut secret_names: Vec<String> = Vec::new();
-    for (key, is_secret) in [("variables", false), ("secrets", true)] {
-        let Some(entry) = fields.entry(key) else { continue };
-        let entry_field = [fields.field.clone(), vec![key.into()]].concat();
-        let entries = Fields::new(&entry.value, entry_field, Some(entry.line))?;
-        for variable in entries.entries {
-            let field = [entries.field.clone(), vec![variable.key.clone()]].concat();
-            let name = variable.key.clone();
-            if !validate::is_valid_variable_name(&name) {
-                return Err(invalid(AppdError::InvalidEnvironmentVariableName(name), field, variable.line));
-            }
-            if values.contains_key(&name) {
-                return Err(invalid(AppdError::DuplicateVariableName(name), field, variable.line));
-            }
-            let value = match &variable.value.kind {
-                YamlKind::Scalar(value) => value.clone(),
-                YamlKind::Null => String::new(),
-                YamlKind::Sequence(_) | YamlKind::Mapping(_) => {
+    let environment = fields.entry("environment");
+    let secrets = fields.entry("secrets");
+    if let Some(entry) = environment {
+        read_environment(fields, entry, &mut values)?;
+    }
+    if let Some(entry) = secrets {
+        read_secrets(fields, entry, &mut values, &mut secret_names)?;
+    }
+    secret_names.sort();
+    Ok(Variables { values, secret_names })
+}
+
+/// `environment` as a mapping (`NAME: value`) or Compose's list form
+/// (`- NAME=value`).
+fn read_environment(
+    fields: &Fields,
+    entry: &YamlEntry,
+    values: &mut BTreeMap<String, String>,
+) -> Result<(), AppdError> {
+    let entry_field = [fields.field.clone(), vec![entry.key.clone()]].concat();
+    match &entry.value.kind {
+        YamlKind::Null => Ok(()),
+        YamlKind::Mapping(entries) => {
+            for variable in entries {
+                let field = [entry_field.clone(), vec![variable.key.clone()]].concat();
+                let name = variable.key.clone();
+                if !validate::is_valid_variable_name(&name) {
                     return Err(AppdError::InvalidProjectFile {
-                        problem: ProjectFileProblem::Expected(ValueKind::Text),
+                        problem: AppdError::InvalidEnvironmentVariableName(name).into(),
                         field,
                         line: Some(variable.line),
                     });
                 }
-            };
-            if is_secret {
-                secret_names.push(name.clone());
+                if values.contains_key(&name) {
+                    return Err(AppdError::InvalidProjectFile {
+                        problem: AppdError::DuplicateVariableName(name).into(),
+                        field,
+                        line: Some(variable.line),
+                    });
+                }
+                let value = match &variable.value.kind {
+                    YamlKind::Scalar(value) => value.clone(),
+                    YamlKind::Null => String::new(),
+                    YamlKind::Sequence(_) | YamlKind::Mapping(_) => {
+                        return Err(AppdError::InvalidProjectFile {
+                            problem: ProjectFileProblem::Expected(ValueKind::Text),
+                            field,
+                            line: Some(variable.line),
+                        });
+                    }
+                };
+                values.insert(name, value);
             }
-            values.insert(name, value);
+            Ok(())
         }
+        YamlKind::Sequence(items) => {
+            for item in items {
+                let YamlKind::Scalar(raw) = &item.kind else {
+                    return Err(AppdError::InvalidProjectFile {
+                        problem: ProjectFileProblem::Expected(ValueKind::Text),
+                        field: entry_field,
+                        line: Some(item.line),
+                    });
+                };
+                let Some((name, value)) = raw.split_once('=') else {
+                    return Err(AppdError::InvalidProjectFile {
+                        problem: ProjectFileProblem::ExpectedAssignment,
+                        field: entry_field,
+                        line: Some(item.line),
+                    });
+                };
+                let name = name.trim().to_string();
+                let field = [entry_field.clone(), vec![name.clone()]].concat();
+                if !validate::is_valid_variable_name(&name) {
+                    return Err(AppdError::InvalidProjectFile {
+                        problem: AppdError::InvalidEnvironmentVariableName(name).into(),
+                        field,
+                        line: Some(item.line),
+                    });
+                }
+                if values.contains_key(&name) {
+                    return Err(AppdError::InvalidProjectFile {
+                        problem: AppdError::DuplicateVariableName(name).into(),
+                        field,
+                        line: Some(item.line),
+                    });
+                }
+                values.insert(name, value.to_string());
+            }
+            Ok(())
+        }
+        YamlKind::Scalar(_) => Err(AppdError::InvalidProjectFile {
+            problem: ProjectFileProblem::Expected(ValueKind::Mapping),
+            field: entry_field,
+            line: Some(entry.line),
+        }),
     }
-    secret_names.sort();
-    Ok(Variables { values, secret_names })
+}
+
+/// `secrets` as a mapping of names to values.
+fn read_secrets(
+    fields: &Fields,
+    entry: &YamlEntry,
+    values: &mut BTreeMap<String, String>,
+    secret_names: &mut Vec<String>,
+) -> Result<(), AppdError> {
+    let entry_field = [fields.field.clone(), vec![entry.key.clone()]].concat();
+    let entries = match &entry.value.kind {
+        YamlKind::Null => return Ok(()),
+        YamlKind::Mapping(entries) => entries,
+        YamlKind::Scalar(_) | YamlKind::Sequence(_) => {
+            return Err(AppdError::InvalidProjectFile {
+                problem: ProjectFileProblem::Expected(ValueKind::Mapping),
+                field: entry_field,
+                line: Some(entry.line),
+            });
+        }
+    };
+    for variable in entries {
+        let field = [entry_field.clone(), vec![variable.key.clone()]].concat();
+        let name = variable.key.clone();
+        if !validate::is_valid_variable_name(&name) {
+            return Err(AppdError::InvalidProjectFile {
+                problem: AppdError::InvalidEnvironmentVariableName(name).into(),
+                field,
+                line: Some(variable.line),
+            });
+        }
+        if values.contains_key(&name) {
+            return Err(AppdError::InvalidProjectFile {
+                problem: AppdError::DuplicateVariableName(name).into(),
+                field,
+                line: Some(variable.line),
+            });
+        }
+        let value = match &variable.value.kind {
+            YamlKind::Scalar(value) => value.clone(),
+            YamlKind::Null => String::new(),
+            YamlKind::Sequence(_) | YamlKind::Mapping(_) => {
+                return Err(AppdError::InvalidProjectFile {
+                    problem: ProjectFileProblem::Expected(ValueKind::Text),
+                    field,
+                    line: Some(variable.line),
+                });
+            }
+        };
+        values.insert(name.clone(), value);
+        secret_names.push(name);
+    }
+    Ok(())
 }
 
 /// `error`, which breaks an editor's rule, reported at `field` and `line`.
@@ -471,22 +659,31 @@ impl<'a> Fields<'a> {
         })
     }
 
-    /// A list of text items with their lines; empty when absent.
-    fn list(&mut self, key: &str) -> Result<Vec<(String, usize)>, AppdError> {
-        let Some(entry) = self.entry(key) else { return Ok(Vec::new()) };
-        match &entry.value.kind {
-            YamlKind::Null => Ok(Vec::new()),
-            YamlKind::Sequence(items) => items
-                .iter()
-                .map(|item| match &item.kind {
-                    YamlKind::Scalar(raw) => Ok((raw.clone(), item.line)),
-                    _ => Err(self.error(ProjectFileProblem::Expected(ValueKind::Text), key, item.line)),
-                })
-                .collect(),
-            YamlKind::Scalar(_) | YamlKind::Mapping(_) => {
-                Err(self.error(ProjectFileProblem::Expected(ValueKind::List), key, entry.line))
+    /// `command` as one string or Compose's list form.
+    fn command_line(&mut self) -> Result<Option<String>, AppdError> {
+        let Some(entry) = self.entry("command") else { return Ok(None) };
+        let parts = match &entry.value.kind {
+            YamlKind::Scalar(raw) => vec![raw.clone()],
+            YamlKind::Sequence(items) => {
+                let mut parts = Vec::new();
+                for item in items {
+                    let YamlKind::Scalar(raw) = &item.kind else {
+                        return Err(self.error(ProjectFileProblem::Expected(ValueKind::Text), "command", item.line));
+                    };
+                    parts.push(raw.clone());
+                }
+                parts
             }
-        }
+            YamlKind::Null | YamlKind::Mapping(_) => {
+                return Err(self.error(ProjectFileProblem::Expected(ValueKind::Text), "command", entry.line));
+            }
+        };
+        let command = if matches!(&entry.value.kind, YamlKind::Scalar(_)) {
+            validate::command_line(&parts[0])
+        } else {
+            validate::command_line_from_parts(&parts)
+        };
+        command.map(Some).map_err(|error| self.error(ProjectFileProblem::from(error), "command", entry.line))
     }
 
     fn finish(&self) -> Result<(), AppdError> {
@@ -512,6 +709,15 @@ pub enum ProjectFileProblem {
     Missing,
     UnknownField,
     Expected(ValueKind),
+    /// A Compose-style environment list item that isn't `NAME=value`.
+    ExpectedAssignment,
+    /// More than one entry under `ports`; appd Services have one Port.
+    MultiplePorts,
+    /// A `ports` entry that publishes to a different port, or UDP, which
+    /// appd can't express for a process running directly on this machine.
+    UnsupportedPortMapping(String),
+    /// A `depends_on` mapping condition other than Compose's three.
+    UnknownCondition(String),
     /// A `depends_on` Key that no Service of the file has.
     UnknownDependency(String),
     /// An `active_profile` that names no Profile of the file.
@@ -555,6 +761,14 @@ impl ProjectFileProblem {
             Expected(ValueKind::Boolean) => "Expected true or false.".into(),
             Expected(ValueKind::List) => "Expected a list.".into(),
             Expected(ValueKind::Mapping) => "Expected “key: value” lines.".into(),
+            ExpectedAssignment => "Expected NAME=value.".into(),
+            MultiplePorts => "A Service has one Port, but this list has more than one.".into(),
+            UnsupportedPortMapping(raw) => {
+                format!("“{raw}” can't be used: appd runs on this machine and doesn't map ports.")
+            }
+            UnknownCondition(condition) => format!(
+                "appd doesn't know the condition “{condition}”. Use service_started, service_healthy or service_completed_successfully."
+            ),
             UnknownDependency(key) => format!("No service in this file has the key “{key}”."),
             UnknownProfile(name) => format!("No profile in this file is called “{name}”."),
             Invalid(error) => error.message(),
@@ -569,22 +783,18 @@ mod tests {
 
     fn library_with_project() -> (tempfile::TempDir, ProjectLibrary, Id) {
         let root = tempfile::tempdir().unwrap();
-        let folder = root.path().join("project");
-        std::fs::create_dir_all(&folder).unwrap();
         let library = ProjectLibrary::open(root.path()).unwrap();
-        let project = library
-            .add_project("App", Key::new("app").unwrap(), folder.to_str().unwrap(), vec![], Origin::Cli)
-            .unwrap();
+        let project = library.add_project(Key::new("app").unwrap(), vec![], Origin::Cli).unwrap();
         (root, library, project.id)
     }
 
     #[test]
     fn restart_time_round_trips_through_yaml_and_is_omitted_when_unset() {
         let (_root, library, project_id) = library_with_project();
-        let mut web = NewService::new("Web", Key::new("web").unwrap(), "pnpm dev");
+        let mut web = NewService::new(Key::new("web").unwrap(), "pnpm dev");
         web.restart_time = Some("03:00".into());
         library.add_service(project_id, web, vec![], vec![], Origin::Cli).unwrap();
-        let api = NewService::new("API", Key::new("api").unwrap(), "uvicorn app:app");
+        let api = NewService::new(Key::new("api").unwrap(), "uvicorn app:app");
         library.add_service(project_id, api, vec![], vec![], Origin::Cli).unwrap();
 
         let project = library.project(project_id).unwrap();
@@ -598,17 +808,108 @@ mod tests {
     }
 
     #[test]
-    fn an_invalid_restart_time_names_the_field_and_line() {
-        let (_root, _library, _project_id) = library_with_project();
-        let path = if cfg!(windows) { r"C:\a" } else { "/a" };
+    fn reads_compose_style_fields_and_writes_them_back() {
+        let work = if cfg!(windows) { r"C:\work\web" } else { "/work/web" };
+        let work = write_scalar(work);
         let text = format!(
-            "name: A\nkey: a\npath: {}\nservices:\n  web:\n    command: x\n    restart_time: \"25:00\"\n",
-            write_scalar(path)
+            "\
+name: a
+environment:
+  - LOG_LEVEL=debug
+services:
+  web:
+    command: [uvicorn, \"app:app\", --port, \"8000\"]
+    working_dir: {work}
+    ports:
+      - \"8000:8000\"
+    environment:
+      - DEBUG=1
+      - EMPTY=
+    depends_on:
+      api:
+        condition: service_healthy
+  api:
+    command: sleep 1
+    working_dir: {work}
+    ports: [\"127.0.0.1:9000:9000/tcp\"]
+"
+        );
+        let document = ProjectDocument::from_yaml(&text).unwrap();
+        assert_eq!(document.name().as_str(), "a");
+        assert_eq!(document.variables().values.get("LOG_LEVEL").map(String::as_str), Some("debug"));
+        let web = &document.services()[0];
+        assert_eq!(web.command_line, "uvicorn app:app --port 8000");
+        assert_eq!(web.working_directory, if cfg!(windows) { r"C:\work\web" } else { "/work/web" });
+        assert_eq!(web.port, Some(8000));
+        assert_eq!(web.variables.values.get("DEBUG").map(String::as_str), Some("1"));
+        assert_eq!(web.variables.values.get("EMPTY").map(String::as_str), Some(""));
+        assert_eq!(web.dependencies, [Key::new("api").unwrap()]);
+        assert_eq!(document.services()[1].port, Some(9000));
+
+        let yaml = document.to_yaml();
+        assert!(yaml.starts_with("name: a\n"), "{yaml}");
+        assert!(!yaml.contains("path:"), "{yaml}");
+        assert!(yaml.contains("environment:\n"), "{yaml}");
+        assert!(yaml.contains(&format!("working_dir: {work}\n")), "{yaml}");
+        assert!(yaml.contains("    ports:\n      - \"8000\"\n"), "{yaml}");
+        assert_eq!(ProjectDocument::from_yaml(&yaml).unwrap(), document);
+    }
+
+    #[test]
+    fn old_fields_and_bad_ports_are_rejected() {
+        let work = write_scalar(if cfg!(windows) { r"C:\work" } else { "/work" });
+        let base = format!("name: a\n{work}\n");
+        let yaml = |body: &str| format!("name: a\n{body}");
+        for (body, field) in [("key: a\n", "key"), ("path: /a\n", "path"), ("variables:\n  DEBUG: 1\n", "variables")] {
+            let error = ProjectDocument::from_yaml(&yaml(body)).unwrap_err();
+            assert!(
+                matches!(error, AppdError::InvalidProjectFile { problem: ProjectFileProblem::UnknownField, .. }),
+                "{body}: {error:?}"
+            );
+            let AppdError::InvalidProjectFile { field: found, .. } = error else { unreachable!() };
+            assert_eq!(found, [field]);
+        }
+        let _ = base;
+
+        let error = ProjectDocument::from_yaml(&yaml(&format!(
+            "services:\n  web:\n    command: x\n    working_dir: {work}\n    ports: [\"9000:8000\"]\n"
+        )))
+        .unwrap_err();
+        match error {
+            AppdError::InvalidProjectFile { problem, field, line } => {
+                assert_eq!(field, ["services", "web", "ports"]);
+                assert_eq!(line, Some(6));
+                assert!(matches!(problem, ProjectFileProblem::UnsupportedPortMapping(_)));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+
+        for old in ["    cwd: /work\n", "    port: 8000\n"] {
+            let body = format!("name: a\nservices:\n  web:\n    command: x\n    working_dir: {work}\n{old}");
+            let error = ProjectDocument::from_yaml(&body).unwrap_err();
+            assert!(
+                matches!(error, AppdError::InvalidProjectFile { problem: ProjectFileProblem::UnknownField, .. }),
+                "{old}: {error:?}"
+            );
+        }
+
+        let error = ProjectDocument::from_yaml(&format!(
+            "name: a\nservices:\n  web:\n    command: x\n    working_dir: {work}\n    environment: [DEBUG]\n"
+        ))
+        .unwrap_err();
+        assert!(matches!(error, AppdError::InvalidProjectFile { problem: ProjectFileProblem::ExpectedAssignment, .. }));
+    }
+
+    #[test]
+    fn an_invalid_restart_time_names_the_field_and_line() {
+        let work = write_scalar(if cfg!(windows) { r"C:\work" } else { "/work" });
+        let text = format!(
+            "name: a\nservices:\n  web:\n    command: x\n    working_dir: {work}\n    restart_time: \"25:00\"\n"
         );
         let error = ProjectDocument::from_yaml(&text).unwrap_err();
         match error {
             AppdError::InvalidProjectFile { problem, field, line } => {
-                assert_eq!(line, Some(7));
+                assert_eq!(line, Some(6));
                 assert_eq!(field, ["services", "web", "restart_time"]);
                 assert_eq!(
                     problem,

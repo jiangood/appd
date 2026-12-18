@@ -148,6 +148,43 @@ impl TreeUsage {
     }
 }
 
+/// What the live process tree of `group` uses now. Used to sample Runs of
+/// another appd session, which has only their Run record (pid and group).
+#[cfg(unix)]
+pub(crate) fn group_usage(group: crate::platform::Pid) -> TreeUsage {
+    let mut usage = TreeUsage::default();
+    for pid in crate::platform::tree_members(group, &crate::platform::relations()) {
+        if let Some(process) = crate::platform::usage(pid) {
+            usage.add(process);
+        }
+    }
+    usage
+}
+
+/// On Windows a group is a process and its descendants.
+#[cfg(windows)]
+pub(crate) fn group_usage(group: crate::platform::Pid) -> TreeUsage {
+    let parents = crate::platform::parents();
+    let mut members = vec![group];
+    let mut index = 0;
+    while index < members.len() {
+        let parent = members[index];
+        index += 1;
+        for (&pid, &its_parent) in &parents {
+            if its_parent == parent && pid != parent && !members.contains(&pid) {
+                members.push(pid);
+            }
+        }
+    }
+    let mut usage = TreeUsage::default();
+    for pid in members {
+        if let Some(process) = crate::platform::usage(pid) {
+            usage.add(process);
+        }
+    }
+    usage
+}
+
 /// A running (or ended) process tree. Cheap to clone; every clone is the same tree.
 ///
 /// Must be launched inside a multi-threaded tokio runtime.

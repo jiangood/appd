@@ -60,7 +60,7 @@ function AlertDialog({ alert, view }: { alert: Alert; view: CoreView }) {
     case "blockedStart": {
       const { blocked } = alert;
       const found = findService(view, blocked.serviceId);
-      const name = found?.project.services[found.index].name ?? "The service";
+      const name = found?.project.services[found.index].key ?? "The service";
       const holder = blocked.holder;
       const canStopHolder = holder !== null && holder.reasonNotStoppable === null;
       return (
@@ -176,7 +176,7 @@ function AlertDialog({ alert, view }: { alert: Alert; view: CoreView }) {
           ? view.projects.find((project) => project.id === alert.projectId)?.name
           : (() => {
               const found = findService(view, alert.serviceId);
-              return found?.project.services[found.index].name;
+              return found?.project.services[found.index].key;
             })();
       const remove =
         alert.kind === "removeProject" ? () => removeProject(alert.projectId) : () => removeService(alert.serviceId);

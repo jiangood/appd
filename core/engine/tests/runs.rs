@@ -19,8 +19,7 @@ use engine::{
 /// A Service that writes the given variables to `env.txt`, then keeps running.
 fn printing_service(s: &Services, names: &[&str], variables: Vec<VariableInput>, port: Option<u16>) -> Service {
     let echoes: Vec<String> = names.iter().map(|name| format!("{name}=${name}")).collect();
-    let mut web =
-        NewService::new("Web", key("web"), format!("echo \"{}\" > env.txt; exec sleep 1000", echoes.join(" ")));
+    let mut web = NewService::new(key("web"), format!("echo \"{}\" > env.txt; exec sleep 1000", echoes.join(" ")));
     web.port = port.map(i64::from);
     s.add(web, variables, vec![])
 }
@@ -143,7 +142,7 @@ async fn changing_a_secrets_value_marks_it_changing_it_back_clears_it_renaming_t
     run_output(&s, &service).await;
 
     let edit = |changes: ServiceChanges| s.library.edit_service(service.id, changes, Origin::MainWindow).unwrap();
-    edit(ServiceChanges { name: Some("Renamed".into()), ..Default::default() });
+    edit(ServiceChanges { key: Some(engine::Key::new("renamed").unwrap()), ..Default::default() });
     edit(ServiceChanges { variables: Some(vec![VariableInput::secret("TOKEN", "b")]), ..Default::default() });
     let marked = next_status(&mut events, &service, |status| status.is_restart_needed).await;
     assert!(marked.state.is_active());
@@ -360,7 +359,7 @@ async fn lines_of_run(s: &Services, service: NewService) -> Vec<OutputLine> {
 #[tokio::test(flavor = "multi_thread")]
 async fn run_before_runs_first_in_the_same_shell() {
     let s = Services::new();
-    let mut web = NewService::new("Web", key("web"), "echo \"$GREETING from $(basename \"$PWD\")\"");
+    let mut web = NewService::new(key("web"), "echo \"$GREETING from $(basename \"$PWD\")\"");
     std::fs::create_dir_all(s.project_folder().join("sub")).unwrap();
     web.run_before = Some("GREETING=hello\ncd sub # a comment".into());
     let lines = lines_of_run(&s, web).await;
@@ -376,7 +375,7 @@ async fn run_before_runs_first_in_the_same_shell() {
 #[tokio::test(flavor = "multi_thread")]
 async fn when_run_before_fails_the_command_doesnt_run_and_the_log_says_so() {
     let s = Services::new();
-    let mut web = NewService::new("Web", key("web"), "echo should-not-run; exec sleep 1000");
+    let mut web = NewService::new(key("web"), "echo should-not-run; exec sleep 1000");
     web.run_before = Some("echo 'nvm: version not installed' >&2; exit 3".into());
     let lines = lines_of_run(&s, web).await;
     let status = ended_status(&s).await;

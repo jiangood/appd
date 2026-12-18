@@ -13,7 +13,6 @@ import {
 import type { ServiceSelection } from "../selection";
 import { setPaletteOpen } from "../ui";
 import {
-  ArrowUpRightIcon,
   FolderIcon,
   GaugeIcon,
   GlobeIcon,
@@ -201,8 +200,6 @@ function ItemIcon({ icon }: { icon: PaletteIcon }) {
       return <PlayIcon size={11} />;
     case "stop":
       return <StopIcon size={11} />;
-    case "browser":
-      return <ArrowUpRightIcon size={11} />;
     case "terminal":
       return <TerminalIcon size={13} />;
     case "service":

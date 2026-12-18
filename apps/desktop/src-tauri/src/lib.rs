@@ -108,7 +108,6 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             launch::dismiss_unreadable_files,
             launch::stop_orphans,
             launch::leave_orphans,
-            desktop::open_service_url,
             desktop::open_url,
             desktop::open_folder,
             editors::suggested_project_key,

@@ -77,10 +77,9 @@ describe("editors", () => {
     expect([dev.isChecked, build.isChecked]).toEqual([true, false]);
     expect(dev.port).toBe("5173");
     expect(
-      suggestionEdits([{ ...dev, name: "Web", key: "web" }, build]),
+      suggestionEdits([{ ...dev, key: "web" }, build]),
     ).toEqual([
       {
-        name: "Web",
         key: "web",
         workingDirectory: ".",
         commandLine: "pnpm dev",
@@ -138,16 +137,16 @@ describe("editors", () => {
       commandLine: "docker compose up postgres temporal",
     };
     const after = mergingDrafts(before, [postgres.id, temporal.id], merged);
-    expect(after.map((draft) => [draft.name, draft.isChecked])).toEqual([
-      ["API", true],
-      ["Infra", true],
+    expect(after.map((draft) => [draft.key, draft.isChecked])).toEqual([
+      ["api", true],
+      ["infra", true],
     ]);
     expect(after[0].startsAfter).toEqual([after[1].id]);
     expect(after[1].startsAfterServices).toEqual(["db"]);
 
     const split = splittingDraft(after, after[1].id);
-    expect(split.map((draft) => [draft.name, draft.isChecked])).toEqual([
-      ["API", true],
+    expect(split.map((draft) => [draft.key, draft.isChecked])).toEqual([
+      ["api", true],
       ["postgres", true],
       ["temporal", true],
     ]);
@@ -186,8 +185,8 @@ describe("editors", () => {
     expect(split[3].startsAfter).toEqual([postgres.id, temporal.id]);
   });
 
-  it("shows working directories as relative paths", () => {
-    expect(directoryLabel(".")).toBe("./");
-    expect(directoryLabel("apps/web")).toBe("./apps/web");
+  it("shows working directories as full paths", () => {
+    expect(directoryLabel("/srv/app")).toBe("/srv/app");
+    expect(directoryLabel("")).toBe(".");
   });
 });

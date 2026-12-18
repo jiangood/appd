@@ -1,5 +1,5 @@
 import { type CSSProperties, useId, useState } from "react";
-import { openFolder, openUrl, restart, start, startAll, stop, stopAll } from "../actions";
+import { openFolder, restart, start, startAll, stop, stopAll } from "../actions";
 import type { Folder, Project, Service, StatusView } from "../bindings";
 import { exportProject, requestRemoveService, setActiveProfile, setFavorite } from "../editors";
 import { type CoreView, serviceStatus } from "../core";
@@ -10,7 +10,7 @@ import { SERVICE_CONCEPT } from "../concepts";
 import { useMonitoring } from "../monitoring";
 import { showAlert, showSheet } from "../ui";
 import { EmptyState } from "./EmptyState";
-import { ArrowUpRightIcon, LayersIcon, PlayIcon, PlusIcon, StopIcon, TerminalIcon } from "./Icons";
+import { LayersIcon, PlayIcon, PlusIcon, StopIcon, TerminalIcon } from "./Icons";
 import { Menu, type MenuItem, useContextMenu } from "./Menu";
 import { ServiceDots } from "./ServiceDots";
 import { ShortcutBadge } from "./ShortcutBadge";
@@ -211,8 +211,6 @@ export function projectMenuItems(project: Project, withDetect = false): MenuItem
     },
     { label: "Export Project…", onSelect: () => void exportProject(projectId) },
     "separator",
-    ...folderMenuItems({ kind: "project", projectId }),
-    "separator",
     { label: "Remove Project…", isDestructive: true, onSelect: () => showAlert({ kind: "removeProject", projectId }) },
   ];
 }
@@ -242,7 +240,7 @@ function ServiceRow({ project, service, status, index, id, isSelected, isMonitor
   const summary = rowSummary(project, service, status);
   const summaryClass = state === "failed" ? styles.failed : isWarning(status) ? styles.warning : "secondary";
   const edit = () => showSheet({ kind: "editService", serviceId: service.id });
-  const context = useContextMenu(`${service.name} actions`, () => [
+  const context = useContextMenu(`${service.key} actions`, () => [
     ...stateMenuItems(service, status),
     "separator",
     { label: "Edit Service…", onSelect: edit },
@@ -265,7 +263,7 @@ function ServiceRow({ project, service, status, index, id, isSelected, isMonitor
     >
       <div className={styles.line}>
         <StateGlyph state={state} />
-        <span className={styles.name}>{service.name}</span>
+        <span className={styles.name}>{service.key}</span>
         {port != null && <span className="portPill">:{port}</span>}
         <span className={`${styles.summary} ${summaryClass}`} title={rowSummaryHelp(service, status)}>
           {summary}
@@ -304,24 +302,13 @@ function ServiceActions({ service, status }: { service: Service; status: StatusV
     event.stopPropagation();
     void action();
   };
-  const url = status.urlToOpen;
   if (status.state === "starting" || status.state === "running") {
     return (
       <div className={styles.actions}>
-        {url && (
-          <button
-            className="button compact prominent"
-            title={`Open ${url} (${shortcutLabel(SHORTCUTS.openUrl)})`}
-            aria-label={`Open ${service.name} in Browser`}
-            onClick={act(() => openUrl(service.id))}
-          >
-            Open <ArrowUpRightIcon size={9} />
-          </button>
-        )}
         <button
-          className={`button compact ${url ? "" : "prominent"}`}
+          className="button compact prominent"
           title={`Restart (${shortcutLabel(SHORTCUTS.startOrRestart)})`}
-          aria-label={`Restart ${service.name}`}
+          aria-label={`Restart ${service.key}`}
           onClick={act(() => restart(service.id))}
         >
           Restart
@@ -329,7 +316,7 @@ function ServiceActions({ service, status }: { service: Service; status: StatusV
         <button
           className="button compact"
           title={`Stop (${shortcutLabel(SHORTCUTS.stop)})`}
-          aria-label={`Stop ${service.name}`}
+          aria-label={`Stop ${service.key}`}
           onClick={act(() => stop(service.id))}
         >
           Stop
@@ -349,7 +336,7 @@ function ServiceActions({ service, status }: { service: Service; status: StatusV
       <button
         className="button compact prominent"
         title={`Start (${shortcutLabel(SHORTCUTS.startOrRestart)})`}
-        aria-label={`Start ${service.name}`}
+        aria-label={`Start ${service.key}`}
         onClick={act(() => start(service.id, null))}
       >
         Start
@@ -358,7 +345,7 @@ function ServiceActions({ service, status }: { service: Service; status: StatusV
         <button
           className="button compact"
           title={`Mark Stopped, keeping the log (${shortcutLabel(SHORTCUTS.stop)})`}
-          aria-label={`Dismiss ${service.name}`}
+          aria-label={`Dismiss ${service.key}`}
           onClick={act(() => stop(service.id))}
         >
           Dismiss
@@ -367,7 +354,7 @@ function ServiceActions({ service, status }: { service: Service; status: StatusV
       <button
         className="button compact"
         title="Edit Service"
-        aria-label={`Edit ${service.name}…`}
+        aria-label={`Edit ${service.key}…`}
         onClick={act(async () => showSheet({ kind: "editService", serviceId: service.id }))}
       >
         Edit…
@@ -382,7 +369,6 @@ function stateMenuItems(service: Service, status: StatusView): MenuItem[] {
     case "starting":
     case "running":
       return [
-        ...(status.urlToOpen ? [{ label: "Open in Browser", onSelect: () => void openUrl(service.id) }] : []),
         { label: "Restart", onSelect: () => void restart(service.id) },
         { label: "Stop", onSelect: () => void stop(service.id) },
       ];

@@ -44,7 +44,7 @@ impl Hardening {
 
     /// A Service running `command_line`, tagged with the test's marker.
     fn service(&self, command_line: &str, port: Option<u16>, dependencies: Vec<Id>) -> Service {
-        let mut new = NewService::new("Service", unique_key("svc"), format!("{command_line}; : {}", self.marker));
+        let mut new = NewService::new(unique_key("svc"), format!("{command_line}; : {}", self.marker));
         new.port = port.map(i64::from);
         self.s.add(new, vec![], dependencies)
     }
@@ -212,15 +212,14 @@ async fn a_line_of_megabytes_is_kept_in_pieces_and_its_log_file_stays_within_the
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn output_that_isnt_utf8_is_shown_with_replacement_characters_and_still_read_for_urls() {
+async fn output_that_isnt_utf8_is_shown_with_replacement_characters() {
     let h = Hardening::new();
     let service = h.service(r"printf 'caf\351 on http://localhost:4321/\nnul\000byte\n'; sleep 1000", None, vec![]);
 
     let (_, mut events) = h.manager.subscribe();
     let run_id = h.manager.start(service.id, None, Origin::MainWindow).await.unwrap().run.unwrap().id;
-    statuses_until(&mut events, service.id, |s| s.run.as_ref().is_some_and(|r| r.detected_url.is_some())).await;
+    statuses_until(&mut events, service.id, |s| s.run.as_ref().is_some_and(|r| r.port.is_none())).await;
 
-    assert_eq!(h.manager.status(service.id).run.unwrap().detected_url.as_deref(), Some("http://localhost:4321/"));
     let texts: Vec<String> = h.logs.lines(run_id).into_iter().map(|line| line.text).collect();
     assert_eq!(texts, ["caf\u{FFFD} on http://localhost:4321/", "nul\0byte"]);
     h.manager.stop(service.id, Origin::MainWindow).await.unwrap();

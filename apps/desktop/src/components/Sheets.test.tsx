@@ -6,7 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ImportPreview, Project, ServiceSuggestion } from "../bindings";
+import type { ImportPreview, Project } from "../bindings";
 import { viewFromSnapshot } from "../core";
 import { project, service } from "../test/fixtures";
 import { currentUi, resetUi, showAlert, showSheet } from "../ui";
@@ -40,10 +40,7 @@ const worker = {
   secretNames: ["TOKEN"],
   environment: { MODE: "dev", TOKEN: "s3cret" },
 };
-const shop: Project = {
-  ...project("Shop", 0, [api, worker]),
-  path: "/home/me/shop",
-};
+const shop: Project = project("Shop", 0, [api, worker]);
 const view = viewFromSnapshot({
   projects: [shop],
   statuses: [],
@@ -66,19 +63,6 @@ function field(name: string) {
   return screen.getByLabelText(name) as HTMLInputElement;
 }
 
-function suggestion(name: string, isRecommended: boolean): ServiceSuggestion {
-  return {
-    name,
-    key: name.toLowerCase(),
-    workingDirectory: ".",
-    commandLine: `pnpm ${name.toLowerCase()}`,
-    port: null,
-    isRecommended,
-    foundIn: "package.json",
-    detail: name.toLowerCase(),
-  };
-}
-
 describe("Sheets", () => {
   beforeEach(() => {
     Object.values(commands).forEach((command) =>
@@ -94,78 +78,19 @@ describe("Sheets", () => {
   });
   afterEach(() => act(resetUi));
 
-  it("adds a Project from a chosen folder with the Suggestions left checked", async () => {
-    const folder = {
-      target: { kind: "thisMachine" },
-      path: "/home/me/my-saas",
-    } as const;
-    commands.chooseFolder.mockResolvedValue(folder);
-    commands.scanFolder.mockResolvedValue(
-      ok([suggestion("Dev", true), suggestion("Build", false)]),
-    );
+  it("adds a Project by its Name", async () => {
     const added = { ...shop, id: "new" };
     commands.addProject.mockResolvedValue(ok(added));
     const selected = renderSheets();
     act(() => showSheet({ kind: "addProject" }));
 
-    expect(screen.queryByLabelText("Runs in")).toBeNull();
-    await act(async () =>
-      fireEvent.click(screen.getByRole("button", { name: "Folder" })),
-    );
-    expect(commands.chooseFolder).toHaveBeenCalledWith(null);
-    expect(commands.scanFolder).toHaveBeenCalledWith(folder);
-    expect(field("Name").value).toBe("my-saas");
-    await waitFor(() => expect(field("Key").value).toBe("my-saas"));
-    expect(screen.getByText("1 selected · edit before adding")).toBeTruthy();
-    expect(screen.getByText("↩ to add with 1 service")).toBeTruthy();
-
-    // The Key follows the name until it is edited.
-    fireEvent.change(field("Name"), { target: { value: "My SaaS" } });
-    await waitFor(() => expect(field("Key").value).toBe("my-saas"));
-    fireEvent.change(field("Key"), { target: { value: "saas" } });
-    fireEvent.change(field("Name"), { target: { value: "My Other SaaS" } });
-    await act(async () => {});
-    expect(field("Key").value).toBe("saas");
-
+    fireEvent.change(field("Name"), { target: { value: "my-saas" } });
     await act(async () =>
       fireEvent.click(screen.getByRole("button", { name: "Add Project" })),
     );
-    expect(commands.addProject).toHaveBeenCalledWith(
-      "My Other SaaS",
-      "saas",
-      folder,
-      [
-        {
-          name: "Dev",
-          key: "dev",
-          workingDirectory: ".",
-          commandLine: "pnpm dev",
-          port: "",
-          dependencyKeys: [],
-        },
-      ],
-    );
+    expect(commands.addProject).toHaveBeenCalledWith("my-saas", []);
     expect(currentUi().sheet).toBeNull();
     expect(selected.project).toHaveBeenCalledWith("new");
-  });
-
-  it("chooses a Project's folder on this computer", async () => {
-    const folder = {
-      target: { kind: "thisMachine" },
-      path: "/home/me/shop",
-    } as const;
-    commands.chooseFolder.mockResolvedValue(folder);
-    commands.scanFolder.mockResolvedValue(ok([]));
-    commands.addProject.mockResolvedValue(ok({ ...shop, id: "new" }));
-    renderSheets();
-    act(() => showSheet({ kind: "addProject" }));
-
-    await act(async () =>
-      fireEvent.click(screen.getByRole("button", { name: "Folder" })),
-    );
-    expect(commands.chooseFolder).toHaveBeenCalledWith(null);
-    expect(commands.scanFolder).toHaveBeenCalledWith(folder);
-    expect(screen.queryByLabelText("Runs in")).toBeNull();
   });
 
   it("keeps the sheet open with the core's message when saving fails", async () => {
@@ -200,12 +125,10 @@ describe("Sheets", () => {
       fireEvent.click(screen.getByRole("button", { name: "Save" })),
     );
     expect(commands.editService).toHaveBeenCalledWith(worker.id, {
-      name: "Worker",
-      key: "worker",
-      workingDirectory: ".",
+      key: "Worker",
+      workingDirectory: "/tmp",
       commandLine: "run Worker",
       port: "8080",
-      url: "",
       variables: [
         { name: "MODE", value: { kind: "plain", value: "dev" } },
         { name: "TOKEN", value: { kind: "secret", value: "s3cret" } },
@@ -282,18 +205,14 @@ describe("Sheets", () => {
     );
   });
 
-  it("imports a Project file over the Project with its Key when asked to replace it", async () => {
+  it("imports a Project file over the Project with its Name when asked to replace it", async () => {
     const preview: ImportPreview = {
       fileName: "shop.yaml",
       name: "Shop",
-      key: "shop",
-      folder: { target: { kind: "thisMachine" }, path: "/elsewhere/shop" },
-      folderExists: false,
       services: [
         {
-          name: "API",
-          key: "api",
-          workingDirectory: ".",
+          key: "API",
+          workingDirectory: "/tmp",
           commandLine: "run API",
           port: 4000,
           isExcludedFromStartAll: false,
@@ -308,24 +227,12 @@ describe("Sheets", () => {
         removed: ["Worker (running, stopped first)"],
       },
     };
-    const folder = {
-      target: { kind: "thisMachine" },
-      path: "/home/me/shop",
-    } as const;
-    commands.chooseFolder.mockResolvedValue(folder);
     commands.importProject.mockResolvedValue(ok(shop));
     const selected = renderSheets();
     act(() =>
       showSheet({ kind: "importProject", file: "/tmp/shop.yaml", preview }),
     );
 
-    const importButton = screen.getByRole("button", {
-      name: "Import",
-    }) as HTMLButtonElement;
-    expect(importButton.disabled).toBe(true);
-    await act(async () =>
-      fireEvent.click(screen.getByRole("button", { name: "Folder" })),
-    );
     fireEvent.click(screen.getByLabelText(/Replace “Shop”/));
     expect(
       screen.getByText(
@@ -338,7 +245,6 @@ describe("Sheets", () => {
     );
     expect(commands.importProject).toHaveBeenCalledWith(
       "/tmp/shop.yaml",
-      folder,
       "replace",
     );
     expect(selected.project).toHaveBeenCalledWith(shop.id);

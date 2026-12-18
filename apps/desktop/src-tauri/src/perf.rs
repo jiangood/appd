@@ -63,17 +63,10 @@ pub fn open_core(settings: &PerfSettings) -> Result<Core, AppdError> {
     let services = (1..=settings.services)
         .map(|index| {
             let key = Key::new(format!("chatty-{index}")).expect("a valid Key");
-            NewService::new(format!("Chatty {index}"), key, settings.command_line())
+            NewService::new(key, settings.command_line())
         })
         .collect();
-    let path = settings.root.to_string_lossy();
-    core.library.add_project(
-        "Log performance",
-        Key::new("log-perf").expect("a valid Key"),
-        &path,
-        services,
-        Origin::Cli,
-    )?;
+    core.library.add_project(Key::new("log-perf").expect("a valid Key"), services, Origin::Cli)?;
     Ok(core)
 }
 

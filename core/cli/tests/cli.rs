@@ -45,17 +45,14 @@ impl Home {
         ProjectLibrary::open(&self.storage_root()).unwrap()
     }
 
-    /// A Project whose folder exists, with Services added by `services`.
-    fn project(&self, name: &str, key: &str) -> Project {
-        let folder = self.path().join("code").join(key);
-        std::fs::create_dir_all(&folder).unwrap();
-        self.library()
-            .add_project(name, Key::new(key).unwrap(), folder.to_str().unwrap(), vec![], Origin::MainWindow)
-            .unwrap()
+    /// A Project with `key` as its Name, and Services added by `services`.
+    fn project(&self, _name: &str, key: &str) -> Project {
+        self.library().add_project(Key::new(key).unwrap(), vec![], Origin::MainWindow).unwrap()
     }
 
     fn service(&self, project: &Project, key: &str, command_line: &str, dependencies: Vec<Id>) -> Service {
-        let service = NewService::new(capitalized(key), Key::new(key).unwrap(), command_line);
+        let mut service = NewService::new(Key::new(key).unwrap(), command_line);
+        service.working_directory = self.path().to_string_lossy().into_owned();
         self.library().add_service(project.id, service, vec![], dependencies, Origin::MainWindow).unwrap()
     }
 
@@ -208,7 +205,18 @@ fn without_a_command_it_prints_usage_and_fails() {
 fn help_lists_every_command() {
     let output = Home::new().run(&["--help"]);
     assert_eq!(output.status.code(), Some(0));
-    for command in ["projects", "status <project>", "logs <project> [service]", "up <project> [service…]"] {
+    for command in [
+        "projects",
+        "ps [project] [-a]",
+        "status <project>",
+        "stats [project] [service…]",
+        "logs <project> [service]",
+        "start <project> [service…]",
+        "stop <project> [service…]",
+        "restart <project> [service…]",
+        "up <project> [service…]",
+        "down [project]",
+    ] {
         assert!(stdout(&output).contains(command), "{command} in {}", stdout(&output));
     }
 }
@@ -222,7 +230,9 @@ fn version_prints_the_cores_version() {
 #[test]
 fn an_unknown_command_or_a_missing_argument_is_a_usage_error() {
     let home = Home::new();
-    for arguments in [&["start"][..], &["status"], &["logs", "a", "b", "c"], &["projects", "extra"], &["up"]] {
+    for arguments in
+        [&["bogus"][..], &["status"], &["logs", "a", "b", "c"], &["projects", "extra"], &["up"], &["start"]]
+    {
         let output = home.run(arguments);
         assert_eq!(output.status.code(), Some(2), "{arguments:?}");
         assert!(stderr(&output).contains("appd --help"), "{arguments:?}: {}", stderr(&output));
@@ -234,18 +244,18 @@ fn an_unknown_command_or_a_missing_argument_is_a_usage_error() {
 #[test]
 fn projects_lists_every_project_in_sort_order() {
     let home = Home::new();
-    let acme = home.project("Acme Shop", "acme");
+    let acme = home.project("acme", "acme");
     home.service(&acme, "web", "true", vec![]);
-    home.project("Blog", "blog");
+    home.project("blog", "blog");
 
     let output = home.run(&["projects"]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let lines: Vec<String> =
         stdout(&output).lines().map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
-    assert_eq!(lines[0], "KEY NAME SERVICES PATH");
-    assert_eq!(lines[1], "acme Acme Shop 1 ~/code/acme");
-    assert_eq!(lines[2], "blog Blog 0 ~/code/blog");
+    assert_eq!(lines[0], "NAME SERVICES");
+    assert_eq!(lines[1], "acme 1");
+    assert_eq!(lines[2], "blog 0");
     assert_eq!(lines.len(), 3);
 }
 
@@ -265,7 +275,6 @@ fn projects_reads_the_data_the_swift_app_wrote() {
     let listed = stdout(&output);
     let keys: Vec<&str> = listed.lines().skip(1).filter_map(|line| line.split_whitespace().next()).collect();
     assert_eq!(keys, ["acme-shop", "empty"]);
-    assert!(stdout(&output).contains("Acme Shop"));
 }
 
 #[test]
@@ -279,7 +288,7 @@ fn projects_without_any_says_so() {
 #[test]
 fn projects_reports_unreadable_files_and_lists_the_rest() {
     let home = Home::new();
-    home.project("Blog", "blog");
+    home.project("blog", "blog");
     std::fs::write(home.storage_root().join("projects/damaged.json"), "{").unwrap();
 
     let output = home.run(&["projects"]);
@@ -294,20 +303,20 @@ fn projects_reports_unreadable_files_and_lists_the_rest() {
 #[test]
 fn names_match_by_key_name_or_letters_in_order() {
     let home = Home::new();
-    home.project("Acme Shop", "acme");
-    home.project("Blog", "blog");
-    for query in ["acme", "Acme Shop", "ashop", "ACME"] {
+    home.project("acme", "acme");
+    home.project("blog", "blog");
+    for query in ["acme", "ACME", "acm"] {
         let output = home.run(&["status", query]);
         assert_eq!(output.status.code(), Some(0), "{query}: {}", stderr(&output));
-        assert!(stdout(&output).starts_with("Acme Shop"), "{query}: {}", stdout(&output));
+        assert!(stdout(&output).starts_with("acme"), "{query}: {}", stdout(&output));
     }
 }
 
 #[test]
 fn an_unknown_project_lists_the_projects() {
     let home = Home::new();
-    home.project("Acme Shop", "acme");
-    home.project("Blog", "blog");
+    home.project("acme", "acme");
+    home.project("blog", "blog");
 
     let output = home.run(&["status", "zzz"]);
 
@@ -318,16 +327,13 @@ fn an_unknown_project_lists_the_projects() {
 #[test]
 fn an_ambiguous_name_lists_the_candidates() {
     let home = Home::new();
-    home.project("Shop One", "shop-one");
-    home.project("Shop Two", "shop-two");
+    home.project("shop-one", "shop-one");
+    home.project("shop-two", "shop-two");
 
     let output = home.run(&["status", "shop"]);
 
     assert_eq!(output.status.code(), Some(1));
-    assert_eq!(
-        stderr(&output),
-        "“shop” matches more than one Project: shop-one (Shop One), shop-two (Shop Two). Use its Key.\n"
-    );
+    assert_eq!(stderr(&output), "“shop” matches more than one Project: shop-one, shop-two. Use its full name.\n");
 }
 
 // MARK: status
@@ -335,7 +341,7 @@ fn an_ambiguous_name_lists_the_candidates() {
 #[test]
 fn status_shows_each_service_and_which_are_running() {
     let home = Home::new();
-    let project = home.project("Acme Shop", "acme");
+    let project = home.project("acme", "acme");
     let db = home.service(&project, "db", &long_running(&home, "db.pid"), vec![]);
     home.service(&project, "web", "true", vec![db.id]);
     let changes = engine::ServiceChanges { port: Some(Some(54_321)), ..Default::default() };
@@ -347,9 +353,9 @@ fn status_shows_each_service_and_which_are_running() {
         .skip(1)
         .map(|line| line.split("  ").filter(|c| !c.is_empty()).map(|c| c.trim().to_string()).collect())
         .collect();
-    assert_eq!(table[0], ["SERVICE", "NAME", "STATE", "PORT", "PID", "UP"]);
-    assert_eq!(table[1], ["db", "Db", "not running", "54321"]);
-    assert_eq!(table[2], ["web", "Web", "not running"]);
+    assert_eq!(table[0], ["SERVICE", "STATE", "PORT", "PID", "UP"]);
+    assert_eq!(table[1], ["db", "not running", "54321"]);
+    assert_eq!(table[2], ["web", "not running"]);
 
     let up = home.up(&["acme", "db"]);
     let pid = home.wait_for_pid("db.pid");
@@ -357,7 +363,7 @@ fn status_shows_each_service_and_which_are_running() {
     let output = home.run(&["status", "acme"]);
     let db_line = stdout(&output).lines().find(|line| line.starts_with("db")).unwrap().to_string();
     let db_columns: Vec<&str> = db_line.split_whitespace().collect();
-    assert_eq!(&db_columns[..5], ["db", "Db", "running", "54321", &pid.to_string()], "{db_line}");
+    assert_eq!(&db_columns[..4], ["db", "running", "54321", &pid.to_string()], "{db_line}");
 
     up.signal(libc::SIGINT);
     up.wait();
@@ -368,7 +374,7 @@ fn status_shows_each_service_and_which_are_running() {
 #[test]
 fn up_starts_services_in_dependency_order_and_ctrl_c_leaves_no_process_behind() {
     let home = Home::new();
-    let project = home.project("Acme Shop", "acme");
+    let project = home.project("acme", "acme");
     let order = home.path().join("order");
     let record =
         |name: &str| format!("echo {name} >> '{}'; {}", order.display(), long_running(&home, &format!("{name}.pid")));
@@ -406,7 +412,7 @@ fn up_starts_services_in_dependency_order_and_ctrl_c_leaves_no_process_behind() 
 fn up_stops_everything_when_terminated_or_hung_up_too() {
     for signal in [libc::SIGTERM, libc::SIGHUP] {
         let home = Home::new();
-        let project = home.project("Acme Shop", "acme");
+        let project = home.project("acme", "acme");
         home.service(&project, "web", &long_running(&home, "web.pid"), vec![]);
 
         let up = home.up(&["acme"]);
@@ -422,7 +428,7 @@ fn up_stops_everything_when_terminated_or_hung_up_too() {
 #[test]
 fn up_with_services_starts_only_those_and_their_dependencies() {
     let home = Home::new();
-    let project = home.project("Acme Shop", "acme");
+    let project = home.project("acme", "acme");
     let db = home.service(&project, "db", &long_running(&home, "db.pid"), vec![]);
     home.service(&project, "web", &long_running(&home, "web.pid"), vec![db.id]);
     home.service(&project, "worker", &long_running(&home, "worker.pid"), vec![]);
@@ -440,7 +446,7 @@ fn up_with_services_starts_only_those_and_their_dependencies() {
 #[test]
 fn up_ends_by_itself_once_every_service_has_ended() {
     let home = Home::new();
-    let project = home.project("Acme Shop", "acme");
+    let project = home.project("acme", "acme");
     home.service(&project, "migrate", "echo migrated", vec![]);
 
     let (code, output) = home.up(&["acme"]).wait();
@@ -453,7 +459,7 @@ fn up_ends_by_itself_once_every_service_has_ended() {
 #[test]
 fn up_fails_when_a_service_failed() {
     let home = Home::new();
-    let project = home.project("Acme Shop", "acme");
+    let project = home.project("acme", "acme");
     home.service(&project, "broken", "echo nope >&2; exit 3", vec![]);
     home.service(&project, "missing", "no-such-command-anywhere", vec![]);
 
@@ -468,7 +474,7 @@ fn up_fails_when_a_service_failed() {
 #[test]
 fn up_refuses_services_another_session_is_running() {
     let home = Home::new();
-    let project = home.project("Acme Shop", "acme");
+    let project = home.project("acme", "acme");
     home.service(&project, "db", &long_running(&home, "db.pid"), vec![]);
 
     let first = home.up(&["acme"]);
@@ -488,14 +494,14 @@ fn up_refuses_services_another_session_is_running() {
 #[test]
 fn up_with_an_unknown_service_lists_the_services() {
     let home = Home::new();
-    let project = home.project("Acme Shop", "acme");
+    let project = home.project("acme", "acme");
     home.service(&project, "db", "true", vec![]);
     home.service(&project, "web", "true", vec![]);
 
     let output = home.run(&["up", "acme", "zzz"]);
 
     assert_eq!(output.status.code(), Some(1));
-    assert_eq!(stderr(&output), "No Service of Acme Shop matches “zzz”. Services: db, web.\n");
+    assert_eq!(stderr(&output), "No Service of acme matches “zzz”. Services: db, web.\n");
 }
 
 // MARK: logs
@@ -503,7 +509,7 @@ fn up_with_an_unknown_service_lists_the_services() {
 #[test]
 fn logs_print_the_latest_run_of_each_service_merged_by_time() {
     let home = Home::new();
-    let project = home.project("Acme Shop", "acme");
+    let project = home.project("acme", "acme");
     home.service(&project, "db", "echo db one; sleep 0.3; echo db two", vec![]);
     home.service(&project, "web", "sleep 0.15; echo web one", vec![]);
     let (code, output) = home.up(&["acme"]).wait();
@@ -522,24 +528,152 @@ fn logs_print_the_latest_run_of_each_service_merged_by_time() {
 #[test]
 fn logs_of_a_project_that_never_ran_say_so() {
     let home = Home::new();
-    let project = home.project("Acme Shop", "acme");
+    let project = home.project("acme", "acme");
     home.service(&project, "web", "true", vec![]);
 
     let output = home.run(&["logs", "acme"]);
 
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(stdout(&output), "");
-    assert_eq!(stderr(&output), "No logs yet for Acme Shop.\n");
+    assert_eq!(stderr(&output), "No logs yet for acme.\n");
 }
 
 #[test]
 fn logs_leave_out_colours_when_not_writing_to_a_terminal() {
     let home = Home::new();
-    let project = home.project("Acme Shop", "acme");
+    let project = home.project("acme", "acme");
     home.service(&project, "web", r"printf '\033[31mred\033[0m\n'", vec![]);
     home.up(&["acme"]).wait();
 
     let output = home.run(&["logs", "acme", "web"]);
 
     assert_eq!(stdout(&output).lines().next(), Some("red"));
+}
+
+// MARK: ps and stats
+
+#[test]
+fn ps_lists_running_services_and_all_services_with_a_flag() {
+    let home = Home::new();
+    let project = home.project("acme", "acme");
+    home.service(&project, "web", &long_running(&home, "web.pid"), vec![]);
+    home.service(&project, "db", "true", vec![]);
+
+    let output = home.run(&["ps", "acme"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let lines: Vec<&str> = stdout(&output).lines().collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("PROJECT"), "{lines:?}");
+
+    let started = home.run(&["start", "acme", "web"]);
+    assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
+    let group = home.wait_for_pid("web.pid");
+
+    let output = home.run(&["ps"]);
+    let listed = stdout(&output);
+    assert!(listed.lines().any(|line| line.starts_with("acme") && line.contains("web")), "{listed}");
+    assert!(!listed.contains("\ndb "), "{listed}");
+
+    let output = home.run(&["ps", "acme", "-a"]);
+    let listed = stdout(&output);
+    assert!(listed.contains("running"), "{listed}");
+    assert!(listed.contains("not running"), "{listed}");
+
+    let stopped = home.run(&["stop", "acme", "web"]);
+    assert_eq!(stopped.status.code(), Some(0), "{}", stderr(&stopped));
+    assert!(!process_group_exists(group));
+}
+
+#[test]
+fn stats_prints_cpu_and_memory_of_running_services() {
+    let home = Home::new();
+    let project = home.project("acme", "acme");
+    home.service(&project, "web", &long_running(&home, "web.pid"), vec![]);
+
+    let none = home.run(&["stats", "--no-stream", "acme"]);
+    assert_eq!(none.status.code(), Some(0));
+    assert!(stderr(&none).contains("No running Services."), "{}", stderr(&none));
+
+    let started = home.run(&["start", "acme", "web"]);
+    assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
+    let group = home.wait_for_pid("web.pid");
+
+    let output = home.run(&["stats", "--no-stream", "acme", "web"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let listed = stdout(&output);
+    let lines: Vec<&str> = listed.lines().collect();
+    assert!(
+        lines[0].starts_with("PROJECT") && lines[0].contains("CPU %") && lines[0].contains("MEM USAGE"),
+        "{listed}"
+    );
+    let row: Vec<&str> = lines[1].split_whitespace().collect();
+    assert_eq!(&row[..2], ["acme", "web"], "{listed}");
+    assert!(row[2].ends_with('%'), "{listed}");
+    let group_text = group.to_string();
+    assert!(row.contains(&group_text.as_str()), "{listed}");
+
+    let stopped = home.run(&["stop", "acme", "web"]);
+    assert_eq!(stopped.status.code(), Some(0), "{}", stderr(&stopped));
+    assert!(!process_group_exists(group));
+}
+
+// MARK: start, stop, restart, down
+
+#[test]
+fn start_stop_restart_and_down_manage_services_in_the_background() {
+    let home = Home::new();
+    let project = home.project("acme", "acme");
+    home.service(&project, "web", &long_running(&home, "web.pid"), vec![]);
+    home.service(&project, "api", &long_running(&home, "api.pid"), vec![]);
+
+    let started = home.run(&["start", "acme", "web"]);
+    assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
+    let first = home.wait_for_pid("web.pid");
+    assert!(process_group_exists(first));
+
+    let again = home.run(&["start", "acme", "web"]);
+    assert_eq!(again.status.code(), Some(1));
+    assert!(stderr(&again).contains("already running"), "{}", stderr(&again));
+
+    let restarted = home.run(&["restart", "acme", "web"]);
+    assert_eq!(restarted.status.code(), Some(0), "{}", stderr(&restarted));
+    wait_until(
+        || {
+            std::fs::read_to_string(home.path().join("web.pid")).is_ok_and(|text| {
+                text.trim().parse::<i32>().is_ok_and(|second| second != first && text.ends_with('\n'))
+            })
+        },
+        "the restarted web",
+    );
+    let second: i32 = std::fs::read_to_string(home.path().join("web.pid")).unwrap().trim().parse().unwrap();
+    wait_until(|| !process_group_exists(first), "the old web process group");
+    assert!(process_group_exists(second));
+
+    let started_api = home.run(&["start", "acme", "api"]);
+    assert_eq!(started_api.status.code(), Some(0), "{}", stderr(&started_api));
+    let api = home.wait_for_pid("api.pid");
+
+    let stopped = home.run(&["stop", "acme", "web"]);
+    assert_eq!(stopped.status.code(), Some(0), "{}", stderr(&stopped));
+    wait_until(|| !process_group_exists(second), "the stopped web process group");
+    assert!(process_group_exists(api));
+
+    let down = home.run(&["down", "acme"]);
+    assert_eq!(down.status.code(), Some(0), "{}", stderr(&down));
+    wait_until(|| !process_group_exists(api), "the stopped api process group");
+}
+
+#[test]
+fn a_background_start_that_fails_to_launch_says_why() {
+    let home = Home::new();
+    let project = home.project("acme", "acme");
+    let broken = home.service(&project, "broken", "echo hi", vec![]);
+    let missing = home.path().join("missing").to_string_lossy().into_owned();
+    let changes = engine::ServiceChanges { working_directory: Some(missing), ..Default::default() };
+    home.library().edit_service(broken.id, changes, Origin::MainWindow).unwrap();
+
+    let output = home.run(&["start", "acme", "broken"]);
+
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(stderr(&output).to_lowercase().contains("working directory"), "{}", stderr(&output));
 }

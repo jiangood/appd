@@ -78,7 +78,7 @@ export function EnvironmentForm({ project, machine }: { project: Project; machin
       title="Environment"
       subtitle={
         machine ? (
-          <ProjectContext preposition="for" name={project.name} path={project.path} machine={machine.name} />
+          <ProjectContext preposition="for" name={project.name} machine={machine.name} />
         ) : (
           <>
             for <strong>{project.name}</strong>

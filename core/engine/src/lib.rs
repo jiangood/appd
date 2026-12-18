@@ -64,13 +64,12 @@ pub use process::{
 pub use project_document::{DocumentProfile, DocumentService, ProjectDocument, ProjectFileProblem, ValueKind};
 pub use run_environment::RunEnvironment;
 pub use run_registry::{Orphan, RunRegistry};
-pub use run_stats::RunStats;
+pub use run_stats::{RunStats, sample_process_group};
 pub use service_manager::{
     PortChange, PortChangeReason, Run, ServiceEvent, ServiceManager, ServiceManagerOptions, ServiceState, ServiceStatus,
 };
 pub use storage::UnreadableProjectFile;
 pub use targets::{Connecting, FoundOrphans, Launcher, Link, Targets};
-pub use validate::existing_project_folder;
 
 /// How serde writes a `SystemTime`, for the TypeScript types: specta's own
 /// description of it doesn't match.

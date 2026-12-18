@@ -33,25 +33,12 @@ pub struct ProfileInput {
 /// Services stopped first, and their logs on the old one removed after.
 pub async fn edit_project(
     library: &ProjectLibrary,
-    targets: &Targets,
+    _targets: &Targets,
     project_id: Id,
     changes: ProjectChanges,
     origin: Origin,
 ) -> Result<Project, AppdError> {
-    let project = library.project(project_id)?;
-    let moves = changes.execution_target.as_ref().is_some_and(|target| *target != project.execution_target);
-    if moves {
-        for service in &project.services {
-            targets.stop(service.id, origin).await?;
-        }
-    }
-    let edited = library.edit_project(project_id, changes, origin)?;
-    if moves {
-        for service in &project.services {
-            targets.remove_logs(&project.execution_target, service.id).await?;
-        }
-    }
-    Ok(edited)
+    library.edit_project(project_id, changes, origin)
 }
 
 /// Stops the Project's Services, then removes it and their logs. The
@@ -101,28 +88,25 @@ pub async fn import_project(
         Some(KeyClash::Replace) => clashing(&library.projects(), document),
         _ => None,
     };
-    let moves = |existing: &Project| existing.execution_target != *document.execution_target();
     if let Some(existing) = &replaced {
-        let stopped: Vec<&Service> =
-            if moves(existing) { existing.services.iter().collect() } else { removed_by(existing, document).collect() };
+        let stopped: Vec<&Service> = removed_by(existing, document).collect();
         for service in stopped {
             targets.stop(service.id, origin).await?;
         }
     }
     let project = library.import_project(document, on_key_clash, origin)?;
     if let Some(existing) = &replaced {
-        let gone = |service: &&Service| moves(existing) || project.service(service.id).is_none();
-        for service in existing.services.iter().filter(gone) {
+        for service in removed_by(existing, document) {
             targets.remove_logs(&existing.execution_target, service.id).await?;
         }
     }
     Ok(project)
 }
 
-/// The Project among `projects` that has the document's Key, which an
+/// The Project among `projects` that has the document's Name, which an
 /// import would replace or keep beside it.
 pub fn clashing(projects: &[Project], document: &ProjectDocument) -> Option<Project> {
-    projects.iter().find(|project| project.key == *document.key()).cloned()
+    projects.iter().find(|project| project.name == *document.name()).cloned()
 }
 
 /// The existing Project's Services that the file doesn't have: Replace

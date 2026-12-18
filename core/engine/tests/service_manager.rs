@@ -86,8 +86,8 @@ async fn uses_the_services_working_directory_and_environment() {
     let s = Services::new();
     let folder = s.project_folder().join("web");
     std::fs::create_dir_all(&folder).unwrap();
-    let mut web = NewService::new("Web", key("web"), r#"pwd -P > out.txt; echo "$PORT $FORCE_COLOR" >> out.txt"#);
-    web.working_directory = "web".into();
+    let mut web = NewService::new(key("web"), r#"pwd -P > out.txt; echo "$PORT $FORCE_COLOR" >> out.txt"#);
+    web.working_directory = folder.to_string_lossy().into_owned();
     let service = s.add(web, VariableInput::plain_all([("PORT", "3000")]), vec![]);
     let (_, mut events) = s.manager.subscribe();
     s.manager.start(service.id, None, Origin::MainWindow).await.unwrap();
@@ -158,7 +158,7 @@ async fn an_unknown_command_is_failed_with_command_not_found() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_launch_failure_is_failed_with_a_run_that_records_the_error() {
     let s = Services::new();
-    let mut missing = NewService::new("Svc", unique_key("svc"), "sleep 1000");
+    let mut missing = NewService::new(unique_key("svc"), "sleep 1000");
     missing.working_directory = "missing".into();
     let service = s.add(missing, vec![], vec![]);
 
@@ -166,7 +166,10 @@ async fn a_launch_failure_is_failed_with_a_run_that_records_the_error() {
 
     assert_eq!(status.state, ServiceState::Failed);
     let run = status.run.unwrap();
-    assert_eq!(run.failure, Some(AppdError::WorkingDirectoryMissing(format!("{}/missing", s.project.path))));
+    assert_eq!(
+        run.failure,
+        Some(AppdError::WorkingDirectoryMissing(s.project_folder().join("missing").to_string_lossy().into_owned()))
+    );
     assert_eq!(run.termination, None);
     assert_eq!(run.origin, Origin::MenuBar);
     assert!(run.ended_at.is_some());

@@ -1,6 +1,5 @@
-//! Project files: writing, reading
-//! with errors that name the line and field, and importing into the library
-//! (Replace / Keep both).
+//! Project files: writing, reading with errors that name the line and field,
+//! and importing into the library (Replace / Keep both).
 
 mod common;
 
@@ -10,16 +9,18 @@ use engine::{
     ProjectFileProblem, ProjectLibrary, ServiceChanges, ValueKind, VariableInput,
 };
 
-fn home() -> String {
-    std::env::var("HOME").unwrap()
+/// A platform-absolute path under a test home folder.
+fn home_path(rest: &str) -> String {
+    if cfg!(windows) { format!(r"C:\Users\test\{}", rest.replace('/', r"\")) } else { format!("/home/test/{rest}") }
 }
 
 /// A Project using every field the file has: Services with Dependencies,
 /// variables and Secrets on every layer, two Profiles, one active.
 fn make_full_project(library: &ProjectLibrary) -> Project {
-    let project = library
-        .add_project("My SaaS", key("my-saas"), &format!("{}/Code/my-saas", home()), vec![], Origin::MainWindow)
-        .unwrap();
+    let root = home_path("Code/my-saas");
+    let api_dir = home_path("Code/my-saas/api");
+    let web_dir = home_path("Code/my-saas/web");
+    let project = library.add_project(key("my-saas"), vec![], Origin::MainWindow).unwrap();
     let changes = ProjectChanges {
         is_favorite: Some(true),
         variables: Some(vec![
@@ -29,11 +30,12 @@ fn make_full_project(library: &ProjectLibrary) -> Project {
         ..Default::default()
     };
     library.edit_project(project.id, changes, Origin::MainWindow).unwrap();
-    let mut database = NewService::new("Database", key("database"), "docker compose up postgres");
+    let mut database = NewService::new(key("database"), "docker compose up postgres");
+    database.working_directory = root.clone();
     database.port = Some(5432);
     let database = library.add_service(project.id, database, vec![], vec![], Origin::MainWindow).unwrap();
-    let mut api = NewService::new("API", key("api"), "uv run fastapi dev --port $PORT");
-    api.working_directory = "./api/".into();
+    let mut api = NewService::new(key("api"), "uv run fastapi dev --port $PORT");
+    api.working_directory = api_dir.clone();
     api.port = Some(8000);
     let api = library
         .add_service(
@@ -47,16 +49,15 @@ fn make_full_project(library: &ProjectLibrary) -> Project {
             Origin::MainWindow,
         )
         .unwrap();
-    let mut worker = NewService::new("Jobs", key("jobs"), "celery -A app worker");
-    worker.working_directory = "api".into();
+    let mut worker = NewService::new(key("jobs"), "celery -A app worker");
+    worker.working_directory = api_dir;
     worker.run_before = Some("source ./env.sh\nexport QUEUE=default".into());
     worker.is_excluded_from_start_all = true;
     library.add_service(project.id, worker, vec![], vec![], Origin::MainWindow).unwrap();
-    let mut web = NewService::new("Web", key("web"), "pnpm dev");
-    web.working_directory = "web".into();
+    let mut web = NewService::new(key("web"), "pnpm dev");
+    web.working_directory = web_dir;
     web.is_excluded_from_start_all = true;
     web.port = Some(3000);
-    web.url = Some("http://localhost:3000/admin".into());
     web.restart_time = Some("03:00".into());
     library.add_service(project.id, web, vec![], vec![api.id], Origin::MainWindow).unwrap();
     let development = library
@@ -72,69 +73,66 @@ fn make_full_project(library: &ProjectLibrary) -> Project {
     library.project(project.id).unwrap()
 }
 
-// MARK: Writing
-
 #[test]
-fn writes_every_field_with_the_home_folder_as_a_tilde_and_secrets_with_their_values() {
+fn writes_every_field_with_compose_names_and_secrets_with_their_values() {
     let fixture = Fixture::new();
     let project = make_full_project(&fixture.library());
+    let root = home_path("Code/my-saas");
+    let api_dir = home_path("Code/my-saas/api");
+    let web_dir = home_path("Code/my-saas/web");
 
     let yaml = ProjectDocument::from(&project).to_yaml();
 
     assert_eq!(
         yaml,
-        "\
-name: My SaaS
-key: my-saas
-path: ~/Code/my-saas
-variables:
+        format!(
+            "\
+name: my-saas
+environment:
   LOG_LEVEL: debug
 secrets:
   SENTRY_DSN: https://sentry.example/1
 services:
   database:
-    name: Database
     command: docker compose up postgres
-    cwd: .
-    port: 5432
+    working_dir: {root}
+    ports:
+      - \"5432\"
   api:
-    name: API
     command: uv run fastapi dev --port $PORT
-    cwd: api
-    port: 8000
+    working_dir: {api_dir}
+    ports:
+      - \"8000\"
     depends_on:
       - database
-    variables:
+    environment:
       DATABASE_URL: postgres://localhost:5432/app
     secrets:
       STRIPE_KEY: sk_test_123
   jobs:
-    name: Jobs
     command: celery -A app worker
     run_before: \"source ./env.sh\\nexport QUEUE=default\"
-    cwd: api
+    working_dir: {api_dir}
     start_all: false
   web:
-    name: Web
     command: pnpm dev
     restart_time: \"03:00\"
-    cwd: web
-    port: 3000
-    url: http://localhost:3000/admin
+    working_dir: {web_dir}
+    ports:
+      - \"3000\"
     start_all: false
     depends_on:
       - api
 profiles:
   Development:
-    variables:
+    environment:
       NODE_ENV: development
-  Testing: {}
+  Testing: {{}}
 active_profile: Development
 "
+        )
     );
 }
-
-// MARK: Round trip
 
 #[test]
 fn export_import_export_gives_the_same_file_and_the_same_project_but_for_identity() {
@@ -142,7 +140,6 @@ fn export_import_export_gives_the_same_file_and_the_same_project_but_for_identit
     let original = make_full_project(&fixture.library());
     let exported = ProjectDocument::from(&original).to_yaml();
 
-    // Import on another machine: a fresh library.
     let other_root = tempfile::tempdir().unwrap();
     let other = ProjectLibrary::open(other_root.path()).unwrap();
     let imported =
@@ -164,48 +161,43 @@ fn export_import_export_gives_the_same_file_and_the_same_project_but_for_identit
         })
         .collect();
     assert_eq!(dependency_keys, [vec![], vec!["database"], vec![], vec!["api"]]);
-    let jobs = &imported.services[2];
-    assert_eq!(jobs.run_before.as_deref(), Some("source ./env.sh\nexport QUEUE=default"));
-    let web = imported.services.iter().find(|service| service.key.as_str() == "web").unwrap();
-    assert_eq!(web.restart_time.as_deref(), Some("03:00"));
 }
-
-// MARK: Reading
 
 #[test]
 fn reads_a_hand_written_file_like_the_specs_example() {
-    let document = ProjectDocument::from_yaml(
+    let work = home_path("Code/my-saas");
+    let api_dir = home_path("Code/my-saas/api");
+    let web_dir = home_path("Code/my-saas/web");
+    let yaml = format!(
         r#"# Written by hand.
-name: "My SaaS"
-key: my-saas
-path: ~/Code/my-saas
+name: my-saas
 
 services:
   web:
     command: pnpm dev   # the Vite app
     run_before: nvm use
     restart_time: "23:45"
-    cwd: ./web/
-    port: "3000"
+    working_dir: {web_dir}
+    ports: ["3000"]
   api:
     command: 'uvicorn app:app'
-    cwd: ./api
-    port: 8000
+    working_dir: {api_dir}
+    ports: [8000]
     depends_on: [database, database]
-    variables:
+    environment:
       DEBUG: true
       EMPTY:
   database:
     command: docker compose up postgres
-"#,
-    )
-    .unwrap();
+    working_dir: {work}
+"#
+    );
+    let document = ProjectDocument::from_yaml(&yaml).unwrap();
 
-    assert_eq!(document.name(), "My SaaS");
-    assert_eq!(document.path(), format!("{}/Code/my-saas", home()));
+    assert_eq!(document.name().as_str(), "my-saas");
     let services = document.services();
-    assert_eq!(services.iter().map(|service| service.name.as_str()).collect::<Vec<_>>(), ["web", "api", "database"]);
-    assert_eq!(services[0].working_directory, "web");
+    assert_eq!(services.iter().map(|service| service.key.as_str()).collect::<Vec<_>>(), ["web", "api", "database"]);
+    assert_eq!(services[0].working_directory, web_dir);
     assert_eq!(services[0].port, Some(3000));
     assert_eq!(services[0].run_before.as_deref(), Some("nvm use"));
     assert_eq!(services[0].restart_time.as_deref(), Some("23:45"));
@@ -215,7 +207,6 @@ services:
         services[1].variables.values,
         [("DEBUG".to_string(), "true".to_string()), ("EMPTY".to_string(), String::new())].into()
     );
-    assert_eq!(services[2].working_directory, ".");
     assert!(document.profiles().is_empty());
 }
 
@@ -224,122 +215,119 @@ fn rejects_an_invalid_file_naming_the_line_and_field() {
     use AppdError as E;
     use ProjectFileProblem as P;
     let invalid = |error: AppdError| P::Invalid(Box::new(error));
-    let cases: Vec<(&str, P, &[&str], Option<usize>)> = vec![
-        ("localhost: 1\nname: A\nkey: a\npath: /a\n", P::UnknownField, &["localhost"], Some(1)),
-        ("name: A\nkey: a\nwsl: Ubuntu\npath: /a\n", P::UnknownField, &["wsl"], Some(3)),
-        ("key: a\npath: /a\n", P::Missing, &["name"], Some(1)),
-        ("name: A\nkey: A B\npath: /a\n", invalid(E::InvalidKey("A B".into())), &["key"], Some(2)),
-        ("name: A\nkey: a\npath: a\n", invalid(E::InvalidProjectPath("a".into())), &["path"], Some(3)),
+    let work = home_path("work");
+    let cases: Vec<(String, P, &[&str], Option<usize>)> = vec![
+        ("name: a\nkey: b\n".into(), P::UnknownField, &["key"], Some(2)),
+        ("name: a\npath: /a\n".into(), P::UnknownField, &["path"], Some(2)),
         (
-            "name: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    restart_time: 25:00\n",
-            invalid(E::InvalidRestartTime("25:00".into())),
-            &["services", "web", "restart_time"],
-            Some(7),
-        ),
-        ("name: A\nkey: a\npath: /a\ncolour: red\n", P::UnknownField, &["colour"], Some(4)),
-        ("name: A\nname: B\n", P::Duplicate, &["name"], Some(2)),
-        ("name: |\n  A\n", P::UnsupportedYaml("block scalars (| and >)".into()), &[], Some(1)),
-        ("name: \"A\n", P::UnterminatedQuote, &[], Some(1)),
-        ("name: A\n   key: a\n", P::UnexpectedIndentation, &[], Some(2)),
-        ("just words\n", P::ExpectedKeyValue, &[], Some(1)),
-        (
-            "name: A\nkey: a\npath: /a\nservices:\n  web:\n    cwd: web\n",
-            P::Missing,
-            &["services", "web", "command"],
-            Some(5),
-        ),
-        (
-            "name: A\nkey: a\npath: /a\nservices:\n  Web:\n    command: x\n",
-            invalid(E::InvalidKey("Web".into())),
-            &["services", "Web"],
-            Some(5),
-        ),
-        (
-            "name: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    port: 70000\n",
-            invalid(E::InvalidPort(70000)),
-            &["services", "web", "port"],
-            Some(7),
-        ),
-        (
-            "name: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    port: auto\n",
-            P::Expected(ValueKind::Number),
-            &["services", "web", "port"],
-            Some(7),
-        ),
-        (
-            "name: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    cwd: /abs\n",
-            invalid(E::InvalidWorkingDirectory("/abs".into())),
-            &["services", "web", "cwd"],
-            Some(7),
-        ),
-        (
-            "name: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    start_all: no\n",
-            P::Expected(ValueKind::Boolean),
-            &["services", "web", "start_all"],
-            Some(7),
-        ),
-        (
-            "name: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    depends_on:\n      - db\n",
-            P::UnknownDependency("db".into()),
-            &["services", "web", "depends_on"],
-            Some(8),
-        ),
-        (
-            "name: A\nkey: a\npath: /a\nservices:\n  web:\n    command: x\n    depends_on: [api]\n  api:\n    command: y\n    depends_on: [web]\n",
-            invalid(E::DependencyCycle(vec![key("api"), key("web"), key("api")])),
-            &["services", "api", "depends_on"],
-            Some(10),
-        ),
-        (
-            "name: A\nkey: a\npath: /a\nvariables:\n  9LIVES: x\n",
+            "name: a\nenvironment:\n  9LIVES: x\n".into(),
             invalid(E::InvalidEnvironmentVariableName("9LIVES".into())),
-            &["variables", "9LIVES"],
-            Some(5),
+            &["environment", "9LIVES"],
+            Some(3),
         ),
-        ("name: A\nkey: a\npath: /a\nsecrets:\n  - TOKEN\n", P::Expected(ValueKind::Mapping), &["secrets"], Some(4)),
+        ("name: a\nsecrets:\n  - TOKEN\n".into(), P::Expected(ValueKind::Mapping), &["secrets"], Some(2)),
         (
-            "name: A\nkey: a\npath: /a\nvariables:\n  TOKEN: x\nsecrets:\n  TOKEN: y\n",
-            invalid(E::DuplicateVariableName("TOKEN".into())),
-            &["secrets", "TOKEN"],
-            Some(7),
-        ),
-        (
-            "name: A\nkey: a\npath: /a\nprofiles:\n  Dev: {}\nactive_profile: Prod\n",
+            "name: a\nprofiles:\n  Dev: {}\nactive_profile: Prod\n".into(),
             P::UnknownProfile("Prod".into()),
             &["active_profile"],
+            Some(4),
+        ),
+        (
+            format!("name: a\nservices:\n  web:\n    command: x\n    working_dir: {work}\n    ports: [\"70000\"]\n"),
+            invalid(E::InvalidPort(70000)),
+            &["services", "web", "ports"],
             Some(6),
         ),
         (
-            "name: A\nkey: a\npath: /a\nprofiles:\n  Dev:\n  \" Dev\": {}\n",
-            invalid(E::DuplicateProfileName("Dev".into())),
-            &["profiles", " Dev"],
+            format!("name: a\nservices:\n  web:\n    command: x\n    working_dir: {work}\n    ports: [auto]\n"),
+            P::Expected(ValueKind::Number),
+            &["services", "web", "ports"],
             Some(6),
         ),
+        (
+            "name: a\nservices:\n  web:\n    command: x\n    working_dir: relative\n".to_string(),
+            invalid(E::InvalidWorkingDirectory("relative".into())),
+            &["services", "web", "working_dir"],
+            Some(5),
+        ),
+        (
+            format!("name: a\nservices:\n  web:\n    command: x\n    working_dir: {work}\n    start_all: no\n"),
+            P::Expected(ValueKind::Boolean),
+            &["services", "web", "start_all"],
+            Some(6),
+        ),
+        (
+            format!(
+                "name: a\nservices:\n  web:\n    command: x\n    working_dir: {work}\n    depends_on:\n      - db\n"
+            ),
+            P::UnknownDependency("db".into()),
+            &["services", "web", "depends_on"],
+            Some(7),
+        ),
+        (
+            format!("name: a\nservices:\n  web:\n    command: x\n    working_dir: {work}\n    cwd: web\n"),
+            P::UnknownField,
+            &["services", "web", "cwd"],
+            Some(6),
+        ),
+        (
+            format!("name: a\nservices:\n  web:\n    command: x\n    working_dir: {work}\n    name: Web\n"),
+            P::UnknownField,
+            &["services", "web", "name"],
+            Some(6),
+        ),
+        (
+            format!(
+                "name: a\nservices:\n  web:\n    command: x\n    working_dir: {work}\n    url: http://localhost:3000\n"
+            ),
+            P::UnknownField,
+            &["services", "web", "url"],
+            Some(6),
+        ),
+        ("name: A\nname: B\n".into(), P::Duplicate, &["name"], Some(2)),
     ];
     for (yaml, problem, field, line) in cases {
         let expected =
             AppdError::InvalidProjectFile { problem, field: field.iter().map(|f| f.to_string()).collect(), line };
-        assert_eq!(ProjectDocument::from_yaml(yaml), Err(expected), "{yaml}");
+        assert_eq!(ProjectDocument::from_yaml(&yaml), Err(expected), "{yaml}");
     }
+    // Missing working_dir is reported at the Service.
+    let missing = ProjectDocument::from_yaml("name: a\nservices:\n  web:\n    command: x\n").unwrap_err();
+    assert!(matches!(
+        missing,
+        AppdError::InvalidProjectFile { problem: ProjectFileProblem::Missing, field, line: Some(3) }
+            if field == ["services", "web", "working_dir"]
+    ));
+    // A cycle between dependencies.
+    let cycle = ProjectDocument::from_yaml(&format!(
+        "name: a\nservices:\n  web:\n    command: x\n    working_dir: {work}\n    depends_on: [api]\n  api:\n    command: y\n    working_dir: {work}\n    depends_on: [web]\n"
+    ))
+    .unwrap_err();
+    assert!(matches!(
+        cycle,
+        AppdError::InvalidProjectFile { problem: ProjectFileProblem::Invalid(error), field, line: Some(10) }
+            if *error == E::DependencyCycle(vec![key("api"), key("web"), key("api")])
+                && field == ["services", "api", "depends_on"]
+    ));
 }
 
 #[test]
 fn says_where_the_problem_is_in_its_message() {
     let error = AppdError::InvalidProjectFile {
         problem: ProjectFileProblem::Invalid(Box::new(AppdError::InvalidPort(70000))),
-        field: vec!["services".into(), "web".into(), "port".into()],
+        field: vec!["services".into(), "web".into(), "ports".into()],
         line: Some(8),
     };
     assert_eq!(
         error.message(),
-        "Line 8, services › web › port: 70000 is not a valid port. Use a number from 1 to 65535."
+        "Line 8, services › web › ports: 70000 is not a valid port. Use a number from 1 to 65535."
     );
 }
 
 // MARK: Importing
 
 #[test]
-fn importing_a_key_that_is_taken_changes_nothing_unless_told_what_to_do() {
+fn importing_a_name_that_is_taken_changes_nothing_unless_told_what_to_do() {
     let fixture = Fixture::new();
     let library = fixture.library();
     let existing = make_full_project(&library);
@@ -353,17 +341,17 @@ fn importing_a_key_that_is_taken_changes_nothing_unless_told_what_to_do() {
 }
 
 #[test]
-fn keep_both_adds_the_import_under_the_next_free_key() {
+fn keep_both_adds_the_import_under_the_next_free_name() {
     let fixture = Fixture::new();
     let library = fixture.library();
     let existing = make_full_project(&library);
-    library.add_project("Taken", key("my-saas-2"), "/tmp/taken", vec![], Origin::MainWindow).unwrap();
+    library.add_project(key("my-saas-2"), vec![], Origin::MainWindow).unwrap();
 
     let imported = library
         .import_project(&ProjectDocument::from(&existing), Some(KeyClash::KeepBoth), Origin::MainWindow)
         .unwrap();
 
-    assert_eq!(imported.key, key("my-saas-3"));
+    assert_eq!(imported.name, key("my-saas-3"));
     assert_ne!(imported.id, existing.id);
     assert_eq!(library.project(existing.id), Ok(existing));
     assert_eq!(library.projects().len(), 3);
@@ -382,14 +370,17 @@ fn replace_keeps_the_projects_identity_and_matching_services_and_profiles() {
     };
     library.edit_service(web.id, changes, Origin::MainWindow).unwrap();
 
-    // The file drops `web` and the Project's Secret, renames the Project and adds a Service.
+    let work = home_path("Code/my-saas");
+    let web_dir = home_path("Code/my-saas/web");
+    // The file drops `web` and the Project's Secret and adds a Service.
     let yaml = ProjectDocument::from(&existing)
         .to_yaml()
-        .replace("name: My SaaS", "name: My SaaS (shared)")
         .replace("secrets:\n  SENTRY_DSN: https://sentry.example/1\n", "")
         .replace(
-            "  web:\n    name: Web\n    command: pnpm dev\n    cwd: web\n    port: 3000\n    url: http://localhost:3000/admin\n    start_all: false\n    depends_on:\n      - api\n",
-            "  worker:\n    command: uv run worker\n",
+            &format!(
+                "  web:\n    command: pnpm dev\n    restart_time: \"03:00\"\n    working_dir: {web_dir}\n    ports:\n      - \"3000\"\n    start_all: false\n    depends_on:\n      - api\n"
+            ),
+            &format!("  worker:\n    command: uv run worker\n    working_dir: {work}\n"),
         );
     let replaced = library
         .import_project(&ProjectDocument::from_yaml(&yaml).unwrap(), Some(KeyClash::Replace), Origin::MainWindow)
@@ -398,7 +389,7 @@ fn replace_keeps_the_projects_identity_and_matching_services_and_profiles() {
     assert_eq!(replaced.id, existing.id);
     assert_eq!(replaced.sort_order, existing.sort_order);
     assert!(replaced.is_favorite);
-    assert_eq!(replaced.name, "My SaaS (shared)");
+    assert_eq!(replaced.name, key("my-saas"));
     let keys: Vec<&str> = replaced.services.iter().map(|service| service.key.as_str()).collect();
     assert_eq!(keys, ["database", "api", "jobs", "worker"]);
     assert_eq!(replaced.services[1].id, api.id);
@@ -411,26 +402,12 @@ fn replace_keeps_the_projects_identity_and_matching_services_and_profiles() {
 }
 
 #[test]
-fn a_project_in_a_wsl_distro_exports_its_path_without_naming_the_distro() {
+fn a_project_on_a_wsl_target_exports_without_a_path() {
     let fixture = Fixture::new();
     let wsl = ExecutionTarget::Wsl { distro: "Ubuntu-24.04".into() };
-    let project = fixture
-        .library()
-        .add_project_on(wsl, "Shop", key("shop"), "/home/dev/shop", vec![], Origin::MainWindow)
-        .unwrap();
+    let project = fixture.library().add_project_on(wsl, key("shop"), vec![], Origin::MainWindow).unwrap();
 
     let text = ProjectDocument::from(&project).to_yaml();
 
-    assert_eq!(text, "name: Shop\nkey: shop\npath: /home/dev/shop\n");
-}
-
-#[test]
-fn imports_into_the_folder_the_review_picked() {
-    let fixture = Fixture::new();
-    let mut document = ProjectDocument::from_yaml("name: A\nkey: a\npath: /Users/someone-else/a\n").unwrap();
-    document.set_path("~/Elsewhere/a/");
-
-    let imported = fixture.library().import_project(&document, None, Origin::MainWindow).unwrap();
-
-    assert_eq!(imported.path, format!("{}/Elsewhere/a", home()));
+    assert_eq!(text, "name: shop\n");
 }

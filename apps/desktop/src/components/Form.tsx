@@ -6,9 +6,6 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ExecutionTarget } from "../bindings";
-import { tildePath } from "../paths";
-import { distroOf } from "../targets";
 import { useModal } from "./Dialog";
 import { CheckIcon, ChevronIcon, FolderIcon } from "./Icons";
 import styles from "./Form.module.css";
@@ -117,25 +114,20 @@ type FieldProps = {
   children: (id: string) => ReactNode;
 };
 
-/**
- * Which Project a sheet works on, under its title: "in My SaaS · ~/code/saas",
- * or "in My SaaS on devbox · /srv/saas", whose path isn't one here.
- */
+/** Which Project a sheet works on, under its title: "in my-saas". */
 export function ProjectContext({
   preposition = "in",
   name,
-  path,
   machine,
 }: {
   preposition?: string;
   name: string;
-  path: string;
   machine?: string;
 }) {
   return (
     <>
       {preposition} <strong>{name}</strong>
-      {machine && ` on ${machine}`} · <span className="mono">{machine ? path : tildePath(path)}</span>
+      {machine && ` on ${machine}`}
     </>
   );
 }
@@ -176,12 +168,12 @@ export function FieldHint({ children }: { children: ReactNode }) {
   return <p className={`${styles.fieldHint} secondary`}>{children}</p>;
 }
 
-/** Fields that belong together, closer than the sheet's sections, e.g. Port and URL with their hint. */
+/** Fields that belong together, closer than the sheet's sections, e.g. Port with its hint. */
 export function FieldGroup({ children }: { children: ReactNode }) {
   return <div className={styles.group}>{children}</div>;
 }
 
-/** Fields side by side, e.g. Name and Key. */
+/** Fields side by side, e.g. Key and Port. */
 export function FieldRow({ children }: { children: ReactNode }) {
   return <div className={styles.row}>{children}</div>;
 }
@@ -225,15 +217,13 @@ export function TextField({
 type FolderProps = {
   id?: string;
   path: string;
-  target?: ExecutionTarget;
   /** The Machine the folder is on, when it isn't this computer. */
   machine?: string;
   onChoose: () => void;
 };
 
-/** A Project's folder, after its distro's or Machine's name when it isn't this computer's. */
-export function FolderField({ id, path, target, machine, onChoose }: FolderProps) {
-  const distro = machine ?? distroOf(target);
+/** A folder's absolute path. */
+export function FolderField({ id, path, machine, onChoose }: FolderProps) {
   return (
     <button
       type="button"
@@ -242,11 +232,11 @@ export function FolderField({ id, path, target, machine, onChoose }: FolderProps
       onClick={onChoose}
     >
       <FolderIcon size={14} className="secondary" />
-      {path && distro && <span className={styles.distro}>{distro}</span>}
+      {path && machine && <span className={styles.distro}>{machine}</span>}
       <span className={`${styles.folderPath} mono ${path ? "" : "secondary"}`}>
         {/* Truncated at the start, so the folder's name shows; `ltr` keeps the path's own order. */}
         <span dir="ltr">
-          {!path ? "Choose a folder…" : distro ? path : tildePath(path)}
+          {!path ? "Choose a folder…" : path}
         </span>
       </span>
       <span className={`${styles.choose} secondary`}>Choose…</span>
@@ -270,19 +260,18 @@ export function CommandField({
   onCommandLineChange,
   onChooseDirectory,
 }: CommandProps) {
-  const isRoot = workingDirectory === "" || workingDirectory === ".";
   return (
     <div className={`${styles.box} ${styles.command}`}>
       <button
         type="button"
         className={`${styles.directory} mono secondary`}
-        title="Working directory, relative to the project. Click to choose a folder."
-        aria-label={`Working directory: ${isRoot ? "project folder" : workingDirectory}. Chooses a folder.`}
+        title="Working directory. Click to choose a folder."
+        aria-label={`Working directory: ${workingDirectory || "not chosen"}. Chooses a folder.`}
         onClick={onChooseDirectory}
       >
         <FolderIcon size={11} />
         <span className={styles.directoryPath}>
-          <span dir="ltr">{isRoot ? "./" : `./${workingDirectory}`}</span>
+          <span dir="ltr">{workingDirectory || "Choose a folder…"}</span>
         </span>
         <ChevronIcon size={8} className={styles.down} />
       </button>

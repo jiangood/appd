@@ -14,7 +14,7 @@ import { Sidebar } from "./components/Sidebar";
 import { Toolbar } from "./components/Toolbar";
 import { importProject } from "./editors";
 import { SHORTCUTS, serviceShortcut, shortcutLabel } from "./keyboard";
-import { loadHome, tildePath } from "./paths";
+import { loadHome } from "./paths";
 import { onPerfMeasurement, runPerfMeasurement } from "./perf";
 import { allServices, noService, type ServiceSelection, type SidebarSelection } from "./selection";
 import { PROJECT_CONCEPT } from "./concepts";
@@ -123,7 +123,6 @@ function MainWindow({ view }: { view: CoreView }) {
           <>
             <Toolbar
               title={selected.name}
-              subtitle={tildePath(selected.path)}
               actions={<ProjectActions project={selected} view={view} />}
             />
             <ServicesColumn

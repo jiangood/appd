@@ -7,15 +7,14 @@
 
 use engine::editing::{self, clashing, removed_by};
 use engine::{
-    AppdError, Id, Key, KeyClash, NewService, Origin, ProfileInput, Project, ProjectChanges, ProjectDocument, Service,
-    ServiceChanges, ServiceSuggestion, VariableInput,
+    AppdError, ExecutionTarget, Id, Key, KeyClash, NewService, Origin, ProfileInput, Project, ProjectChanges,
+    ProjectDocument, Service, ServiceChanges, ServiceSuggestion, VariableInput,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::AppState;
 use crate::bridge::{CommandError, CommandResult};
-use crate::dialogs::ProjectFolder;
 
 const ORIGIN: Origin = Origin::MainWindow;
 
@@ -56,7 +55,6 @@ pub(crate) fn inputs(variables: Vec<VariableEdit>) -> Vec<VariableInput> {
 #[derive(Clone, Debug, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SuggestionEdit {
-    name: String,
     key: String,
     working_directory: String,
     command_line: String,
@@ -71,14 +69,11 @@ pub struct SuggestionEdit {
 #[derive(Clone, Debug, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceEdit {
-    name: String,
     key: String,
     working_directory: String,
     command_line: String,
     /// As typed; empty for none.
     port: String,
-    /// Empty for none.
-    url: String,
     variables: Vec<VariableEdit>,
     dependencies: Vec<Id>,
     is_excluded_from_start_all: bool,
@@ -91,25 +86,18 @@ pub struct ServiceEdit {
 impl ServiceEdit {
     /// The Service to add, its variables, and its Dependencies.
     pub(crate) fn new_service(self) -> Result<(NewService, Vec<VariableInput>, Vec<Id>), CommandError> {
-        let new = NewService {
-            name: self.name,
-            key: parse_key(&self.key)?,
-            working_directory: self.working_directory,
-            command_line: self.command_line,
-            port: parse_port(&self.port, None)?,
-            url: Some(self.url),
-            is_excluded_from_start_all: self.is_excluded_from_start_all,
-            dependency_keys: Vec::new(),
-            run_before: Some(self.run_before),
-            restart_time: Some(self.restart_time),
-        };
+        let mut new = NewService::new(parse_key(&self.key)?, self.command_line);
+        new.working_directory = self.working_directory;
+        new.port = parse_port(&self.port, None)?;
+        new.is_excluded_from_start_all = self.is_excluded_from_start_all;
+        new.run_before = Some(self.run_before);
+        new.restart_time = Some(self.restart_time);
         Ok((new, inputs(self.variables), self.dependencies))
     }
 
     /// Every field of the editor, as changes to the Service.
     pub(crate) fn changes(self) -> Result<ServiceChanges, CommandError> {
         Ok(ServiceChanges {
-            name: Some(self.name),
             key: Some(parse_key(&self.key)?),
             working_directory: Some(self.working_directory),
             command_line: Some(self.command_line),
@@ -117,7 +105,6 @@ impl ServiceEdit {
             dependencies: Some(self.dependencies),
             is_excluded_from_start_all: Some(self.is_excluded_from_start_all),
             port: Some(parse_port(&self.port, None)?),
-            url: Some(Some(self.url)),
             run_before: Some(Some(self.run_before)),
             restart_time: Some(Some(self.restart_time)),
         })
@@ -147,7 +134,7 @@ pub struct ServiceRelations {
     /// The other Services it can't depend on, with the cycle that would make,
     /// e.g. "api → worker → api would be a dependency cycle."
     cycles: Vec<Cycle>,
-    /// The names of the Services that depend on it.
+    /// The Keys of the Services that depend on it.
     dependents: Vec<String>,
 }
 
@@ -163,24 +150,19 @@ pub struct Cycle {
 #[serde(rename_all = "camelCase")]
 pub struct ImportPreview {
     file_name: String,
-    name: String,
-    key: Key,
-    /// The folder the file names; it may not exist here.
-    folder: ProjectFolder,
-    folder_exists: bool,
+    name: Key,
     services: Vec<ImportedService>,
     /// e.g. "2 project variables · profiles Development (active), Testing".
     environment: Option<String>,
     /// Every Secret the file names, which the import brings with its value.
     secrets: Vec<ImportedSecret>,
-    /// The Project already using the file's Key, if any.
+    /// The Project already using the file's Name, if any.
     clash: Option<ImportClash>,
 }
 
 #[derive(Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportedService {
-    name: String,
     key: Key,
     working_directory: String,
     command_line: String,
@@ -194,21 +176,21 @@ pub struct ImportedService {
 pub struct ImportedSecret {
     /// The Secret's name; the review doesn't show its value.
     name: String,
-    /// "project", the Service's name, or "profile Testing".
+    /// "project", the Service's Key, or "profile Testing".
     owner: String,
 }
 
 #[derive(Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportClash {
-    project_name: String,
-    /// The Key "Keep both" imports it under.
+    project_name: Key,
+    /// The Name "Keep both" imports it under.
     free_key: Key,
-    /// What Replace removes, e.g. "Web (running, stopped first)"; empty if nothing.
+    /// What Replace removes, e.g. "web (running, stopped first)"; empty if nothing.
     removed: Vec<String>,
 }
 
-/// What to do when the imported Key is taken.
+/// What to do when the imported Name is taken.
 #[derive(Clone, Copy, Debug, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ImportChoice {
@@ -225,9 +207,9 @@ impl From<ImportChoice> for KeyClash {
     }
 }
 
-// MARK: Keys
+// MARK: Names
 
-/// A Key derived from `name` that no other Project uses.
+/// A Name derived from `name` that no other Project uses.
 #[tauri::command]
 #[specta::specta]
 pub fn suggested_project_key(
@@ -265,34 +247,18 @@ pub fn key_from_name(name: String) -> String {
 pub fn add_project(
     state: tauri::State<'_, AppState>,
     name: String,
-    key: String,
-    folder: ProjectFolder,
     services: Vec<SuggestionEdit>,
 ) -> CommandResult<Project> {
     let services = new_services(services)?;
-    let library = &state.core()?.library;
-    Ok(library.add_project_on(folder.target, &name, parse_key(&key)?, &folder.path, services, ORIGIN)?)
+    Ok(state.core()?.library.add_project(parse_key(&name)?, services, ORIGIN)?)
 }
 
-/// Saves the Project's editor. A Project moved to another Execution Target
-/// has its Services stopped first, and their logs on the old one removed.
+/// Saves the Project's editor.
 #[tauri::command]
 #[specta::specta]
-pub async fn edit_project(
-    state: tauri::State<'_, AppState>,
-    project_id: Id,
-    name: String,
-    key: String,
-    folder: ProjectFolder,
-) -> CommandResult {
+pub async fn edit_project(state: tauri::State<'_, AppState>, project_id: Id, name: String) -> CommandResult {
     let core = state.core()?;
-    let changes = ProjectChanges {
-        name: Some(name),
-        key: Some(parse_key(&key)?),
-        path: Some(folder.path),
-        execution_target: Some(folder.target),
-        ..Default::default()
-    };
+    let changes = ProjectChanges { key: Some(parse_key(&name)?), ..Default::default() };
     editing::edit_project(&core.library, &core.targets, project_id, changes, ORIGIN).await?;
     Ok(())
 }
@@ -305,8 +271,7 @@ pub fn set_favorite(state: tauri::State<'_, AppState>, project_id: Id, is_favori
     Ok(())
 }
 
-/// Stops the Project's Services, then removes it and their logs. The
-/// folder is not touched.
+/// Stops the Project's Services, then removes it and their logs.
 #[tauri::command]
 #[specta::specta]
 pub async fn remove_project(state: tauri::State<'_, AppState>, project_id: Id) -> CommandResult {
@@ -368,25 +333,20 @@ pub(crate) fn relations(project: &Project, service_id: Id) -> ServiceRelations {
             Some(Cycle { service_id: other.id, message: AppdError::DependencyCycle(keys).message() })
         })
         .collect();
-    let dependents = project.dependents(service_id).iter().map(|service| service.name.clone()).collect();
+    let dependents = project.dependents(service_id).iter().map(|service| service.key.to_string()).collect();
     ServiceRelations { cycles, dependents }
 }
 
 // MARK: Detection
 
-/// Suggestions for a folder being added as a Project, scanned where it
-/// will run.
+/// Suggestions for a folder, scanned on this machine.
 #[tauri::command]
 #[specta::specta]
-pub async fn scan_folder(
-    state: tauri::State<'_, AppState>,
-    folder: ProjectFolder,
-) -> CommandResult<Vec<ServiceSuggestion>> {
-    Ok(state.core()?.targets.scan_folder(&folder.target, &folder.path).await?)
+pub async fn scan_folder(state: tauri::State<'_, AppState>, path: String) -> CommandResult<Vec<ServiceSuggestion>> {
+    Ok(state.core()?.targets.scan_folder(&ExecutionTarget::ThisMachine, &path).await?)
 }
 
-/// Suggestions for an existing Project, where it runs, without what its
-/// Services cover.
+/// Suggestions for an existing Project, without what its Services cover.
 #[tauri::command]
 #[specta::specta]
 pub async fn scan_project(state: tauri::State<'_, AppState>, project_id: Id) -> CommandResult<Vec<ServiceSuggestion>> {
@@ -436,27 +396,21 @@ pub fn set_active_profile(state: tauri::State<'_, AppState>, project_id: Id, pro
 pub fn read_project_file(state: tauri::State<'_, AppState>, file: String) -> CommandResult<ImportPreview> {
     let core = state.core()?;
     let document = read_document(&file)?;
-    let folder = ProjectFolder { target: document.execution_target().clone(), path: document.path().to_string() };
-    let folder_exists = folder.exists();
     let is_active = |id: Id| core.targets.status(id).state.is_active();
-    Ok(preview(&core.library.projects(), is_active, &document, file_name(&file), folder, folder_exists))
+    Ok(preview(&core.library.projects(), is_active, &document, file_name(&file)))
 }
 
-/// Imports the Project file into `folder`. On Replace, Services the file no
-/// longer has are stopped first, and their logs removed after; all of them
-/// if the Project moves to another Execution Target.
+/// Imports the Project file. On Replace, Services the file no longer has are
+/// stopped first, and their logs removed after.
 #[tauri::command]
 #[specta::specta]
 pub async fn import_project(
     state: tauri::State<'_, AppState>,
     file: String,
-    folder: ProjectFolder,
     choice: Option<ImportChoice>,
 ) -> CommandResult<Project> {
     let core = state.core()?;
-    let mut document = read_document(&file)?;
-    document.set_path(folder.path);
-    document.set_execution_target(folder.target);
+    let document = read_document(&file)?;
     let on_key_clash = choice.map(KeyClash::from);
     Ok(editing::import_project(&core.library, &core.targets, &document, on_key_clash, ORIGIN).await?)
 }
@@ -481,25 +435,23 @@ pub(crate) fn file_name(file: &str) -> String {
     std::path::Path::new(file).file_name().map_or_else(|| file.to_string(), |name| name.to_string_lossy().into_owned())
 }
 
-/// The review of an import among `projects` (this computer's, or a
-/// Machine's), whose active Services `is_active` says.
+/// The review of an import among `projects`, whose active Services
+/// `is_active` says.
 pub(crate) fn preview(
     projects: &[Project],
     is_active: impl Fn(Id) -> bool,
     document: &ProjectDocument,
     file_name: String,
-    folder: ProjectFolder,
-    folder_exists: bool,
 ) -> ImportPreview {
     let clash = clashing(projects, document).map(|existing| ImportClash {
         project_name: existing.name.clone(),
-        free_key: engine::free_project_key(projects, document.key()),
+        free_key: engine::free_project_key(projects, document.name()),
         removed: removed_by(&existing, document)
             .map(|service| {
                 if is_active(service.id) {
-                    format!("{} (running, stopped first)", service.name)
+                    format!("{} (running, stopped first)", service.key)
                 } else {
-                    service.name.clone()
+                    service.key.to_string()
                 }
             })
             .collect(),
@@ -508,7 +460,6 @@ pub(crate) fn preview(
         .services()
         .iter()
         .map(|service| ImportedService {
-            name: service.name.clone(),
             key: service.key.clone(),
             working_directory: service.working_directory.clone(),
             command_line: service.command_line.clone(),
@@ -518,25 +469,21 @@ pub(crate) fn preview(
         })
         .collect();
     let secret = |name: &String, owner: String| ImportedSecret { name: name.clone(), owner };
-    let secrets =
-        document
-            .variables()
-            .secret_names
-            .iter()
-            .map(|name| secret(name, "project".into()))
-            .chain(document.services().iter().flat_map(|service| {
-                service.variables.secret_names.iter().map(|name| secret(name, service.name.clone()))
-            }))
-            .chain(document.profiles().iter().flat_map(|profile| {
-                profile.variables.secret_names.iter().map(|name| secret(name, format!("profile {}", profile.name)))
-            }))
-            .collect();
+    let secrets = document
+        .variables()
+        .secret_names
+        .iter()
+        .map(|name| secret(name, "project".into()))
+        .chain(document.services().iter().flat_map(|service| {
+            service.variables.secret_names.iter().map(|name| secret(name, service.key.to_string()))
+        }))
+        .chain(document.profiles().iter().flat_map(|profile| {
+            profile.variables.secret_names.iter().map(|name| secret(name, format!("profile {}", profile.name)))
+        }))
+        .collect();
     ImportPreview {
         file_name,
-        name: document.name().to_string(),
-        key: document.key().clone(),
-        folder_exists,
-        folder,
+        name: document.name().clone(),
         services,
         environment: environment_summary(document),
         secrets,
@@ -597,12 +544,11 @@ pub(crate) fn new_services(edits: Vec<SuggestionEdit>) -> Result<Vec<NewService>
     edits
         .into_iter()
         .map(|edit| {
-            Ok(NewService {
-                port: parse_port(&edit.port, Some(&edit.name))?,
-                working_directory: edit.working_directory,
-                dependency_keys: edit.dependency_keys.iter().map(|key| parse_key(key)).collect::<Result<_, _>>()?,
-                ..NewService::new(edit.name, parse_key(&edit.key)?, edit.command_line)
-            })
+            let mut new = NewService::new(parse_key(&edit.key)?, edit.command_line);
+            new.port = parse_port(&edit.port, Some(&edit.key))?;
+            new.working_directory = edit.working_directory;
+            new.dependency_keys = edit.dependency_keys.iter().map(|key| parse_key(key)).collect::<Result<_, _>>()?;
+            Ok(new)
         })
         .collect()
 }
@@ -618,11 +564,10 @@ mod tests {
         (Core::open_in_process(&root).unwrap(), root)
     }
 
-    fn suggestion(name: &str, key: &str, port: &str) -> SuggestionEdit {
+    fn suggestion(key: &str, port: &str) -> SuggestionEdit {
         SuggestionEdit {
-            name: name.into(),
             key: key.into(),
-            working_directory: ".".into(),
+            working_directory: std::env::current_dir().unwrap().to_string_lossy().into_owned(),
             command_line: "sleep 30".into(),
             port: port.into(),
             dependency_keys: Vec::new(),
@@ -631,8 +576,8 @@ mod tests {
 
     #[test]
     fn a_port_that_is_not_a_number_is_named_in_the_message() {
-        let error = new_services(vec![suggestion("Web", "web", "30o0")]).unwrap_err();
-        assert_eq!(error.message, "The port of “Web” must be a number, e.g. 3000.");
+        let error = new_services(vec![suggestion("web", "30o0")]).unwrap_err();
+        assert_eq!(error.message, "The port of “web” must be a number, e.g. 3000.");
         assert_eq!(parse_port(" ", None).unwrap(), None);
         assert_eq!(parse_port("3000", None).unwrap(), Some(3000));
     }
@@ -649,16 +594,15 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn says_which_dependencies_would_be_cycles_and_who_depends_on_a_service() {
         let (core, root) = core();
-        let path = root.to_string_lossy();
-        let services = new_services(vec![suggestion("API", "api", ""), suggestion("Worker", "worker", "")]).unwrap();
-        let project = core.library.add_project("Shop", Key::new("shop").unwrap(), &path, services, ORIGIN).unwrap();
+        let services = new_services(vec![suggestion("api", ""), suggestion("worker", "")]).unwrap();
+        let project = core.library.add_project(Key::new("shop").unwrap(), services, ORIGIN).unwrap();
         let (api, worker) = (project.services[0].id, project.services[1].id);
         let changes = ServiceChanges { dependencies: Some(vec![api]), ..Default::default() };
         core.library.edit_service(worker, changes, ORIGIN).unwrap();
 
         let project = core.library.project(project.id).unwrap();
         let relations = relations(&project, api);
-        assert_eq!(relations.dependents, ["Worker"]);
+        assert_eq!(relations.dependents, ["worker"]);
         assert_eq!(relations.cycles.len(), 1);
         assert_eq!(relations.cycles[0].service_id, worker);
         assert_eq!(relations.cycles[0].message, "api → worker → api would be a dependency cycle.");
@@ -668,10 +612,9 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn reviewed_suggestions_start_after_others_added_with_them() {
         let (core, root) = core();
-        let path = root.to_string_lossy();
-        let api = SuggestionEdit { dependency_keys: vec![" infra ".into()], ..suggestion("API", "api", "") };
-        let services = new_services(vec![api, suggestion("Infra", "infra", "")]).unwrap();
-        let project = core.library.add_project("Shop", Key::new("shop").unwrap(), &path, services, ORIGIN).unwrap();
+        let api = SuggestionEdit { dependency_keys: vec![" infra ".into()], ..suggestion("api", "") };
+        let services = new_services(vec![api, suggestion("infra", "")]).unwrap();
+        let project = core.library.add_project(Key::new("shop").unwrap(), services, ORIGIN).unwrap();
         assert_eq!(project.services[0].dependencies, [project.services[1].id]);
         let _ = std::fs::remove_dir_all(root);
     }
@@ -679,34 +622,28 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn previews_an_import_that_clashes_with_an_existing_project() {
         let (core, root) = core();
-        let path = root.to_string_lossy();
-        let services = new_services(vec![suggestion("Web", "web", "3000")]).unwrap();
-        let project = core.library.add_project("Shop", Key::new("shop").unwrap(), &path, services, ORIGIN).unwrap();
+        let services = new_services(vec![suggestion("web", "3000")]).unwrap();
+        let project = core.library.add_project(Key::new("shop").unwrap(), services, ORIGIN).unwrap();
         let changes = ProjectChanges {
             variables: Some(vec![VariableInput::plain("MODE", "dev"), VariableInput::secret("TOKEN", "t")]),
             ..Default::default()
         };
         core.library.edit_project(project.id, changes, ORIGIN).unwrap();
         core.library.add_profile(project.id, "Testing", Vec::new(), ORIGIN).unwrap();
-        let mut document = ProjectDocument::from(&core.library.project(project.id).unwrap());
-        document.set_path("/no/such/folder");
+        let document = ProjectDocument::from(&core.library.project(project.id).unwrap());
         // Added after the export, so Replace would remove it.
-        core.library
-            .add_services(new_services(vec![suggestion("Docs", "docs", "")]).unwrap(), project.id, ORIGIN)
-            .unwrap();
+        core.library.add_services(new_services(vec![suggestion("docs", "")]).unwrap(), project.id, ORIGIN).unwrap();
 
-        let folder = ProjectFolder { target: document.execution_target().clone(), path: document.path().to_string() };
         let is_active = |id| core.targets.status(id).state.is_active();
-        let preview = preview(&core.library.projects(), is_active, &document, "shop.yaml".into(), folder, false);
-        assert!(!preview.folder_exists);
+        let preview = preview(&core.library.projects(), is_active, &document, "shop.yaml".into());
         assert_eq!(preview.services.len(), 1);
         assert_eq!(preview.environment.as_deref(), Some("1 project variable · profile Testing"));
         assert_eq!(preview.secrets.len(), 1);
         assert_eq!((preview.secrets[0].name.as_str(), preview.secrets[0].owner.as_str()), ("TOKEN", "project"));
         let clash = preview.clash.expect("shop is taken");
-        assert_eq!(clash.project_name, "Shop");
+        assert_eq!(clash.project_name.as_str(), "shop");
         assert_eq!(clash.free_key.as_str(), "shop-2");
-        assert_eq!(clash.removed, ["Docs"]);
+        assert_eq!(clash.removed, ["docs"]);
         let _ = std::fs::remove_dir_all(root);
     }
 }

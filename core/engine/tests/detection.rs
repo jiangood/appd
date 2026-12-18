@@ -24,7 +24,30 @@ fn scan_for(files: &[(&str, &str)], syntax: CommandSyntax) -> (tempfile::TempDir
 }
 
 fn suggestions(files: &[(&str, &str)]) -> Vec<ServiceSuggestion> {
-    scan(files).1
+    let (root, mut found) = scan(files);
+    let base = root.path().to_string_lossy().into_owned();
+    for suggestion in &mut found {
+        suggestion.working_directory = relative(&base, &suggestion.working_directory);
+    }
+    found
+}
+
+fn relative(base: &str, path: &str) -> String {
+    let path = std::path::Path::new(path);
+    let base = std::path::Path::new(base);
+    path.strip_prefix(base)
+        .ok()
+        .map(|rest| {
+            let text = rest.to_string_lossy().replace('\\', "/");
+            if text.is_empty() { ".".into() } else { text }
+        })
+        .unwrap_or_else(|| path.to_string_lossy().into_owned())
+}
+
+#[test]
+fn suggestions_use_absolute_working_directories() {
+    let (root, found) = scan(&[("package.json", &scripts(&[("dev", "vite")]))]);
+    assert_eq!(std::path::Path::new(&found[0].working_directory), root.path());
 }
 
 fn package_json(name: Option<&str>, scripts: &[(&str, &str)], extra: &str) -> String {
@@ -77,19 +100,12 @@ fn rescanning_a_project_hides_what_its_services_cover_and_avoids_their_keys() {
         ("compose.yaml", "services:\n  postgres:\n    image: postgres\n"),
     ]);
     let fixture = Fixture::new();
-    let project = fixture
-        .library()
-        .add_project(
-            "Web",
-            key("web"),
-            root.path().to_str().unwrap(),
-            vec![
-                NewService::new("Postgres", key("postgres"), "docker compose up postgres"),
-                NewService::new("Web", key("web"), "npm start"),
-            ],
-            Origin::MainWindow,
-        )
-        .unwrap();
+    let folder = root.path().to_string_lossy().into_owned();
+    let mut postgres = NewService::new(key("postgres"), "docker compose up postgres");
+    postgres.working_directory = folder.clone();
+    let mut web = NewService::new(key("web"), "npm start");
+    web.working_directory = folder;
+    let project = fixture.library().add_project(key("web"), vec![postgres, web], Origin::MainWindow).unwrap();
 
     let found = ProjectScanner::default().with_syntax(CommandSyntax::Posix).scan_project(&project);
     assert_eq!(field(&found, |s| s.command_line.clone()), ["npm run dev -- --port $PORT", "npm run build"]);
@@ -102,9 +118,17 @@ fn rescan(services: Vec<NewService>) -> (Vec<ServiceSuggestion>, engine::Project
     let (root, _) = scan(&[("compose.yaml", BACKEND_COMPOSE)]);
     let fixture = Fixture::new();
     let library = fixture.library();
-    let project = library
-        .add_project("Backend", key("backend"), root.path().to_str().unwrap(), services, Origin::MainWindow)
-        .unwrap();
+    let folder = root.path().to_string_lossy().into_owned();
+    let services = services
+        .into_iter()
+        .map(|mut service| {
+            if service.working_directory == std::env::current_dir().unwrap().to_string_lossy() {
+                service.working_directory = folder.clone();
+            }
+            service
+        })
+        .collect();
+    let project = library.add_project(key("backend"), services, Origin::MainWindow).unwrap();
     let found = ProjectScanner::default().with_syntax(CommandSyntax::Posix).scan_project(&project);
     let after = library.project(project.id).unwrap();
     (found, project, after)
@@ -112,7 +136,7 @@ fn rescan(services: Vec<NewService>) -> (Vec<ServiceSuggestion>, engine::Project
 
 #[test]
 fn a_service_running_the_whole_compose_file_covers_every_compose_suggestion() {
-    let mut infra = NewService::new("Containers", key("containers"), "docker compose up");
+    let mut infra = NewService::new(key("containers"), "docker compose up");
     infra.port = Some(5432);
     let (found, before, after) = rescan(vec![infra]);
     assert!(found.is_empty(), "{found:?}");
@@ -121,11 +145,11 @@ fn a_service_running_the_whole_compose_file_covers_every_compose_suggestion() {
 
 #[test]
 fn a_service_running_some_compose_services_covers_them_and_the_whole_file() {
-    let (found, ..) = rescan(vec![NewService::new("DB", key("db"), "docker compose up postgres temporal")]);
+    let (found, ..) = rescan(vec![NewService::new(key("db"), "docker compose up postgres temporal")]);
     assert_eq!(field(&found, |s| s.command_line.clone()), ["docker compose up elasticmq"]);
     assert!(!found[0].is_recommended);
 
-    let (found, ..) = rescan(vec![NewService::new("Web", key("web"), "docker compose up postgres && echo")]);
+    let (found, ..) = rescan(vec![NewService::new(key("web"), "docker compose up postgres && echo")]);
     assert_eq!(found[0].command_line, "docker compose up", "a command line it can't read covers nothing");
     assert!(found[0].is_recommended);
     assert_eq!(found.len(), 4);
@@ -133,9 +157,13 @@ fn a_service_running_some_compose_services_covers_them_and_the_whole_file() {
 
 #[test]
 fn a_compose_service_elsewhere_in_the_project_covers_nothing_here() {
-    let mut elsewhere = NewService::new("Infra", key("infra"), "docker compose up");
-    elsewhere.working_directory = "infra".into();
-    let (found, ..) = rescan(vec![elsewhere]);
+    let (root, _) = scan(&[("compose.yaml", BACKEND_COMPOSE)]);
+    let mut service = NewService::new(key("infra"), "echo not-compose");
+    service.working_directory = root.path().to_string_lossy().into_owned();
+    let fixture = Fixture::new();
+    let library = fixture.library();
+    let project = library.add_project(key("backend"), vec![service], Origin::MainWindow).unwrap();
+    let found = ProjectScanner::default().with_syntax(CommandSyntax::Posix).scan_project(&project);
     assert_eq!(found.len(), 4);
     assert_eq!(found[0].key.as_str(), "infra-2");
 }

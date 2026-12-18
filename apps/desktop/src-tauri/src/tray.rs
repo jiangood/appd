@@ -1,9 +1,9 @@
 //! The tray icon and its menu: the macOS menu bar companion's content as a
 //! native menu, since an AppIndicator can
 //! only show a menu. Projects with any active or Failed Service, plus
-//! favourites; Start / Stop / Restart and Open in Browser per Service, Start
-//! All / Stop All per Project; warnings about Unmanaged Listeners holding a
-//! configured Port; a red dot on the icon while any Service is Failed.
+//! favourites; Start / Stop / Restart per Service, Start All / Stop All per
+//! Project; warnings about Unmanaged Listeners holding a configured Port; a
+//! red dot on the icon while any Service is Failed.
 //!
 //! It reads the core directly, not the window, so it stays current while the
 //! window is closed. Its actions carry `Origin::MenuBar`.
@@ -22,7 +22,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, Tray
 use tauri::{App, AppHandle, Manager, Wry};
 
 use crate::lifecycle::{self, Reveal};
-use crate::{AppState, Core, desktop};
+use crate::{AppState, Core};
 
 /// How often Listeners are scanned for the Port warnings. A native menu
 /// can't say when it opens, unlike the macOS panel, which scans while open.
@@ -39,7 +39,6 @@ pub enum Action {
     Start(Id),
     Stop(Id),
     Restart(Id),
-    OpenUrl(Id),
     StartAll(Id),
     StopAll(Id),
     OpenWindow,
@@ -117,16 +116,13 @@ impl ProjectSection {
                 let is_live = matches!(state, ServiceState::Starting | ServiceState::Running);
                 let reveal = Reveal::Project { project_id: project.id, service_id: Some(service.id) };
                 let mut actions = vec![("Show in appd", Action::Show(reveal))];
-                if is_live && service.url_to_open(status.and_then(|status| status.run.as_ref())).is_some() {
-                    actions.push(("Open in Browser", Action::OpenUrl(service.id)));
-                }
                 if is_live {
                     actions.push(("Restart", Action::Restart(service.id)));
                     actions.push(("Stop", Action::Stop(service.id)));
                 } else if state != ServiceState::Stopping {
                     actions.push(("Start", Action::Start(service.id)));
                 }
-                ServiceRow { label: format!("{} {} — {}", glyph(state), service.name, summary(status)), actions }
+                ServiceRow { label: format!("{} {} — {}", glyph(state), service.key, summary(status)), actions }
             })
             .collect();
         let star = if project.is_favorite { " ★" } else { "" };
@@ -170,12 +166,12 @@ fn summary(status: Option<&ServiceStatus>) -> String {
     format!("{}…", cut.trim_end())
 }
 
-/// e.g. "Port 3000 (My SaaS › Web) is held by python3 (PID 123)."
+/// e.g. "Port 3000 (my-saas › web) is held by python3 (PID 123)."
 fn warning_text(warning: &PortWarning, projects: &[Project]) -> String {
     let owner = projects
         .iter()
         .find_map(|project| {
-            project.service(warning.service_id).map(|service| format!("{} › {}", project.name, service.name))
+            project.service(warning.service_id).map(|service| format!("{} › {}", project.name, service.key))
         })
         .unwrap_or_else(|| "a service".into());
     let holder = &warning.holder;
@@ -335,7 +331,6 @@ fn perform(app: &AppHandle, action: Action) {
                     Action::Restart(id) => core.targets.restart(id, origin).await.map(drop),
                     Action::StartAll(id) => core.targets.start_all(id, origin).await,
                     Action::StopAll(id) => core.targets.stop_all(id, origin).await,
-                    Action::OpenUrl(id) => desktop::open_url_of(core, id).map_err(|error| error.error),
                     Action::Show(_) | Action::OpenWindow | Action::Quit => Ok(()),
                 };
             });
@@ -453,9 +448,16 @@ mod tests {
 
         fn add(&self, name: &str, services: &[&str]) -> Project {
             let key = |name: &str| Key::new(name.to_lowercase()).unwrap();
-            let services = services.iter().map(|service| NewService::new(*service, key(service), "sleep 1")).collect();
-            let path = self.root.to_string_lossy();
-            self.library.add_project(name, key(name), &path, services, Origin::Cli).unwrap()
+            let working_directory = self.root.to_string_lossy().into_owned();
+            let services = services
+                .iter()
+                .map(|service| {
+                    let mut service = NewService::new(key(service), "sleep 1");
+                    service.working_directory = working_directory.clone();
+                    service
+                })
+                .collect();
+            self.library.add_project(key(name), services, Origin::Cli).unwrap()
         }
 
         fn favourite(&self, project: &Project) -> Project {
@@ -484,7 +486,6 @@ mod tests {
             port: None,
             port_change: None,
             is_port_unresponsive: false,
-            detected_url: None,
         };
         let status = ServiceStatus {
             service_id,
@@ -511,14 +512,14 @@ mod tests {
         let menu = TrayMenu::new(&[shop.clone(), game, docs], &statuses, &[]);
 
         let labels: Vec<&str> = menu.projects.iter().map(|project| project.label.as_str()).collect();
-        assert_eq!(labels, ["Shop", "Docs ★"]);
+        assert_eq!(labels, ["shop", "docs ★"]);
         assert!(!menu.has_failure);
         assert_eq!(titles(&menu.projects[0].actions), ["Show in appd", "Start All", "Stop All"]);
         let web = &menu.projects[0].services[0];
-        assert_eq!(web.label, "● Web — Running");
+        assert_eq!(web.label, "● web — Running");
         assert_eq!(titles(&web.actions), ["Show in appd", "Restart", "Stop"]);
         let api = &menu.projects[0].services[1];
-        assert_eq!(api.label, "○ API — Stopped");
+        assert_eq!(api.label, "○ api — Stopped");
         assert_eq!(api.actions[1], ("Start", Action::Start(shop.services[1].id)));
         assert_eq!(titles(&menu.projects[1].actions), ["Show in appd", "Start All"], "nothing to stop");
     }
@@ -534,7 +535,7 @@ mod tests {
 
         assert!(menu.has_failure);
         let label = &menu.projects[0].services[0].label;
-        assert_eq!(*label, format!("◆ Web — Failed · {}", AppdError::CommandNotFound.message()));
+        assert_eq!(*label, format!("◆ web — Failed · {}", AppdError::CommandNotFound.message()));
     }
 
     #[test]

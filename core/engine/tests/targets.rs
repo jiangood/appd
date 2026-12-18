@@ -44,15 +44,8 @@ fn distro_root(fixture: &Fixture) -> PathBuf {
 fn setup() -> Setup {
     let fixture = Fixture::new();
     let library = Arc::new(ProjectLibrary::open(fixture.path()).unwrap());
-    let folder = |name: &str| {
-        let folder = fixture.path().join(name);
-        std::fs::create_dir_all(&folder).unwrap();
-        folder.to_str().unwrap().to_string()
-    };
-    let here = library.add_project("Here", key("here"), &folder("here"), vec![], Origin::MainWindow).unwrap();
-    let there = library
-        .add_project_on(distro("Test"), "There", key("there"), &folder("there"), vec![], Origin::MainWindow)
-        .unwrap();
+    let here = library.add_project(key("here"), vec![], Origin::MainWindow).unwrap();
+    let there = library.add_project_on(distro("Test"), key("there"), vec![], Origin::MainWindow).unwrap();
 
     let launches = Arc::new(AtomicUsize::new(0));
     let cables = Arc::new(Mutex::new(Vec::new()));
@@ -82,7 +75,7 @@ fn setup() -> Setup {
 
 impl Setup {
     fn add(&self, project: &Project, name: &str, command: &str, variables: Vec<VariableInput>) -> engine::Service {
-        let service = NewService::new(name, key(&name.to_lowercase()), command);
+        let service = NewService::new(key(&name.to_lowercase()), command);
         self.library.add_service(project.id, service, variables, vec![], Origin::MainWindow).unwrap()
     }
 }

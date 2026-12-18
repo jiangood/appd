@@ -11,7 +11,7 @@ const web = service("Web", 3000);
 const api = service("API");
 const shop = project("Shop", 0, [web, api]);
 const blog = project("Blog", 1, [service("Hugo")]);
-const view = viewFromSnapshot({ projects: [shop, blog], statuses: [status(web.id, "running", { urlToOpen: "http://localhost:3000" })], projectStates: [] });
+const view = viewFromSnapshot({ projects: [shop, blog], statuses: [status(web.id, "running")], projectStates: [] });
 const navigator = { selectPorts: vi.fn(), selectProject: vi.fn(), selectService: vi.fn() };
 
 describe("palette", () => {
@@ -21,14 +21,11 @@ describe("palette", () => {
     expect(shown).toEqual([
       ["Restart Web", "Ctrl+R"],
       ["Stop Web", "Ctrl+."],
-      ["Open Web in Browser", "Ctrl+Shift+O"],
       ["Open Web in Terminal", ""],
       ["Web", "Ctrl+Alt+1"],
       ["API", "Ctrl+Alt+2"],
       ["Start All in Shop", "Ctrl+Shift+R"],
       ["Stop All in Shop", "Ctrl+Shift+."],
-      ["Open Shop in Terminal", ""],
-      ["Open Shop in File Manager", ""],
       ["Blog", "Ctrl+2"],
       ["Ports", "Ctrl+0"],
       ["Monitor CPU and Memory", "Ctrl+Shift+M"],

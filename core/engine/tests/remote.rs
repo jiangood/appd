@@ -30,8 +30,7 @@ async fn setup() -> Setup {
     let library = fixture.library();
     let folder = fixture.path().join("project");
     std::fs::create_dir_all(&folder).unwrap();
-    let project =
-        library.add_project("Shop", key("shop"), folder.to_str().unwrap(), vec![], Origin::MainWindow).unwrap();
+    let project = library.add_project(key("shop"), vec![], Origin::MainWindow).unwrap();
 
     let (client, server) = tokio::io::duplex(64 * 1024);
     let root = fixture.path().join("core");
@@ -75,7 +74,7 @@ async fn runs_a_service_with_its_secret_and_streams_its_output() {
         .library
         .add_service(
             setup.project.id,
-            NewService::new("Web", key("web"), "echo \"token=$TOKEN\"; sleep 30"),
+            NewService::new(key("web"), "echo \"token=$TOKEN\"; sleep 30"),
             vec![VariableInput::secret("TOKEN", "s3cret")],
             vec![],
             Origin::MainWindow,
@@ -106,13 +105,7 @@ async fn a_changed_configuration_marks_the_run_as_needing_a_restart() {
     let setup = setup().await;
     let service = setup
         .library
-        .add_service(
-            setup.project.id,
-            NewService::new("Web", key("web"), "sleep 30"),
-            vec![],
-            vec![],
-            Origin::MainWindow,
-        )
+        .add_service(setup.project.id, NewService::new(key("web"), "sleep 30"), vec![], vec![], Origin::MainWindow)
         .unwrap();
     setup.sync().await;
     let (_, mut events) = setup.remote.subscribe();
@@ -134,7 +127,7 @@ async fn closing_the_connection_stops_every_run() {
     let command = format!("echo $$ > '{}'; sleep 30", pid_file.display());
     let service = setup
         .library
-        .add_service(setup.project.id, NewService::new("Web", key("web"), command), vec![], vec![], Origin::MainWindow)
+        .add_service(setup.project.id, NewService::new(key("web"), command), vec![], vec![], Origin::MainWindow)
         .unwrap();
     setup.sync().await;
     let (_, mut events) = setup.remote.subscribe();

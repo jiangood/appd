@@ -40,11 +40,6 @@ export async function stopHolderAndStart(blocked: BlockedStart) {
   askIfBlocked(await commands.stopHolderAndStart(blocked.serviceId, blocked.holder.listener));
 }
 
-/** Open in Browser. */
-export async function openUrl(serviceId: Id, _machineId: Id | null = null) {
-  report(await commands.openServiceUrl(serviceId));
-}
-
 /** Opens the folder in the file manager or a terminal. */
 export async function openFolder(folder: Folder, app: FolderApp) {
   report(await commands.openFolder(folder, app));

@@ -126,8 +126,8 @@ impl ProjectStorage {
                     path: display(&path),
                     reason: format!("It is a second copy of the project “{}”.", original.name),
                 })
-            } else if projects.iter().any(|p| p.key == project.key) {
-                Some(AppdError::DuplicateProjectKey(project.key.clone()))
+            } else if projects.iter().any(|p| p.name == project.name) {
+                Some(AppdError::DuplicateProjectKey(project.name.clone()))
             } else {
                 None
             };

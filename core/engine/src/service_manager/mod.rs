@@ -25,9 +25,7 @@ use tokio::time::Instant;
 
 pub use run::{PortChange, PortChangeReason, Run, ServiceEvent, ServiceState, ServiceStatus};
 
-use crate::ansi::Ansi;
 use crate::listener::{self, Listener, ListenerKind, ListenerOwner};
-use crate::local_url::LocalUrl;
 use crate::logs::LogStore;
 use crate::output::{OutputChannel, OutputLine};
 use crate::platform::{self, ProcessStartTime};
@@ -454,7 +452,13 @@ impl Inner {
             .library
             .projects()
             .into_iter()
-            .map(|project| (project.id, platform::resolved_path(&project.path)))
+            .flat_map(|project| {
+                let id = project.id;
+                project
+                    .services
+                    .into_iter()
+                    .map(move |service| (id, platform::resolved_path(&service.working_directory)))
+            })
             .collect();
         let runs: Vec<(ProcessTree, Id, Id)> = self.lock_and(|_, state| {
             state
@@ -872,10 +876,10 @@ impl Inner {
         self.status(service_id)
     }
 
-    /// Logs the Run's output, watching it for a local URL and for errors that
-    /// explain a failure (`diagnosis`), then how it ended.
+    /// Logs the Run's output, watching it for errors that explain a failure
+    /// (`diagnosis`), then how it ended.
     async fn follow_output(self: Arc<Self>, service_id: Id, run_id: Id, tree: ProcessTree, command_line: String) {
-        let (mut has_detected_url, mut has_diagnosed_failure) = (false, false);
+        let mut has_diagnosed_failure = false;
         while let Some(mut lines) = tree.next_output().await {
             for line in &mut lines {
                 if let Some(note) = run_before_failure_note(line) {
@@ -884,13 +888,6 @@ impl Inner {
             }
             self.logs.append(&lines, run_id);
             for line in lines.iter().filter(|line| line.channel != OutputChannel::Appd) {
-                if !has_detected_url
-                    && line.text.contains("://")
-                    && let Some(url) = LocalUrl::first(&Ansi::strip(&line.text))
-                {
-                    has_detected_url = true;
-                    self.url_detected(url, service_id, run_id);
-                }
                 if !has_diagnosed_failure && let Some(failure) = diagnosis(line, &command_line) {
                     has_diagnosed_failure = true;
                     self.failure_diagnosed(service_id, run_id, failure);
@@ -1053,17 +1050,6 @@ impl Inner {
         }
     }
 
-    fn url_detected(&self, url: String, service_id: Id, run_id: Id) {
-        self.lock_and(|_, state| {
-            let mut status = status_in(state, service_id);
-            match &mut status.run {
-                Some(run) if run.id == run_id && run.ended_at.is_none() => run.detected_url = Some(url),
-                _ => return,
-            }
-            update(state, status);
-        });
-    }
-
     /// The Run printed an error that explains a failure (e.g. Docker's "daemon
     /// not running"). If it fails (or already has), that is the reason given.
     fn failure_diagnosed(&self, service_id: Id, run_id: Id, failure: AppdError) {
@@ -1162,9 +1148,7 @@ fn update(state: &mut State, mut status: ServiceStatus) {
     let service_id = status.service_id;
     let previous = state.statuses.get(&service_id);
     let run_field = |status: Option<&ServiceStatus>| {
-        status
-            .and_then(|status| status.run.as_ref())
-            .map(|run| (run.id, run.is_port_unresponsive, run.detected_url.clone(), run.failure.clone()))
+        status.and_then(|status| status.run.as_ref()).map(|run| (run.id, run.is_port_unresponsive, run.failure.clone()))
     };
     let changed = previous.is_none_or(|previous| {
         previous.state != status.state

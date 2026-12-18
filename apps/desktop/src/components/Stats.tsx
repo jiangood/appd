@@ -192,8 +192,8 @@ export function ServiceStatsButton({ service, index }: { service: Service; index
       <button
         ref={button}
         className="iconButton"
-        title={`CPU and memory of ${service.name}`}
-        aria-label={`Show CPU and Memory of ${service.name}`}
+        title={`CPU and memory of ${service.key}`}
+        aria-label={`Show CPU and Memory of ${service.key}`}
         aria-expanded={isOpen}
         onClick={(event) => {
           event.stopPropagation();
@@ -204,7 +204,7 @@ export function ServiceStatsButton({ service, index }: { service: Service; index
       </button>
       {isOpen && (
         <Popover
-          label={`CPU and memory of ${service.name}`}
+          label={`CPU and memory of ${service.key}`}
           anchor={button}
           onClose={(returnFocus) => {
             setIsOpen(false);
@@ -229,7 +229,7 @@ function ServiceStats({ service, index }: { service: Service; index: number }) {
   const color = serviceColor(index);
   return (
     <div className={styles.content} style={{ "--service": color } as CSSProperties}>
-      <div className={styles.title}>{service.name}</div>
+      <div className={styles.title}>{service.key}</div>
       {latest && history ? (
         <>
           <StatRow
@@ -330,7 +330,7 @@ export function ProjectStats({ project, view, onClose }: { project: Project; vie
                       style={{ "--service": serviceColor(index) } as CSSProperties}
                       aria-hidden="true"
                     />
-                    {service.name}
+                    {service.key}
                   </th>
                   <td>{formatCpu(stats.cpuPercent)}</td>
                   <td>{formatMemory(stats.memoryBytes)}</td>

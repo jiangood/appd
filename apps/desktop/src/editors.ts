@@ -89,10 +89,7 @@ export type SuggestionDraft = {
   id: number;
   suggestion: ServiceSuggestion;
   isChecked: boolean;
-  name: string;
   key: string;
-  /** Once the user edits the key it stops following the name. */
-  isKeyEdited: boolean;
   workingDirectory: string;
   commandLine: string;
   port: string;
@@ -109,9 +106,7 @@ function suggestionDraft(suggestion: ServiceSuggestion): SuggestionDraft {
     id: draftId(),
     suggestion,
     isChecked: suggestion.isRecommended,
-    name: suggestion.name,
     key: suggestion.key,
-    isKeyEdited: false,
     workingDirectory: suggestion.workingDirectory,
     commandLine: suggestion.commandLine,
     port: suggestion.port === null ? "" : String(suggestion.port),
@@ -133,7 +128,6 @@ export function suggestionEdits(drafts: SuggestionDraft[]): SuggestionEdit[] {
   const keys = new Map(checked.map((draft) => [draft.id, draft.key]));
   return checked.map(
     ({
-      name,
       key,
       workingDirectory,
       commandLine,
@@ -141,7 +135,6 @@ export function suggestionEdits(drafts: SuggestionDraft[]): SuggestionEdit[] {
       startsAfter,
       startsAfterServices,
     }) => ({
-      name,
       key,
       workingDirectory,
       commandLine,
@@ -161,7 +154,6 @@ export function editedSuggestion(draft: SuggestionDraft): ServiceSuggestion {
     : null;
   return {
     ...draft.suggestion,
-    name: draft.name,
     key: draft.key,
     workingDirectory: draft.workingDirectory,
     commandLine: draft.commandLine,
@@ -313,11 +305,9 @@ function replacing(
   return unique(ids.flatMap((id) => (removed.includes(id) ? added : [id])));
 }
 
-/** "./" for the Project's folder, else "./web". */
+/** The absolute working directory as shown. */
 export function directoryLabel(workingDirectory: string): string {
-  return workingDirectory === "" || workingDirectory === "."
-    ? "./"
-    : `./${workingDirectory}`;
+  return workingDirectory || ".";
 }
 
 /**

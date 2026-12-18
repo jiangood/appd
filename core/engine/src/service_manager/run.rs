@@ -3,7 +3,7 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 
 use crate::process::Termination;
-use crate::{AppdError, Id, Listener, Origin, Service};
+use crate::{AppdError, Id, Listener, Origin};
 
 /// The single, unambiguous status of a Service.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -69,8 +69,6 @@ pub struct Run {
     /// Whether the Run became Running because its Port did not accept
     /// connections in time; cleared once it does.
     pub is_port_unresponsive: bool,
-    /// The first local URL the Run printed (`0.0.0.0` shown as `localhost`).
-    pub detected_url: Option<String>,
 }
 
 impl Run {
@@ -88,7 +86,6 @@ impl Run {
             port: None,
             port_change: None,
             is_port_unresponsive: false,
-            detected_url: None,
         }
     }
 }
@@ -162,88 +159,9 @@ impl ServiceEvent {
     }
 }
 
-impl Service {
-    /// The URL to open for this Service while `run` is its latest Run: the
-    /// configured URL with its port moved to the Run's, else `localhost` at
-    /// the Run's port, else the first local URL the Run printed.
-    pub fn url_to_open(&self, run: Option<&Run>) -> Option<String> {
-        let actual_port = run.and_then(|run| run.port).or(self.port);
-        if let Some(url) = &self.url {
-            return Some(match (self.port, actual_port) {
-                (Some(port), Some(actual)) => with_port_moved(url, port, actual),
-                _ => url.clone(),
-            });
-        }
-        if let Some(port) = actual_port {
-            return Some(format!("http://localhost:{port}"));
-        }
-        run.and_then(|run| run.detected_url.clone())
-    }
-}
-
-/// `url` with its explicit port changed from `from` to `to`, keeping the rest as written.
-fn with_port_moved(url: &str, from: u16, to: u16) -> String {
-    let Some(scheme_end) = url.find("://").map(|index| index + 3) else { return url.to_string() };
-    let authority_end = url[scheme_end..].find(['/', '?', '#']).map_or(url.len(), |index| scheme_end + index);
-    match url[scheme_end..authority_end].strip_suffix(&format!(":{from}")) {
-        Some(host) => format!("{}{host}:{to}{}", &url[..scheme_end], &url[authority_end..]),
-        None => url.to_string(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Key;
-
-    fn service(port: Option<u16>, url: Option<&str>) -> Service {
-        Service {
-            id: Id::new(),
-            name: "Web".into(),
-            key: Key::new("web").unwrap(),
-            working_directory: ".".into(),
-            command_line: "x".into(),
-            environment: Default::default(),
-            secret_names: Vec::new(),
-            dependencies: Vec::new(),
-            is_excluded_from_start_all: false,
-            port,
-            url: url.map(String::from),
-            run_before: None,
-            restart_time: None,
-        }
-    }
-
-    #[test]
-    fn opens_the_configured_url_moved_to_the_runs_port_before_localhost_at_the_port() {
-        let mut run = Run::new(Id::new(), Origin::MainWindow);
-        run.port = Some(3001);
-        run.detected_url = Some("http://localhost:9999".into());
-
-        let configured = service(Some(3000), Some("http://localhost:3000/admin"));
-        assert_eq!(configured.url_to_open(Some(&run)).as_deref(), Some("http://localhost:3001/admin"));
-
-        let other_host = service(Some(3000), Some("https://app.test"));
-        assert_eq!(other_host.url_to_open(Some(&run)).as_deref(), Some("https://app.test"));
-
-        let port_only = service(Some(3000), None);
-        assert_eq!(port_only.url_to_open(Some(&run)).as_deref(), Some("http://localhost:3001"));
-        assert_eq!(port_only.url_to_open(None).as_deref(), Some("http://localhost:3000"));
-
-        let neither = service(None, None);
-        assert_eq!(neither.url_to_open(Some(&run)).as_deref(), Some("http://localhost:3001"));
-        run.port = None;
-        assert_eq!(neither.url_to_open(Some(&run)).as_deref(), Some("http://localhost:9999"));
-        assert_eq!(neither.url_to_open(None), None);
-    }
-
-    #[test]
-    fn moves_only_the_explicit_port() {
-        assert_eq!(with_port_moved("http://localhost:3000", 3000, 3001), "http://localhost:3001");
-        assert_eq!(with_port_moved("http://[::1]:3000/x?y#z", 3000, 4000), "http://[::1]:4000/x?y#z");
-        assert_eq!(with_port_moved("http://localhost:30000/", 3000, 3001), "http://localhost:30000/");
-        assert_eq!(with_port_moved("http://localhost/a:3000", 3000, 3001), "http://localhost/a:3000");
-    }
 
     #[test]
     fn the_most_significant_state_puts_failures_first() {

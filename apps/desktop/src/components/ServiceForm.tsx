@@ -1,9 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  type Project,
-  type Service,
-  type ServiceRelations,
-} from "../bindings";
+import { type Project, type Service, type ServiceRelations } from "../bindings";
 import { editorCommands, type MachineRef } from "../editing";
 import {
   serviceVariables,
@@ -12,7 +8,7 @@ import {
   variableEdits,
 } from "../editors";
 import { formatList } from "../status";
-import { portVariable, projectFolder } from "../targets";
+import { portVariable } from "../targets";
 import { closeSheet } from "../ui";
 import {
   ChipList,
@@ -26,7 +22,6 @@ import {
   ProjectContext,
   SwitchRow,
   TextField,
-  useFollowingKey,
 } from "./Form";
 import { TerminalIcon } from "./Icons";
 import { serviceColor } from "./ServicesColumn";
@@ -42,27 +37,14 @@ type Props = {
 };
 
 /**
- * Adds or edits a Service: name, Key, working directory relative to the
- * Project, command line, Run before, Port and URL, environment variables,
- * Dependencies and whether Start All includes it.
+ * Adds or edits a Service: Key, working directory, command line, Run before,
+ * Port, environment variables, Dependencies and whether Start All includes it.
  */
 export function ServiceForm({ project, editing, machine, onAdded }: Props) {
   const editor = editorCommands(machine ?? null);
-  const [name, setName] = useState(editing?.name ?? "");
-  const key = useFollowingKey(
-    editing?.key ?? "",
-    editing !== undefined,
-    async (name) => {
-      const result = await editor.suggestedServiceKey(
-        project.id,
-        name,
-        editing?.id ?? null,
-      );
-      return result.status === "ok" ? result.data : null;
-    },
-  );
+  const [key, setKey] = useState(editing?.key ?? "");
   const [workingDirectory, setWorkingDirectory] = useState(
-    editing?.workingDirectory ?? ".",
+    editing?.workingDirectory ?? "",
   );
   const [commandLine, setCommandLine] = useState(editing?.commandLine ?? "");
   const [runBefore, setRunBefore] = useState(editing?.runBefore ?? "");
@@ -72,7 +54,6 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
   const [port, setPort] = useState(
     editing?.port != null ? String(editing.port) : "",
   );
-  const [url, setUrl] = useState(editing?.url ?? "");
   const [variables, setVariables] = useState<VariableDraft[]>(() =>
     editing ? variableDrafts(serviceVariables(editing)) : [],
   );
@@ -108,7 +89,7 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
   const portFooter = (() => {
     if (!trimmedPort)
       return "Optional. With a port, the service counts as running once the port accepts connections.";
-    const variable = portVariable(projectFolder(project).target);
+    const variable = portVariable({ kind: "thisMachine" });
     let footer = `The command gets the port as ${variable}, e.g. “next dev -p ${variable}”. It counts as running once the port accepts connections.`;
     if (variables.some((variable) => variable.name === "PORT"))
       footer += " The PORT variable below is replaced by this port.";
@@ -123,14 +104,9 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
     return `Start All skips this service, but still starts it for ${formatList(dependents)}, which ${verb} on it.`;
   })();
 
-  const changeName = (value: string) => {
-    setName(value);
-    key.follow(value);
-  };
-
   const chooseDirectory = async () => {
     const chosen = await editor.chooseWorkingDirectory(
-      projectFolder(project),
+      workingDirectory || null,
     );
     if (chosen !== null) setWorkingDirectory(chosen);
   };
@@ -139,12 +115,10 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
     setIsSaving(true);
     setError(null);
     const service = {
-      name,
-      key: key.key,
+      key,
       workingDirectory,
       commandLine,
       port,
-      url,
       variables: variableEdits(variables),
       dependencies,
       isExcludedFromStartAll: isManual,
@@ -170,42 +144,46 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
     <FormSheet
       icon={<TerminalIcon size={16} />}
       tint={serviceColor(index)}
-      title={editing ? `Edit ${editing.name}` : "New Service"}
-      subtitle={<ProjectContext name={project.name} path={project.path} machine={machine?.name} />}
+      title={editing ? `Edit ${editing.key}` : "New Service"}
+      subtitle={<ProjectContext name={project.name} machine={machine?.name} />}
       hint={`↩ to ${editing ? "save" : "add"}`}
       error={error}
       primaryTitle={editing ? "Save" : "Add Service"}
       isPrimaryDisabled={
-        !name.trim() || !key.key.trim() || !commandLine.trim() || isSaving
+        !key.trim() || !workingDirectory.trim() || !commandLine.trim() || isSaving
       }
       width={580}
       onCancel={closeSheet}
       onSubmit={() => void save()}
     >
       <FieldRow>
-        <Field title="Name">
+        <Field title="Key" note="in logs & CLI">
           {(id) => (
             <TextField
               id={id}
-              value={name}
-              onChange={changeName}
-              placeholder="Web"
+              value={key}
+              onChange={setKey}
+              placeholder="web"
+              isMonospaced
               autoFocus
             />
           )}
         </Field>
-        <Field title="Key" note="in logs & CLI" width={160}>
+        <Field title="Port" width={120}>
           {(id) => (
             <TextField
               id={id}
-              value={key.key}
-              onChange={key.edit}
-              placeholder="web"
+              value={port}
+              onChange={setPort}
+              placeholder="3000"
               isMonospaced
             />
           )}
         </Field>
       </FieldRow>
+      <FieldGroup>
+        <FieldHint>{portFooter}</FieldHint>
+      </FieldGroup>
       <Field title="Command" note="runs in your login shell">
         {(id) => (
           <CommandField
@@ -247,33 +225,6 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
           />
         )}
       </Field>
-      <FieldGroup>
-        <FieldRow>
-          <Field title="Port" width={120}>
-            {(id) => (
-              <TextField
-                id={id}
-                value={port}
-                onChange={setPort}
-                placeholder="3000"
-                isMonospaced
-              />
-            )}
-          </Field>
-          <Field title="URL" note="optional">
-            {(id) => (
-              <TextField
-                id={id}
-                value={url}
-                onChange={setUrl}
-                placeholder={`http://localhost:${trimmedPort || "3000"}`}
-                isMonospaced
-              />
-            )}
-          </Field>
-        </FieldRow>
-        <FieldHint>{portFooter}</FieldHint>
-      </FieldGroup>
       <Field
         title="Environment"
         note="overrides the project’s · applies on next start"
@@ -306,7 +257,7 @@ export function ServiceForm({ project, editing, machine, onAdded }: Props) {
                 return (
                   <ChipToggle
                     key={other.id}
-                    title={other.name}
+                    title={other.key}
                     color={serviceColor(project.services.indexOf(other))}
                     isOn={isOn}
                     isDisabled={cycle !== undefined}

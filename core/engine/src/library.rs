@@ -47,21 +47,16 @@ pub enum KeyClash {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ProjectChanges {
-    pub name: Option<String>,
     pub key: Option<Key>,
-    /// Validated against the Execution Target the Project ends up with.
-    pub path: Option<String>,
-    pub execution_target: Option<ExecutionTarget>,
     pub is_favorite: Option<bool>,
     pub variables: Option<Vec<VariableInput>>,
 }
 
 /// The fields of a Service to change; `None` leaves a field as it is. For
-/// `port`, `url` and `run_before`, `Some(None)` removes the value.
+/// `port` and `run_before`, `Some(None)` removes the value.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ServiceChanges {
-    pub name: Option<String>,
     pub key: Option<Key>,
     pub working_directory: Option<String>,
     pub command_line: Option<String>,
@@ -70,8 +65,6 @@ pub struct ServiceChanges {
     pub is_excluded_from_start_all: Option<bool>,
     #[serde(with = "double_option", skip_serializing_if = "Option::is_none")]
     pub port: Option<Option<i64>>,
-    #[serde(with = "double_option", skip_serializing_if = "Option::is_none")]
-    pub url: Option<Option<String>>,
     #[serde(with = "double_option", skip_serializing_if = "Option::is_none")]
     pub run_before: Option<Option<String>>,
     #[serde(with = "double_option", skip_serializing_if = "Option::is_none")]
@@ -236,32 +229,22 @@ impl ProjectLibrary {
 
     /// Adds a Project on this machine, with `services` (e.g. reviewed
     /// Suggestions) in the same save: either all of it is added or none of it.
-    pub fn add_project(
-        &self,
-        name: &str,
-        key: Key,
-        path: &str,
-        services: Vec<NewService>,
-        origin: Origin,
-    ) -> Result<Project, AppdError> {
-        self.add_project_on(ExecutionTarget::ThisMachine, name, key, path, services, origin)
+    pub fn add_project(&self, name: Key, services: Vec<NewService>, origin: Origin) -> Result<Project, AppdError> {
+        self.add_project_on(ExecutionTarget::ThisMachine, name, services, origin)
     }
 
     /// Adds a Project whose Services run on `target`, like `add_project`.
     pub fn add_project_on(
         &self,
         target: ExecutionTarget,
-        name: &str,
-        key: Key,
-        path: &str,
+        name: Key,
         services: Vec<NewService>,
         origin: Origin,
     ) -> Result<Project, AppdError> {
         let mut state = self.state();
-        ensure_project_key_is_free(&state, &key)?;
+        ensure_project_key_is_free(&state, &name)?;
         let target = validate::execution_target(target)?;
-        let path = validate::project_path(path, &target)?;
-        let mut project = Project::new(validate::name(name)?, key, path, next_sort_order(&state));
+        let mut project = Project::new(name, next_sort_order(&state));
         project.execution_target = target;
         append(services, &mut project)?;
         self.commit(&mut state, &project)?;
@@ -272,21 +255,12 @@ impl ProjectLibrary {
     pub fn edit_project(&self, id: Id, changes: ProjectChanges, origin: Origin) -> Result<Project, AppdError> {
         let mut state = self.state();
         let mut project = state.projects.get(&id).cloned().ok_or(AppdError::ProjectNotFound(id))?;
-        if let Some(name) = changes.name {
-            project.name = validate::name(&name)?;
-        }
-        if let Some(key) = changes.key
-            && key != project.key
+        if let Some(name) = changes.key
+            && name != project.name
         {
-            ensure_project_key_is_free(&state, &key)?;
-            project.key = key;
+            ensure_project_key_is_free(&state, &name)?;
+            project.name = name;
         }
-        if let Some(target) = changes.execution_target {
-            project.execution_target = validate::execution_target(target)?;
-        }
-        // A new target needs a path on it, so the old path is checked again.
-        let path = changes.path.unwrap_or_else(|| project.path.clone());
-        project.path = validate::project_path(&path, &project.execution_target)?;
         if let Some(is_favorite) = changes.is_favorite {
             project.is_favorite = is_favorite;
         }
@@ -324,17 +298,16 @@ impl ProjectLibrary {
         origin: Origin,
     ) -> Result<Project, AppdError> {
         let mut state = self.state();
-        let existing = state.projects.values().find(|project| project.key == *document.key()).cloned();
-        let (name, path) = (document.name().to_string(), String::new());
+        let existing = state.projects.values().find(|project| project.name == *document.name()).cloned();
         let mut project = match (&existing, on_key_clash) {
-            (None, _) => Project::new(name, document.key().clone(), path, next_sort_order(&state)),
-            (Some(_), None) => return Err(AppdError::DuplicateProjectKey(document.key().clone())),
+            (None, _) => Project::new(document.name().clone(), next_sort_order(&state)),
+            (Some(_), None) => return Err(AppdError::DuplicateProjectKey(document.name().clone())),
             (Some(_), Some(KeyClash::KeepBoth)) => {
-                let key = free_project_key(&state, document.key());
-                Project::new(name, key, path, next_sort_order(&state))
+                let name = free_project_key(&state, document.name());
+                Project::new(name, next_sort_order(&state))
             }
             (Some(existing), Some(KeyClash::Replace)) => {
-                let mut project = Project::new(name, existing.key.clone(), path, existing.sort_order);
+                let mut project = Project::new(existing.name.clone(), existing.sort_order);
                 project.id = existing.id;
                 project.is_favorite = existing.is_favorite;
                 project
@@ -342,7 +315,6 @@ impl ProjectLibrary {
         };
         let replaced = existing.filter(|_| on_key_clash == Some(KeyClash::Replace));
         project.execution_target = validate::execution_target(document.execution_target().clone())?;
-        project.path = validate::project_path(document.path(), &project.execution_target)?;
         project.variables = document.variables().clone();
         project.services = document
             .services()
@@ -352,7 +324,6 @@ impl ProjectLibrary {
                     .as_ref()
                     .and_then(|replaced| replaced.services.iter().find(|service| service.key == imported.key))
                     .map_or_else(Id::new, |service| service.id),
-                name: imported.name.clone(),
                 key: imported.key.clone(),
                 working_directory: imported.working_directory.clone(),
                 command_line: imported.command_line.clone(),
@@ -361,7 +332,6 @@ impl ProjectLibrary {
                 dependencies: Vec::new(),
                 is_excluded_from_start_all: imported.is_excluded_from_start_all,
                 port: imported.port,
-                url: imported.url.clone(),
                 run_before: imported.run_before.clone(),
                 restart_time: imported.restart_time.clone(),
             })
@@ -450,9 +420,6 @@ impl ProjectLibrary {
         let (project, index) = locate_service(&state, id)?;
         let mut project = project.clone();
         let mut service = project.services[index].clone();
-        if let Some(name) = changes.name {
-            service.name = validate::name(&name)?;
-        }
         if let Some(key) = changes.key
             && key != service.key
         {
@@ -473,9 +440,6 @@ impl ProjectLibrary {
         }
         if let Some(port) = changes.port {
             service.port = validate::port(port)?;
-        }
-        if let Some(url) = changes.url {
-            service.url = validate::url(url.as_deref())?;
         }
         if let Some(run_before) = changes.run_before {
             service.run_before = validate::optional_text(run_before.as_deref());
@@ -654,7 +618,7 @@ fn free_project_key(state: &State, key: &Key) -> Key {
 
 /// `key` if none of `projects` uses it, else the first free `key-2`, `key-3`, ….
 pub(crate) fn free_key_among<'a>(projects: impl IntoIterator<Item = &'a Project>, key: &Key) -> Key {
-    let taken: HashSet<&str> = projects.into_iter().map(|project| project.key.as_str()).collect();
+    let taken: HashSet<&str> = projects.into_iter().map(|project| project.name.as_str()).collect();
     let base: String = key.as_str().chars().take(Key::MAX_LENGTH - 4).collect();
     let mut candidate = key.as_str().to_string();
     let mut suffix = 2;
@@ -673,7 +637,6 @@ fn next_sort_order(state: &State) -> i64 {
 fn make_service(new: NewService) -> Result<Service, AppdError> {
     Ok(Service {
         id: Id::new(),
-        name: validate::name(&new.name)?,
         key: new.key,
         working_directory: validate::working_directory(&new.working_directory)?,
         command_line: validate::command_line(&new.command_line)?,
@@ -682,7 +645,6 @@ fn make_service(new: NewService) -> Result<Service, AppdError> {
         dependencies: Vec::new(),
         is_excluded_from_start_all: new.is_excluded_from_start_all,
         port: validate::port(new.port)?,
-        url: validate::url(new.url.as_deref())?,
         run_before: validate::optional_text(new.run_before.as_deref()),
         restart_time: validate::restart_time(new.restart_time.as_deref())?,
     })
@@ -773,9 +735,9 @@ fn locate_profile(state: &State, id: Id) -> Result<(&Project, usize), AppdError>
         .ok_or(AppdError::ProfileNotFound(id))
 }
 
-fn ensure_project_key_is_free(state: &State, key: &Key) -> Result<(), AppdError> {
-    if state.projects.values().any(|project| project.key == *key) {
-        return Err(AppdError::DuplicateProjectKey(key.clone()));
+fn ensure_project_key_is_free(state: &State, name: &Key) -> Result<(), AppdError> {
+    if state.projects.values().any(|project| project.name == *name) {
+        return Err(AppdError::DuplicateProjectKey(name.clone()));
     }
     Ok(())
 }
@@ -802,43 +764,213 @@ mod tests {
         pairs.iter().map(|(name, value)| VariableInput::plain(*name, *value)).collect()
     }
 
+    fn temp_folder() -> (tempfile::TempDir, String) {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("work");
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.to_string_lossy().into_owned();
+        (root, path)
+    }
+
     #[test]
     fn a_run_gets_project_then_service_then_active_profile_variables_with_secrets_resolved() {
         let root = tempfile::tempdir().unwrap();
         let library = ProjectLibrary::open(root.path()).unwrap();
-        // An absolute path on this platform; the folder doesn't need to exist.
-        let path = if cfg!(windows) { r"C:\app" } else { "/tmp/app" };
-        let project = library.add_project("App", Key::new("app").unwrap(), path, vec![], Origin::MainWindow).unwrap();
+        let project = library.add_project(Key::new("app").unwrap(), vec![], Origin::MainWindow).unwrap();
         let mut project_variables = plain(&[("A", "project"), ("B", "project"), ("C", "project")]);
         project_variables.push(VariableInput::secret("TOKEN", "project-secret"));
-        let changes = ProjectChanges { variables: Some(project_variables), ..Default::default() };
-        library.edit_project(project.id, changes, Origin::MainWindow).unwrap();
+        library
+            .edit_project(
+                project.id,
+                ProjectChanges { variables: Some(project_variables), ..Default::default() },
+                Origin::MainWindow,
+            )
+            .unwrap();
         let profile =
             library.add_profile(project.id, "Testing", plain(&[("C", "profile")]), Origin::MainWindow).unwrap();
         let service = library
             .add_service(
                 project.id,
-                NewService::new("Web", Key::new("web").unwrap(), "true"),
+                NewService::new(Key::new("web").unwrap(), "true"),
                 plain(&[("B", "service"), ("C", "service")]),
                 vec![],
                 Origin::MainWindow,
             )
             .unwrap();
-
         let expected = |c: &str| -> BTreeMap<String, String> {
             [("A", "project"), ("B", "service"), ("C", c), ("TOKEN", "project-secret")]
                 .into_iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect()
         };
-        assert_eq!(library.resolved_variables(service.id), Ok(expected("service")), "an inactive Profile adds nothing");
+        assert_eq!(library.resolved_variables(service.id), Ok(expected("service")));
         library.set_active_profile(Some(profile.id), project.id, Origin::MainWindow).unwrap();
         assert_eq!(library.resolved_variables(service.id), Ok(expected("profile")));
 
-        // A Project file written before values lived here names a Secret with no value.
         let mut bare = library.project(project.id).unwrap();
         bare.variables = Variables { values: BTreeMap::new(), secret_names: vec!["TOKEN".into()] };
         library.replace_projects(vec![bare], Origin::MainWindow);
         assert_eq!(library.resolved_variables(service.id), Err(AppdError::SecretMissing("TOKEN".into())));
+    }
+
+    #[test]
+    fn adds_a_project_named_by_its_key_and_persists_it() {
+        let root = tempfile::tempdir().unwrap();
+        let library = ProjectLibrary::open(root.path()).unwrap();
+        let project = library.add_project(Key::new("my-saas").unwrap(), vec![], Origin::MainWindow).unwrap();
+        assert_eq!(project.name.as_str(), "my-saas");
+        assert!(project.services.is_empty());
+        let file = root.path().join(format!("projects/{}.json", project.id));
+        let json: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        assert_eq!(json["schemaVersion"], 1);
+        assert_eq!(json["project"]["name"], "my-saas");
+        assert!(json["project"].get("path").is_none());
+        assert!(json["project"].get("key").is_none());
+    }
+
+    #[test]
+    fn adds_edits_and_removes_services() {
+        let (root, folder) = temp_folder();
+        let library = ProjectLibrary::open(root.path()).unwrap();
+        let project = library.add_project(Key::new("app").unwrap(), vec![], Origin::MainWindow).unwrap();
+        let mut api = NewService::new(Key::new("api").unwrap(), "  uv run fastapi dev\n");
+        api.working_directory = folder.clone();
+        let api = library.add_service(project.id, api, vec![], vec![], Origin::MainWindow).unwrap();
+        assert_eq!(api.working_directory, folder);
+        assert_eq!(api.command_line, "uv run fastapi dev");
+
+        let edited = library
+            .edit_service(
+                api.id,
+                ServiceChanges {
+                    key: Some(Key::new("backend").unwrap()),
+                    command_line: Some("uv run fastapi dev --port 8001".into()),
+                    variables: Some(VariableInput::plain_all([("DEBUG", "1")])),
+                    ..Default::default()
+                },
+                Origin::MainWindow,
+            )
+            .unwrap();
+        assert_eq!(edited.key.as_str(), "backend");
+        assert_eq!(edited.environment.get("DEBUG").map(String::as_str), Some("1"));
+        assert_eq!(library.project(project.id).unwrap().services, [edited]);
+
+        library.remove_service(api.id, Origin::MainWindow).unwrap();
+        assert!(library.project(project.id).unwrap().services.is_empty());
+        assert_eq!(library.remove_service(api.id, Origin::MainWindow), Err(AppdError::ServiceNotFound(api.id)));
+    }
+
+    #[test]
+    fn rejects_relative_working_directories() {
+        let root = tempfile::tempdir().unwrap();
+        let library = ProjectLibrary::open(root.path()).unwrap();
+        let project = library.add_project(Key::new("app").unwrap(), vec![], Origin::MainWindow).unwrap();
+        for raw in ["", ".", "web", "../shared"] {
+            let mut service = NewService::new(Key::new("web").unwrap(), "pnpm dev");
+            service.working_directory = raw.into();
+            assert_eq!(
+                library.add_service(project.id, service, vec![], vec![], Origin::MainWindow),
+                Err(AppdError::InvalidWorkingDirectory(raw.into()))
+            );
+        }
+    }
+
+    #[test]
+    fn project_names_are_unique_and_can_be_renamed() {
+        let root = tempfile::tempdir().unwrap();
+        let library = ProjectLibrary::open(root.path()).unwrap();
+        let one = library.add_project(Key::new("one").unwrap(), vec![], Origin::MainWindow).unwrap();
+        let two = library.add_project(Key::new("two").unwrap(), vec![], Origin::MainWindow).unwrap();
+        assert_eq!(
+            library.add_project(Key::new("one").unwrap(), vec![], Origin::MainWindow),
+            Err(AppdError::DuplicateProjectKey(Key::new("one").unwrap()))
+        );
+        let renamed = library
+            .edit_project(
+                two.id,
+                ProjectChanges { key: Some(Key::new("three").unwrap()), ..Default::default() },
+                Origin::MainWindow,
+            )
+            .unwrap();
+        assert_eq!(renamed.name.as_str(), "three");
+        assert_eq!(library.project(one.id).unwrap().name.as_str(), "one");
+    }
+
+    #[test]
+    fn service_keys_are_unique_per_project() {
+        let root = tempfile::tempdir().unwrap();
+        let library = ProjectLibrary::open(root.path()).unwrap();
+        let one = library.add_project(Key::new("one").unwrap(), vec![], Origin::MainWindow).unwrap();
+        let two = library.add_project(Key::new("two").unwrap(), vec![], Origin::MainWindow).unwrap();
+        library
+            .add_service(
+                one.id,
+                NewService::new(Key::new("web").unwrap(), "pnpm dev"),
+                vec![],
+                vec![],
+                Origin::MainWindow,
+            )
+            .unwrap();
+        library
+            .add_service(
+                two.id,
+                NewService::new(Key::new("web").unwrap(), "pnpm dev"),
+                vec![],
+                vec![],
+                Origin::MainWindow,
+            )
+            .unwrap();
+        let api = library
+            .add_service(
+                one.id,
+                NewService::new(Key::new("api").unwrap(), "make api"),
+                vec![],
+                vec![],
+                Origin::MainWindow,
+            )
+            .unwrap();
+        let duplicate = Err(AppdError::DuplicateServiceKey { key: Key::new("web").unwrap(), project_id: one.id });
+        assert_eq!(
+            library.add_service(
+                one.id,
+                NewService::new(Key::new("web").unwrap(), "x"),
+                vec![],
+                vec![],
+                Origin::MainWindow
+            ),
+            duplicate
+        );
+        let duplicate = Err(AppdError::DuplicateServiceKey { key: Key::new("web").unwrap(), project_id: one.id });
+        assert_eq!(
+            library.edit_service(
+                api.id,
+                ServiceChanges { key: Some(Key::new("web").unwrap()), ..Default::default() },
+                Origin::MainWindow
+            ),
+            duplicate
+        );
+    }
+
+    #[test]
+    fn free_project_names_count_up() {
+        let root = tempfile::tempdir().unwrap();
+        let library = ProjectLibrary::open(root.path()).unwrap();
+        library.add_project(Key::new("app").unwrap(), vec![], Origin::MainWindow).unwrap();
+        library.add_project(Key::new("app-2").unwrap(), vec![], Origin::MainWindow).unwrap();
+        assert_eq!(library.free_project_key(&Key::new("app").unwrap()).as_str(), "app-3");
+    }
+
+    #[test]
+    fn saves_and_reloads_projects_with_services_and_profiles() {
+        let (root, folder) = temp_folder();
+        let library = ProjectLibrary::open(root.path()).unwrap();
+        let project = library.add_project(Key::new("app").unwrap(), vec![], Origin::MainWindow).unwrap();
+        let mut service = NewService::new(Key::new("web").unwrap(), "pnpm dev");
+        service.working_directory = folder.clone();
+        service.port = Some(3000);
+        library.add_service(project.id, service, plain(&[("MODE", "dev")]), vec![], Origin::MainWindow).unwrap();
+        library.add_profile(project.id, "Testing", plain(&[("TZ", "UTC")]), Origin::MainWindow).unwrap();
+        let reloaded = ProjectLibrary::open(root.path()).unwrap();
+        assert_eq!(reloaded.projects(), library.projects());
     }
 }

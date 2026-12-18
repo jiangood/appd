@@ -1,5 +1,5 @@
-//! Open in Browser, File Manager and Terminal. App-level only: the core
-//! knows the folders and the URL, not the apps that open them.
+//! Log links in the browser, File Manager and Terminal. App-level only: the
+//! core knows the folders, not the apps that open them.
 //!
 //! On Linux, URLs and folders go to `xdg-open`. The terminal is `$TERMINAL`,
 //! else `xdg-terminal-exec`, else the first well-known one installed.
@@ -11,24 +11,20 @@
 use std::path::Path;
 use std::process::Stdio;
 
-use engine::{AppdError, ExecutionTarget, Id, RunEnvironment};
+use engine::{AppdError, RunEnvironment};
 use serde::Deserialize;
 use specta::Type;
 
+use crate::AppState;
 use crate::bridge::{CommandError, CommandResult};
-use crate::dialogs::ProjectFolder;
-use crate::{AppState, Core};
 
 /// A folder an action opens.
 #[derive(Clone, Copy, Debug, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Folder {
-    /// The Project's root folder.
-    #[serde(rename_all = "camelCase")]
-    Project { project_id: Id },
     /// The Service's working directory.
     #[serde(rename_all = "camelCase")]
-    Service { service_id: Id },
+    Service { service_id: engine::Id },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Type)]
@@ -36,21 +32,6 @@ pub enum Folder {
 pub enum FolderApp {
     FileManager,
     Terminal,
-}
-
-/// Opens the Service's URL (see `Service::url_to_open`) in the browser.
-#[tauri::command]
-#[specta::specta]
-pub fn open_service_url(state: tauri::State<'_, AppState>, service_id: Id) -> CommandResult {
-    open_url_of(state.core()?, service_id)
-}
-
-/// Open in Browser, for the window and the tray alike.
-pub fn open_url_of(core: &Core, service_id: Id) -> CommandResult {
-    let (_, service) = core.library.service(service_id)?;
-    let run = core.targets.status(service_id).run;
-    let Some(url) = service.url_to_open(run.as_ref()) else { return Ok(()) };
-    spawn(opener(), &[url.as_str()], None)
 }
 
 /// Opens a URL printed in a log. Only web addresses: anything else could
@@ -69,32 +50,18 @@ pub fn open_url(url: String) -> CommandResult {
 pub async fn open_folder(state: tauri::State<'_, AppState>, folder: Folder, app: FolderApp) -> CommandResult {
     let core = state.core()?;
     let folder = match folder {
-        Folder::Project { project_id } => {
-            let project = core.library.project(project_id)?;
-            ProjectFolder { target: project.execution_target, path: project.path }
-        }
         Folder::Service { service_id } => {
             let (project, service) = core.library.service(service_id)?;
-            let path = match &project.execution_target {
-                ExecutionTarget::ThisMachine => project.working_directory(&service).to_string_lossy().into_owned(),
-                ExecutionTarget::Wsl { .. } => {
-                    return Err(
-                        AppdError::TargetUnavailable("WSL Projects aren't supported in this build".into()).into()
-                    );
-                }
-            };
-            ProjectFolder { target: project.execution_target, path }
+            project.working_directory(&service).to_string_lossy().into_owned()
         }
     };
-    let Some(path) = folder.local_path() else {
-        return Err(AppdError::TargetUnavailable("WSL Projects aren't supported in this build".into()).into());
-    };
+    let path = Path::new(&folder);
     if !path.is_dir() {
-        return Err(AppdError::WorkingDirectoryMissing(folder.path).into());
+        return Err(AppdError::WorkingDirectoryMissing(folder).into());
     }
     match app {
-        FolderApp::FileManager => open_in_file_manager(&path),
-        FolderApp::Terminal => open_terminal(&folder, &path),
+        FolderApp::FileManager => open_in_file_manager(path),
+        FolderApp::Terminal => open_terminal(path),
     }
 }
 
@@ -132,7 +99,7 @@ const TERMINALS: &[(&str, &[&str])] = &[
 ];
 
 #[cfg(windows)]
-fn open_terminal(_folder: &ProjectFolder, path: &Path) -> CommandResult {
+fn open_terminal(path: &Path) -> CommandResult {
     if is_installed("wt.exe") {
         return spawn("wt.exe", &["new-tab", "--startingDirectory", &path.to_string_lossy()], None);
     }
@@ -141,8 +108,8 @@ fn open_terminal(_folder: &ProjectFolder, path: &Path) -> CommandResult {
 }
 
 #[cfg(not(windows))]
-fn open_terminal(folder: &ProjectFolder, _: &Path) -> CommandResult {
-    let folder = Path::new(&folder.path);
+fn open_terminal(path: &Path) -> CommandResult {
+    let folder = path;
     if cfg!(target_os = "macos") {
         return spawn("open", &["-a", "Terminal", &folder.to_string_lossy()], None);
     }
