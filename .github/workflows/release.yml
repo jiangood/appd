@@ -1,7 +1,8 @@
 name: Release
 
-# appd ships one artifact: the Windows NSIS installer, published on a v* tag.
-# There is no macOS, Linux, npm or Homebrew job.
+# appd ships the Windows installer and the Linux .deb, .rpm and AppImage,
+# each with the `appd` command bundled, published on a v* tag.
+# There is no macOS, npm or Homebrew job.
 
 on:
   push:
@@ -15,15 +16,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  windows:
-    name: Windows installer
-    runs-on: windows-latest
+  linux:
+    name: Linux packages
+    runs-on: ubuntu-22.04
     timeout-minutes: 45
     defaults:
       run:
         working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v7
+      - name: Install the webview and tray libraries, and the package tools
+        run: >
+          sudo apt-get update && sudo apt-get install -y
+          libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+          libxdo-dev libssl-dev libarchive-tools
       - uses: dtolnay/rust-toolchain@stable
       - uses: pnpm/action-setup@v6
         with:
@@ -44,17 +50,114 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match tauri.conf.json version $version" >&2
             exit 1
           fi
-      - name: Build the installer
-        run: pnpm tauri build --bundles nsis
-      - name: Publish the GitHub Release
+      - name: Build the appd command
         shell: bash
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          APPD_VERSION=$version cargo build --manifest-path ../../core/Cargo.toml -p cli --bin appd --release
+          target=$(rustc -vV | sed -n 's/^host: //p')
+          mkdir -p src-tauri/binaries
+          cp ../../core/target/release/appd "src-tauri/binaries/appd-$target"
+          said=$("src-tauri/binaries/appd-$target" --version)
+          if [[ $said != "appd $version" ]]; then
+            echo "::error::The appd command says '$said', not 'appd $version'"
+            exit 1
+          fi
+      - name: Build the .deb, .rpm and AppImage
+        run: >
+          pnpm tauri build --bundles deb,rpm,appimage
+          --config '{"bundle":{"externalBin":["binaries/appd"]}}'
+      - name: Check the appd command in every package
+        run: ../../scripts/check-linux-packages.sh src-tauri/target/release/bundle "$(node -p "require('./src-tauri/tauri.conf.json').version")"
+      - name: Collect and checksum
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/linux"
+          cp src-tauri/target/release/bundle/deb/*.deb \
+            src-tauri/target/release/bundle/rpm/*.rpm \
+            src-tauri/target/release/bundle/appimage/*.AppImage "$RUNNER_TEMP/linux/"
+          cd "$RUNNER_TEMP/linux"
+          for file in *; do sha256sum "$file" > "$file.sha256"; done
+          ls -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: ${{ runner.temp }}/linux/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: apps/desktop/package.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/desktop/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: Check the tag matches the app version
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match tauri.conf.json version $version" >&2
+            exit 1
+          fi
+      - name: Build the appd command
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          APPD_VERSION=$version cargo build --manifest-path ../../core/Cargo.toml -p cli --bin appd --release
+          target=$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')
+          mkdir -p src-tauri/binaries
+          cp ../../core/target/release/appd.exe "src-tauri/binaries/appd-$target.exe"
+          said=$("src-tauri/binaries/appd-$target.exe" --version | tr -d '\r')
+          if [[ $said != "appd $version" ]]; then
+            echo "::error::The appd command says '$said', not 'appd $version'"
+            exit 1
+          fi
+      - name: Build the installer
+        run: >
+          pnpm tauri build --bundles nsis
+          --config '{"bundle":{"externalBin":["binaries/appd"]}}'
+      - name: Collect and checksum
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/windows"
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe "$RUNNER_TEMP/windows/"
+          cd "$RUNNER_TEMP/windows"
+          for file in *; do sha256sum "$file" > "$file.sha256"; done
+          ls -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: ${{ runner.temp }}/windows/*
+          if-no-files-found: error
+
+  release:
+    name: Publish the GitHub Release
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          installer="src-tauri/target/release/bundle/nsis/appd_${version}_x64-setup.exe"
-          test -f "$installer"
-          sha256sum "$installer" > "$installer.sha256"
-          gh release create "$GITHUB_REF_NAME" "$installer" "$installer.sha256" \
+          ls -l dist
+          gh release create "$GITHUB_REF_NAME" dist/* \
             --title "appd $GITHUB_REF_NAME" \
             --generate-notes

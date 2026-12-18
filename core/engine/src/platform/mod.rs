@@ -4,9 +4,8 @@
 //! One implementation per platform; everything above this module is shared.
 //!
 //! On Windows there are no process groups or signals: Runs live in Job
-//! Objects, and the signals here stand for what appd does
-//! instead (`windows.rs`). Pids and signals of WSL Projects come from the
-//! distro's Linux.
+//! Objects, and the signals here stand for what appd does instead
+//! (`windows.rs`).
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -223,7 +222,8 @@ pub(crate) fn managed_jobs() -> HashMap<Pid, String> {
     imp::managed_jobs()
 }
 
-/// Whether any process is left in the group (a zombie still counts).
+/// Whether any live process is left in the group. On Linux zombies left
+/// unreaped by a container's init don't count; elsewhere a zombie still does.
 pub(crate) fn process_group_exists(group: Pid) -> bool {
     groups::process_group_exists(group)
 }

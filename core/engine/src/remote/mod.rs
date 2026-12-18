@@ -1,8 +1,6 @@
-//! Driving the core that runs somewhere else, over a byte stream:
-//! the Windows app drives a core inside a WSL distro, where
-//! the distro's Services, Listeners and Orphans are; every client drives
-//! one shared core on this machine through a local socket, or a named pipe
-//! on Windows ([`shared`]).
+//! Driving a core over a byte stream: every client drives one shared core
+//! on this machine through a local socket, or a named pipe on Windows
+//! ([`shared`]).
 //!
 //! The protocol is JSON, one message per line. The core opens with a
 //! [`Hello`]. Then the app sends requests, each with an id, and the core

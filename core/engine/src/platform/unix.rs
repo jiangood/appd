@@ -3,7 +3,14 @@
 use super::Pid;
 
 pub(super) fn process_group_exists(group: Pid) -> bool {
-    unsafe { libc::kill(-group, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
+    #[cfg(target_os = "linux")]
+    {
+        super::linux::group_exists(group)
+    }
+    #[cfg(not(target_os = "linux"))]
+    unsafe {
+        libc::kill(-group, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
 }
 
 pub(super) fn signal_process_group(group: Pid, signal: i32) {

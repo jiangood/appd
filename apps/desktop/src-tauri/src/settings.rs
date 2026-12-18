@@ -19,7 +19,7 @@ pub struct Settings {
     pub appearance: Appearance,
     /// Points, for the log and the commands in Service rows.
     pub log_font_size: u8,
-    /// Whether appd starts by itself when the user signs in to Windows.
+    /// Whether appd starts by itself when the user signs in.
     pub launch_at_login: bool,
     /// Whether a start at login also runs Start All for every Project.
     pub start_all_on_login: bool,

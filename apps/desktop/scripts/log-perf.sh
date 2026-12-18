@@ -26,7 +26,7 @@ cd "$(dirname "$0")/.."
 services=${1:-4}
 rate=${2:-1000}
 seconds=${3:-30}
-binary=src-tauri/target/release/appd
+binary=src-tauri/target/release/appd-app
 
 if [[ ${SKIP_BUILD:-} != 1 ]]; then
     echo "==> Building the app (release)" >&2

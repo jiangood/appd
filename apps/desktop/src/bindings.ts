@@ -1239,7 +1239,7 @@ export type Settings = { appearance: Appearance;
  */
 logFontSize: number; 
 /**
- * Whether appd starts by itself when the user signs in to Windows.
+ * Whether appd starts by itself when the user signs in.
  */
 launchAtLogin: boolean; 
 /**

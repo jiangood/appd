@@ -159,7 +159,26 @@ fn wait_until(condition: impl Fn() -> bool, what: &str) {
 }
 
 fn process_group_exists(group: i32) -> bool {
-    unsafe { libc::kill(-group, 0) == 0 }
+    #[cfg(target_os = "linux")]
+    {
+        // Ignore zombies, as the core does: a container's init may not reap
+        // children left behind by the run's shell.
+        let Ok(entries) = std::fs::read_dir("/proc") else { return false };
+        entries.flatten().any(|entry| {
+            let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<i32>().ok()) else {
+                return false;
+            };
+            let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { return false };
+            let Some(after) = stat.rfind(')').map(|index| &stat[index + 1..]) else { return false };
+            let fields: Vec<&str> = after.split_whitespace().collect();
+            fields.first().is_some_and(|state| *state != "Z")
+                && fields.get(2).and_then(|field| field.parse::<i32>().ok()) == Some(group)
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    unsafe {
+        libc::kill(-group, 0) == 0
+    }
 }
 
 fn stdout(output: &Output) -> String {

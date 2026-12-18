@@ -1,31 +1,69 @@
 # appd
 
-appd is a Windows app that starts your local development services when you sign in, then stays in the tray. It remembers how each Project runs, so you open one window instead of a row of terminal tabs, and Start All brings the whole Project up in dependency order.
+appd is a desktop and command-line app for Windows and Linux that starts your local development services when you sign in, then stays in the tray. It remembers how each Project runs, so you open one window instead of a row of terminal tabs, and Start All brings the whole Project up in dependency order.
 
-appd is a Windows-only fork of [localhost](https://github.com/marcellosso/localhost), MIT licensed. It keeps the shared Rust core (Projects, Services, Runs, logs, Ports, environment and Secrets) and the Tauri desktop app. Automatic updates and the desktop coding-agent integration are removed; this fork ships one thing, the NSIS installer for Windows, from GitHub Releases.
+appd is a fork of [localhost](https://github.com/marcellosso/localhost), MIT licensed. It keeps the shared Rust core (Projects, Services, Runs, logs, Ports, environment and Secrets), the Tauri desktop app for Windows and Linux, and the `appd` command. Automatic updates and the desktop coding-agent integration are removed.
 
 ## What it does
 
 - **Start at login**: Settings turns on launching appd at sign-in, optionally running Start All for every Project. Closing the window keeps appd and its Services running in the tray.
-- **Projects and Services**: a Project is a folder; a Service is one long-running command in it (`pnpm dev`, `uv run fastapi dev`, `docker compose up postgres`, `cargo run`). appd runs the command in `cmd.exe` with the user's environment and stops the whole process tree on demand.
+- **Projects and Services**: a Project is a folder; a Service is one long-running command in it (`pnpm dev`, `uv run fastapi dev`, `docker compose up postgres`, `cargo run`). appd runs the command in your login shell (`$SHELL -l -c`; `cmd.exe` on Windows) and stops the whole process tree on demand.
 - **Start All and Dependencies**: start every Service in dependency order, wait for each Dependency to be Running or Exited, and stop everything in reverse.
 - **Port readiness**: a Service with a Port counts as Running once the Port accepts connections. If the Port is taken, appd says who holds it.
 - **Ports view**: every TCP listener on the machine, attributed to a Service, a Project folder, or an Unmanaged Listener.
 - **Logs**: each Run keeps its output in memory and on disk. All services merges the Project's logs, each line prefixed with its Service Key.
 - **Environment and Secrets**: variables on the Project, each Service and an Environment Profile. Any variable can be a Secret: masked in the app, stored in the Project Configuration like the others.
 - **Project files**: export a Project to YAML and import it back, Secrets and their values included. See [docs/configuration.md](docs/configuration.md).
+- **Command line**: `appd projects`, `status`, `logs` and `up` read the same Projects and storage as the app, and run Services in the foreground until Ctrl-C.
 
 appd is not a bootloader, a CI runner, a production process manager, a Docker Desktop replacement or a terminal emulator. It runs the commands you already use, on your own machine, and never restarts a Service on its own.
 
 ## Install
 
-Download `appd_<version>_x64-setup.exe` from [GitHub Releases](https://github.com/jiangood/appd/releases/latest) and run it. It installs for the current user only on Windows 10 or 11 x64, so it needs no administrator rights, and installing a newer version replaces the old one.
+Download the latest release from [GitHub Releases](https://github.com/jiangood/appd/releases/latest).
 
-The installer is not code-signed yet, so SmartScreen may say "Windows protected your PC": click **More info**, then **Run anyway**.
+| | Download | Needs |
+|---|---|---|
+| **Windows** | `appd_<version>_x64-setup.exe` | Windows 10 or 11 x64. Installs for the current user only, no administrator rights. |
+| **Ubuntu, Debian** | `appd-app_<version>_amd64.deb` | Ubuntu 22.04+, Debian 12+, x86_64 |
+| **Fedora** | `appd-app-<version>-1.x86_64.rpm` | x86_64 |
+| **Other Linux** | `appd-app_<version>_amd64.AppImage` | x86_64, glibc as new as Ubuntu 22.04's |
+
+On Windows, run the installer: installing a newer version replaces the old one. The installer is not code-signed yet, so SmartScreen may say "Windows protected your PC": click **More info**, then **Run anyway**.
+
+On Ubuntu/Debian run `sudo apt install ./appd-app_<version>_amd64.deb`; on Fedora run `sudo dnf install ./appd-app-<version>-1.x86_64.rpm`. For the AppImage, `chmod +x` it and run it.
+
+The Linux packages install the app as `appd-app` and the `appd` command as `/usr/bin/appd`. On Windows the command is installed beside the app as `appd.exe`; add that folder to `PATH` to run `appd` from any terminal. To build the command from a checkout instead, run `cargo install --path core/cli`.
+
+## The command line
+
+The `appd` command uses the same core and the same data as the app:
+
+```sh
+appd projects                # every Project
+appd status my-saas          # which Services are running
+appd logs my-saas [web]      # the latest Run's output
+appd up my-saas [web …]      # run in the foreground; Ctrl-C stops everything
+```
+
+Projects and Services are named by Key, name, or letters of either in order: `appd up ashop web` finds Acme Shop and its Service `web`. See [core/README.md](core/README.md#the-appd-command) for more.
 
 ## Build from source
 
-Needs Rust 1.90 or later, Node 22, pnpm 10, the WebView2 runtime and the Visual Studio C++ build tools.
+Needs Rust 1.90 or later, Node 22 and pnpm 10.
+
+On Linux, install the WebKitGTK and tray libraries, then build the `.deb`, `.rpm` and AppImage:
+
+```sh
+sudo apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+  librsvg2-dev libxdo-dev libssl-dev libarchive-tools
+cd apps/desktop
+./build-appd.sh
+```
+
+The packages are written to `apps/desktop/src-tauri/target/release/bundle/`. The script builds the `appd` command too and bundles it into every package, then checks that each package carries it.
+
+On Windows, install the WebView2 runtime and the Visual Studio C++ build tools, then build the NSIS installer (also with the `appd` command bundled):
 
 ```powershell
 cd apps/desktop
@@ -34,7 +72,7 @@ cd apps/desktop
 
 The installer is written to `apps/desktop/src-tauri/target/release/bundle/nsis/`. To run the app in development instead:
 
-```powershell
+```sh
 cd apps/desktop
 pnpm install
 pnpm tauri dev
@@ -44,17 +82,29 @@ Tests and checks are in [AGENTS.md](AGENTS.md).
 
 ## Data
 
-Configuration, logs and Run records live in `%APPDATA%\appd`, never in your Project folders. Set `APPD_STORAGE_ROOT` to use another folder, for example to try a build without touching your data.
+Configuration, logs and Run records live in appd's own storage, never in your Project folders:
 
-Secret values are kept with the other variables, in `%APPDATA%\appd` and in an exported Project file. They are masked in the app but **written in plain text**, so anyone who can read your files can read them.
+- Windows: `%APPDATA%\appd`
+- Linux: `$XDG_DATA_HOME/appd` (by default `~/.local/share/appd`)
 
-The app's own settings live in `%APPDATA%\io.github.jiangood.appd\settings.json`.
+Set `APPD_STORAGE_ROOT` to use another folder, for example to try a build without touching your data.
+
+Secret values are kept with the other variables in appd's storage and in an exported Project file. They are masked in the app but **written in plain text**, so anyone who can read your files can read them.
+
+The app's own settings live in `%APPDATA%\io.github.jiangood.appd\settings.json` on Windows and `~/.config/io.github.jiangood.appd/settings.json` on Linux.
+
+## Platform notes
+
+- **Linux tray**: the tray icon uses AppIndicator. Stock GNOME needs the AppIndicator and KStatusNotifierItem Support extension; without a tray, closing the window still leaves Services running and launching appd again opens it.
+- **Linux AppImage**: AppImage builds rely on the system's WebKitGTK and tray libraries, as listed under Build from source.
+- **Secrets**: Secret values are stored in the Project Configuration in plain text on every platform in this fork; see [Data](#data).
 
 ## Known gaps in this fork
 
 - **WSL**: not supported. Projects run on Windows itself.
 - **Coding agents**: the app doesn't connect Claude Code, Cursor or Codex, and the core no longer serves an `mcp` command.
 - **Updates**: no updater, no update notices, no update feeds.
+- **macOS**: not built or supported.
 
 ## License
 

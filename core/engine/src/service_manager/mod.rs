@@ -1278,6 +1278,7 @@ fn log_notes(exit: &ProcessTreeExit) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
     use super::*;
 
     #[test]

@@ -105,7 +105,7 @@ function GeneralSettings() {
   );
 }
 
-/** Login: whether appd starts with Windows, and whether that start runs Start All. */
+/** Login: whether appd starts at sign-in, and whether that start runs Start All. */
 function LoginSettings() {
   const settings = useSettings();
   const [atLogin, setAtLogin] = useState(settings.launchAtLogin);

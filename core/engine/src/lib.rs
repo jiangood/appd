@@ -1,6 +1,6 @@
 //! engine: the UI-free core of appd.
 //!
-//! Every client (the Windows app, the CLI) is a client of this crate. It never
+//! Every client (the desktop app, the CLI) is a client of this crate. It never
 //! depends on a UI toolkit. State-changing calls take an [`Origin`], failures
 //! are an [`AppdError`], and changes are broadcast as events, so the core
 //! can later be hosted behind IPC without a rewrite.

@@ -1,10 +1,14 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "appd",
+  "productName": "appd-app",
   "bundle": {
     "linux": {
-      "deb": { "desktopTemplate": "linux/appd.desktop" },
-      "rpm": { "desktopTemplate": "linux/appd.desktop" }
+      "deb": {
+        "desktopTemplate": "linux/appd.desktop"
+      },
+      "rpm": {
+        "desktopTemplate": "linux/appd.desktop"
+      }
     }
   }
 }

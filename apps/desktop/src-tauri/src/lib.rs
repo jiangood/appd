@@ -1,4 +1,4 @@
-//! The Tauri app for Windows: a thin shell that hosts the
+//! The Tauri app for Windows and Linux: a thin shell that hosts the
 //! Rust core in-process and bridges it to the React UI. Commands
 //! and events are typed: `src/bindings.ts` is generated from this crate.
 //!

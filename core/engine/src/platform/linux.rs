@@ -54,7 +54,7 @@ fn ticks_per_second() -> u64 {
 }
 
 pub(super) fn start_time(pid: libc::pid_t) -> Option<ProcessStartTime> {
-    let ticks = stat(pid)?.start_ticks;
+    let ticks = stat(pid).filter(|stat| stat.state != 'Z')?.start_ticks;
     let hz = ticks_per_second();
     Some(ProcessStartTime { seconds: ticks / hz, microseconds: ticks % hz * 1_000_000 / hz })
 }
@@ -155,6 +155,13 @@ pub(super) fn scan_listeners() -> Vec<ListeningProcess> {
             })
         })
         .collect()
+}
+
+/// Whether any live process is left in the group. A zombie still belongs to
+/// its group until it is reaped, but it can't receive signals and may be
+/// left unreaped by a container's init, so it doesn't keep the group alive.
+pub(super) fn group_exists(group: libc::pid_t) -> bool {
+    all_pids().into_iter().filter_map(stat).any(|stat| stat.state != 'Z' && stat.process_group == group)
 }
 
 pub(super) fn parents() -> HashMap<libc::pid_t, libc::pid_t> {

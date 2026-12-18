@@ -4,11 +4,11 @@ How appd works, the words it uses, and the rules every change keeps. Read it bef
 
 ## The product
 
-appd remembers how each of a developer's local projects runs, starts it when they sign in to Windows, and gives them one place to start, stop and watch it from the tray. A Project is configured once; from then on the developer opens appd, picks the Project and starts what they need, instead of a desktop full of terminal tabs.
+appd remembers how each of a developer's local projects runs, starts it when they sign in, and gives them one place to start, stop and watch it from the tray or the command line. A Project is configured once; from then on the developer opens appd, picks the Project and starts what they need, instead of a desktop full of terminal tabs.
 
 > Open any project and immediately know how to run it.
 
-appd is a Windows-only fork of [localhost](https://github.com/marcellosso/localhost). It ships as one Tauri app and one NSIS installer, downloaded from GitHub Releases. There is no macOS or Linux app, no Homebrew cask, no npm package, no website and no updater. The Rust core still contains the Unix code paths it needs to build and test on other platforms, but Windows is the only supported runtime.
+appd is a fork of [localhost](https://github.com/marcellosso/localhost). It ships a Tauri app for Windows and Linux (an NSIS installer, `.deb`, `.rpm` and AppImage) and the `appd` command bundled with it, all downloaded from GitHub Releases. There is no macOS app, no Homebrew cask, no npm package, no website and no updater. The core's macOS code paths remain for tests; Windows and Linux are the supported runtimes.
 
 appd is **not** a bootloader, a CI runner, a Docker Desktop replacement, a container or Kubernetes tool, a production or remote-server dashboard, an IDE, a terminal emulator or a cloud service. Docker is just one way a Service may run. Node, Python, Bun, Cargo, Compose and plain shell commands all feel equally natural.
 
@@ -28,10 +28,12 @@ appd is **not** a bootloader, a CI runner, a Docker Desktop replacement, a conta
 core/                    Cargo workspace: the UI-free core
   engine/                Projects, Runs, logs, environment, Listeners, detection, persistence
   cli/                   the `appd` command
-apps/desktop/            the Windows app (Tauri 2)
+apps/desktop/            the Windows and Linux app (Tauri 2)
   src/                   React + TypeScript UI; src/bindings.ts is generated, never edited
   src-tauri/             Rust shell hosting the core
-  build-appd.ps1         builds the NSIS installer
+  build-appd.ps1         builds the Windows NSIS installer
+  build-appd.sh          builds the Linux .deb, .rpm and AppImage
+scripts/                 package checks, e.g. check-linux-packages.sh
 docs/configuration.md    the Project file format (user-facing)
 ```
 
@@ -53,7 +55,7 @@ The code, the UI and the docs use the same words. Use these, and avoid the alter
 | **Port** | The one TCP port a Service is expected to listen on. It decides when the Service is Running and where its URL points. Other ports it opens are not its Port. | listening port |
 | **Suggestion** | A Service proposed by scanning a folder, applied only once the user checks it. | detected service |
 | **Run** | One execution of a Service, launch until its whole process tree has ended. A Service has at most one active Run. | process, session, instance |
-| **Execution Target** | Where a Project's Services run: this Windows machine. | host, runtime, environment |
+| **Execution Target** | Where a Project's Services run: this machine. A stored WSL target is legacy and unsupported. | host, runtime, environment |
 | **Listener** | Any process listening on a TCP port, attributed to a Run, to a Project (its working directory is inside the folder), or to nobody. | port owner |
 | **Unmanaged Listener** | A Listener that belongs to no Run and no Project. appd can show and stop it, never adopt it. | rogue, stray |
 | **Orphan** | A process tree left from a Run of an appd session that ended unexpectedly. Never re-adopted as Running. | zombie, leftover |
@@ -74,16 +76,15 @@ The code, the UI and the docs use the same words. Use these, and avoid the alter
 These are product rules, not implementation details. A change that breaks one needs an issue first.
 
 **Running a command**
-- A command line is one string. On Windows it runs as `cmd.exe /s /c "<command line>"` in a kill-on-close Job Object, with the user's environment read fresh from the registry at every start. There is no arguments field and no per-language runner.
-- A Run's environment, later layers winning: the user environment as a new sign-in would see it → Project variables → Service variables → the active Environment Profile → `PORT`. Plus `FORCE_COLOR=1`, `CLICOLOR_FORCE=1`, `PYTHONUNBUFFERED=1`, because output goes through pipes.
+- A command line is one string. On Windows it runs as `cmd.exe /s /c "<command line>"` in a kill-on-close Job Object, with the user's environment read fresh from the registry at every start. On Linux it runs as `$SHELL -l -c "<command line>"` in a new session and process group, so the user's login profile applies. There is no arguments field and no per-language runner.
+- A Run's environment, later layers winning: the user environment as a new sign-in would see it (on Windows; elsewhere the login shell's environment) → Project variables → Service variables → the active Environment Profile → `PORT`. Plus `FORCE_COLOR=1`, `CLICOLOR_FORCE=1`, `PYTHONUNBUFFERED=1`, because output goes through pipes.
 - stdout and stderr are separate pipes, not a PTY. Lines over 64 KB arrive in pieces cut at a UTF-8 boundary; invalid UTF-8 shows as U+FFFD.
-- The Unix code paths (`$SHELL -l -c`, process groups) stay for the core's tests and for development on other platforms; they are not a supported product path.
 
 **States**
 - Without a Port, a Run is Running after 1.5 s alive. With a Port, once the Port accepts connections; after 30 s it is Running anyway, with a warning that clears when the Port opens.
 - Dying during Starting is Failed, with the output visible. Exiting 0 during Starting is Exited (one-shot steps such as migrations).
 - A requested stop always ends in **Stopped**. Stopping a Service that already Exited or Failed is how its outcome is dismissed: the Run and its logs are kept. Stop All does it for the whole Project.
-- Stop sends Ctrl-Break, then terminates the whole Job Object. The Service stays Stopping until the whole tree is gone, and the log says when it had to be forced.
+- Stop sends Ctrl-Break, then terminates the whole Job Object on Windows; on Linux it sends SIGINT to the process group, SIGTERM after 5 s, then SIGKILL after 3 more. The Service stays Stopping until the whole tree is gone, and the log says when it had to be forced.
 - Failed carries a typed reason (`CommandNotFound`, `PortConflict`, `DependencyFailed`, `DockerDaemonUnavailable`, …) or the exit code or signal. Docker's "daemon not running" is diagnosed from the output after the fact, never pre-checked.
 
 **Dependencies**
@@ -96,7 +97,7 @@ These are product rules, not implementation details. A change that breaks one ne
 - If the Port is taken, the start Fails with `PortConflict`, naming who holds it; appd never moves a Service to another port.
 - A blocked start shows who holds the port and offers Stop it and start, Start on <next port>, or Cancel.
 - Open in Browser: the configured URL with its port moved to the Run's, else `http://localhost:<port>`, else the first local URL the Run printed (`0.0.0.0` shown as `localhost`).
-- Listeners are scanned on demand and polled about every 2 s only while a view shows them. appd refuses to stop itself, Windows services and Docker's backend.
+- Listeners are scanned on demand and polled about every 2 s only while a view shows them. appd refuses to stop itself, launchd jobs, Windows services and Docker's backend.
 
 **Configuration**
 - Configuration changes apply on the next start. A running Service whose launch configuration changed shows "Restart to apply". Nothing restarts on its own.
@@ -109,12 +110,12 @@ These are product rules, not implementation details. A change that breaks one ne
 
 **Sessions**
 - Closing the window keeps the app and its Services running; the tray shows them. Quitting asks first when anything is active, then stops everything in parallel.
-- Every window of the app drives one shared core, so they see the same Runs. When a client disconnects, the core stops the Runs nobody needs any more: none while the app is connected, else those no remaining client started (with their Dependencies). It exits once no client has been connected for 10 s.
+- Every window of the app and the `appd` command drive one shared core per storage root, so they see the same Runs. The core listens on a Unix socket (`appd.sock`) on Linux, or a named pipe on Windows. When a client disconnects, the core stops the Runs nobody needs any more: none while the app is connected, else those no remaining client started (with their Dependencies). It exits once no client has been connected for 10 s.
 - Each active Run is recorded on disk (pid, process group, start time). At the next launch, survivors are offered as Orphans: Stop them (default) or Leave them.
 
 **Start at login**
 - Settings can start appd when the user signs in, hidden in the tray, and optionally run Start All for every Project. Both are off until the user turns them on. A start at login never shows the main window.
-- The login item goes through `tauri-plugin-autostart`; the app receives `--autostart` and does not open the main window for it.
+- The login item goes through `tauri-plugin-autostart` on Windows and Linux; the app receives `--autostart` and does not open the main window for it.
 
 **Detection**
 - Scanning only reads: no network, nothing written. It looks at the root, folders up to two levels deep (skipping dependency, build and hidden folders) and folders detectors declare (workspace packages, Cargo members).
@@ -132,9 +133,10 @@ These are product rules, not implementation details. A change that breaks one ne
                           │
       ┌───────────────────┴────────────────────┐
   Tauri app                              appd CLI
-  Windows, links the crates              same crates
+  Windows + Linux, links the crates      same crates
       └─────────┬─────────┘
-          the shared core: one per user, on a named pipe
+          the shared core: one per user, on a local socket
+          (Unix socket on Linux, named pipe on Windows)
 ```
 
 All state, process management, logs and persistence live in the core, which never depends on a UI toolkit. The app only draws and turns user actions into core calls. Its API is shaped so any client, in-process or over IPC, drives the same core:
@@ -149,11 +151,11 @@ All state, process management, logs and persistence live in the core, which neve
 |---|---|
 | `ProjectLibrary` | Validates and saves the Project Configuration (`storage`), resolves a Run's variables. |
 | `ServiceManager` | Starts, stops and restarts Services, one operation at a time per Service, in call order. Owns Service States, Dependencies, Start All / Stop All, Port readiness and moves. |
-| `ProcessTree` | One Run's processes: launch, separate stdout/stderr pipes, stopping the whole Job Object. |
+| `ProcessTree` | One Run's processes: launch, separate stdout/stderr pipes, stopping the whole Job Object on Windows or process group on Linux. |
 | `LogStore`, `LogBuffer` | Each Run's output: in-memory buffer and rotated file. |
 | `RunRegistry` | Records active Runs on disk, to find Orphans. |
 | `Targets`, `remote` | Where each Project runs, behind one interface: this machine through the shared core. |
-| `remote::shared` | The shared core: the `remote` protocol on a named pipe named after the storage root, started by its first client, one per storage root. Decides which Runs a disconnecting client takes with it. |
+| `remote::shared` | The shared core: the `remote` protocol on a Unix socket in the storage root on Linux, or a named pipe named after it on Windows, started by its first client, one per storage root. Decides which Runs a disconnecting client takes with it. |
 | `listener` | Finds Listeners (`GetExtendedTcpTable`, `/proc`, libproc) and attributes them. |
 | `ProjectScanner` + detectors | Reads a folder and returns Suggestions. |
 | `ProjectDocument` | The YAML Project file. |
@@ -165,36 +167,38 @@ All state, process management, logs and persistence live in the core, which neve
 
 ## Platforms
 
-| | Windows |
-|---|---|
-| App | Tauri: per-user NSIS installer |
-| Command | `cmd.exe /s /c` |
-| Process tree | kill-on-close Job Object |
-| Listeners | `GetExtendedTcpTable`, working directory from the PEB |
-| Memory shown | private bytes |
-| Storage | `%APPDATA%\appd` |
-| Tray | notification area |
-| Shared core | named pipe `\\.\pipe\appd-<hash>`, DACL for the user only |
+| | Windows | Linux |
+|---|---|---|
+| App | Tauri: per-user NSIS installer | Tauri: `.deb`, `.rpm`, AppImage |
+| Command | `cmd.exe /s /c` | `$SHELL -l -c` |
+| Process tree | kill-on-close Job Object | session + process group |
+| Listeners | `GetExtendedTcpTable`, working directory from the PEB | `/proc/net/tcp{,6}` + `/proc/<pid>/fd` |
+| Memory shown | private bytes | PSS (`smaps_rollup`) |
+| Storage | `%APPDATA%\appd` | `$XDG_DATA_HOME/appd` (default `~/.local/share/appd`) |
+| Tray | notification area | AppIndicator |
+| Shared core | named pipe `\\.\pipe\appd-<hash>`, DACL for the user only | Unix socket `appd.sock` in the storage root, mode 0600 |
+| CLI location | `appd.exe` beside `appd-app.exe` | `/usr/bin/appd` in `.deb` and `.rpm`; inside the AppImage |
 
 The storage layout and the JSON schema must never change: existing users' data depends on them. `core/engine/tests/swift_compatibility.rs` checks files written by earlier versions.
 
-The Unix code paths exist so the core builds and its unit tests run on other platforms; they are not a shipped target.
+The macOS code paths remain so the core builds and its unit tests run there; macOS is not a shipped app.
 
 ## Decisions
 
 The hard-to-reverse choices, and why. Changing one is an issue and a discussion first.
 
-- **One Rust core for every client.** Windows is where the hardest code lives (Job Objects, console control events, TCP tables), and Rust is first-class there. The Tauri app links the crates directly.
-- **One shared core per user, on a local socket.** Every client of a user must see the same Runs, so they drive one core in the background: on Windows a named pipe named after the storage root. Pipe names are shared by every user of a Windows machine, so the core takes its name only if it is free, the pipe admits only the user, and each end checks that the other runs as the user. Runs belong to the core, not to a connection: a client disconnecting stops only what no one else needs, and an open app needs everything it shows.
-- **Tauri on Windows.** Native enough, small, and avoids Electron's size. The cost is WebView2; the UI stays thin and all logic is in the core.
-- **cmd.exe, with a fresh environment.** It is everywhere, fast, supports `&&`, runs npm's `.cmd` shims, and is what npm uses. The environment is rebuilt from the registry each start, since a GUI app's inherited one is stale. Stdin is `NUL`, so "Terminate batch job (Y/N)?" never waits.
-- **Windows Runs in Job Objects, stopped with Ctrl-Break.** Windows has no process-group signals; a job holds the whole tree and dies with the core even on a crash. Ctrl-Break needs a shared console, so the core attaches once to a hidden one. The shared core breaks away from its starting client's job, so it outlives it.
+- **One Rust core for every client.** Windows is where the hardest code lives (Job Objects, console control events, TCP tables), and Rust is first-class there; Linux uses the same core with process groups and `/proc`. The Tauri app links the crates directly.
+- **One shared core per user, on a local socket.** Every client of a user must see the same Runs, so they drive one core in the background: a Unix socket in the storage root on Linux, or a named pipe named after the storage root on Windows. On Windows, pipe names are shared by every user, so the core takes its name only if it is free, the pipe admits only the user, and each end checks that the other runs as the user. Runs belong to the core, not to a connection: a client disconnecting stops only what no one else needs, and an open app needs everything it shows.
+- **Tauri on Windows and Linux.** Native enough, small, and avoids Electron's size. The cost is WebView2 on Windows and WebKitGTK on Linux; the UI stays thin and all logic is in the core.
+- **cmd.exe on Windows, `$SHELL -l -c` on Linux.** GUI apps don't inherit the `PATH` set by version managers; the login shell applies it on Linux, and the environment is rebuilt from the registry on Windows. Stdin is `NUL` on Windows, so "Terminate batch job (Y/N)?" never waits.
+- **Windows Runs in Job Objects, stopped with Ctrl-Break; Linux Runs in process groups, stopped with signals.** A job holds the whole tree and dies with the core even on a crash. Ctrl-Break needs a shared console, so the core attaches once to a hidden one. Linux sends SIGINT, SIGTERM and SIGKILL to the session's process group. The shared core breaks away from its starting client's job or session, so it outlives it.
 - **Configuration stored by appd, not in the Project folder.** Writing into users' repos is a surprising side effect. The Project file is the explicit bridge.
 - **Pipes, not a PTY.** Keeping stderr distinct matters for failures. The colour hints make up for the missing terminal.
 - **`$PORT`.** It is the existing convention, needs no parser and works the same from any client. A start never rewrites the configuration.
 - **Run stats sampled on request.** Nothing is sampled unless a stats popover is open or the inline monitor is on (every 1.5 s). The tree includes descendants that left the session. Memory is each platform's honest number.
-- **One release channel: GitHub Releases.** The NSIS installer is built from a tag and attached to the release. No updater, no Homebrew, no npm package, no website: fewer moving parts and nothing to keep in step across channels.
-- **Not sandboxed.** Sandboxes can't run arbitrary host commands or manage Job Objects.
+- **One release channel: GitHub Releases.** The Windows NSIS installer and the Linux `.deb`, `.rpm` and AppImage (each bundling the `appd` command) are built from a tag and attached to the release. No updater, no Homebrew, no npm package, no website: fewer moving parts and nothing to keep in step across channels.
+- **One `appd` command, one app binary.** The desktop binary is `appd-app` so the bundled command can be `appd` in `/usr/bin` on Linux and beside `appd-app.exe` on Windows. The CLI is a sidecar built from `core/cli` and stamped with the release version through `APPD_VERSION`.
+- **Not sandboxed.** Sandboxes can't run arbitrary host commands or manage process trees and Job Objects.
 
 ## Design
 
@@ -220,7 +224,7 @@ Part of done, on every change.
 
 ## Performance
 
-The log must stay smooth with very chatty Services. Lines never cross to a UI one at a time: the core keeps the buffers and the app takes batches at most once per frame and renders only the visible rows. `apps/desktop/scripts/log-perf.sh` is upstream's benchmark; there is no Linux app here, but keep the batching path intact.
+The log must stay smooth with very chatty Services. Lines never cross to a UI one at a time: the core keeps the buffers and the app takes batches at most once per frame and renders only the visible rows. `apps/desktop/scripts/log-perf.sh` measures it on Linux under WebKitGTK; keep the batching path intact.
 
 ## Writing code
 
@@ -233,20 +237,21 @@ The log must stay smooth with very chatty Services. Lines never cross to a UI on
 
 ## Verifying a change
 
-Needs Rust 1.90 or later with clippy and rustfmt, Node 22, pnpm 10, the WebView2 runtime and the Visual Studio C++ build tools.
+Needs Rust 1.90 or later with clippy and rustfmt, Node 22, pnpm 10. On Windows also the WebView2 runtime and the Visual Studio C++ build tools; on Linux the WebKitGTK/AppIndicator packages listed in `README.md`.
 
-```powershell
+```sh
 cd core && cargo test && cargo clippy --all-targets -- -D warnings && cargo fmt --check
 
 cd apps/desktop && pnpm typecheck && pnpm test
 pnpm build && (cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings && cargo fmt --check)
 
-cd apps/desktop && .\build-appd.ps1   # when the installer itself changed
+cd apps/desktop && ./build-appd.sh     # Linux packages, when packaging changed
+cd apps/desktop && .\build-appd.ps1   # Windows installer, when packaging changed
 ```
 
 Run only what the change touches. `cargo test` in `src-tauri/` regenerates `src/bindings.ts`; commit it. Try changes without touching real data with `APPD_STORAGE_ROOT`.
 
-The core's `cli` integration tests use `/bin/sh` and Unix process groups, so they don't run on Windows; use the unit tests and the desktop app's checks there.
+The core's `cli` integration tests use `/bin/sh` and Unix process groups, so they don't run on Windows; use the unit tests and the desktop app's checks there. On Linux the `listener` tests need `nc` (netcat) and the CLI tests need `/bin/sh`.
 
 ## Workflow
 
