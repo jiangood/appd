@@ -174,8 +174,53 @@ fn login_environment() -> Option<BTreeMap<String, String>> {
             entry = entry.add(length + 1);
         }
         DestroyEnvironmentBlock(block);
-        Some(environment)
+        // CreateEnvironmentBlock builds the environment from the registry and
+        // leaves out the logon-session identity variables. Restore them from
+        // this process (or the profile folder) so a Run sees what a new
+        // sign-in would; Python's getpass.getuser(), for one, reads USERNAME.
+        let process: BTreeMap<String, String> = std::env::vars_os()
+            .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+            .collect();
+        Some(with_identity_variables(environment, &process))
     }
+}
+
+/// Adds `USERNAME` and `USERDOMAIN` when the environment block lacks them.
+///
+/// `CreateEnvironmentBlock` returns the user's stored environment variables
+/// but omits these two logon-session values. Prefer this process's values,
+/// then fall back to the profile folder's name and the computer name.
+#[cfg(windows)]
+fn with_identity_variables(
+    mut environment: BTreeMap<String, String>,
+    process: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    for name in ["USERNAME", "USERDOMAIN"] {
+        if value(&environment, name).is_none() {
+            if let Some(found) = value(process, name).map(str::to_owned) {
+                set(&mut environment, name, found);
+            }
+        }
+    }
+    if value(&environment, "USERNAME").is_none() {
+        let folder = value(&environment, "USERPROFILE").map(|profile| {
+            profile
+                .trim_end_matches(|c: char| c == '\\' || c == '/')
+                .rsplit(|c: char| c == '\\' || c == '/')
+                .next()
+                .unwrap_or("")
+                .to_string()
+        });
+        if let Some(name) = folder.filter(|name| !name.is_empty()) {
+            set(&mut environment, "USERNAME", name);
+        }
+    }
+    if value(&environment, "USERDOMAIN").is_none() {
+        if let Some(computer) = value(&environment, "COMPUTERNAME").map(str::to_owned) {
+            set(&mut environment, "USERDOMAIN", computer);
+        }
+    }
+    environment
 }
 
 #[cfg(test)]
@@ -273,6 +318,39 @@ mod tests {
         assert_eq!(base.iter().filter(|(name, _)| name.eq_ignore_ascii_case("PATH")).count(), 1);
         assert_eq!(base["path"], r"C:\only");
         assert!(base.keys().any(|name| name.eq_ignore_ascii_case("SystemRoot")), "{base:?}");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn fills_in_user_identity_variables_omitted_by_create_environment_block() {
+        let environment = with_identity_variables(
+            map(&[("USERPROFILE", r"C:\Users\alice"), ("COMPUTERNAME", "HOST")]),
+            &map(&[]),
+        );
+        assert_eq!(environment["USERNAME"], "alice");
+        assert_eq!(environment["USERDOMAIN"], "HOST");
+        assert_eq!(environment["USERPROFILE"], r"C:\Users\alice");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn this_process_identity_variables_fill_an_empty_block() {
+        let environment = with_identity_variables(
+            map(&[("USERPROFILE", r"C:\Users\alice")]),
+            &map(&[("USERNAME", "alice@corp.example"), ("USERDOMAIN", "CORP")]),
+        );
+        assert_eq!(environment["USERNAME"], "alice@corp.example");
+        assert_eq!(environment["USERDOMAIN"], "CORP");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn the_base_environment_has_a_username() {
+        let base = RunEnvironment::base(&map(&[]));
+        assert!(
+            base.iter().any(|(name, value)| name.eq_ignore_ascii_case("USERNAME") && !value.is_empty()),
+            "{base:?}"
+        );
     }
 
     #[test]
