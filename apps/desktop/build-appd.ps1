@@ -14,6 +14,7 @@ $target = ((rustc -vV | Select-String '^host: ').Line -replace '^host: ', '').Tr
 
 $env:APPD_VERSION = $version
 cargo build --manifest-path ../../core/Cargo.toml -p cli --bin appd --release
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 New-Item -ItemType Directory -Force src-tauri/binaries | Out-Null
 Copy-Item ../../core/target/release/appd.exe "src-tauri/binaries/appd-$target.exe" -Force
 $said = (& "src-tauri/binaries/appd-$target.exe" --version).Trim()
@@ -22,4 +23,15 @@ if ($said -ne "appd $version") {
 }
 
 pnpm install --frozen-lockfile
-pnpm tauri build --bundles nsis --config '{"bundle":{"externalBin":["binaries/appd"]}}'
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+# pnpm runs the Tauri CLI through cmd.exe on Windows, which strips the
+# quotes from an inline JSON config; a file keeps the override intact.
+$bundleConfig = Join-Path $env:TEMP "appd-bundle-$PID.json"
+[System.IO.File]::WriteAllText($bundleConfig, '{"bundle":{"externalBin":["binaries/appd"]}}', (New-Object System.Text.UTF8Encoding($false)))
+try {
+  pnpm tauri build --bundles nsis --config $bundleConfig
+  $buildCode = $LASTEXITCODE
+} finally {
+  Remove-Item $bundleConfig -Force -ErrorAction SilentlyContinue
+}
+if ($buildCode -ne 0) { exit $buildCode }
