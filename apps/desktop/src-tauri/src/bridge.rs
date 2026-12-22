@@ -6,15 +6,15 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use engine::{AppdError, Id, Project, ProjectLibraryEvent, ServiceEvent, ServiceState, ServiceStatus};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::async_runtime::JoinHandle;
 use tauri::ipc::Channel;
 
-use crate::AppState;
+use crate::{AppState, Core};
 
 /// Everything the UI shows, at the moment it subscribed.
-#[derive(Serialize, Type)]
+#[derive(Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     projects: Vec<Project>,
@@ -24,7 +24,7 @@ pub struct Snapshot {
 }
 
 /// A Service's status with the message of its Run's failure, if any.
-#[derive(Clone, Debug, Serialize, Type)]
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct StatusView {
     #[serde(flatten)]
@@ -41,7 +41,7 @@ impl StatusView {
 
 /// A Project's most significant Service state (the sidebar glyph); `None`
 /// for a Project without Services.
-#[derive(Clone, Debug, PartialEq, Serialize, Type)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectState {
     project_id: Id,
@@ -49,7 +49,7 @@ pub struct ProjectState {
 }
 
 /// A command's failure: the core's typed error, and its message for the user.
-#[derive(Debug, Serialize, Type)]
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
 pub struct CommandError {
     pub error: AppdError,
     pub message: String,
@@ -70,7 +70,7 @@ impl From<AppdError> for CommandError {
     }
 }
 
-#[derive(Clone, Serialize, Type)]
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", content = "event", rename_all = "camelCase")]
 pub enum CoreEvent {
     Library(ProjectLibraryEvent),
@@ -100,8 +100,36 @@ impl Subscriptions {
 /// The snapshot, then every change over `events` until the window goes away.
 #[tauri::command]
 #[specta::specta]
-pub fn subscribe(state: tauri::State<'_, AppState>, events: Channel<CoreEvent>) -> Result<Snapshot, CommandError> {
+pub async fn subscribe(
+    state: tauri::State<'_, AppState>,
+    events: Channel<CoreEvent>,
+) -> Result<Snapshot, CommandError> {
+    if let Some(result) = crate::lan::connection(&state).await {
+        let remote = result?;
+        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        remote.add_event_listener(sender);
+        let snapshot: Snapshot = remote.call("subscribe", serde_json::json!({})).await?;
+        let task = tauri::async_runtime::spawn(async move {
+            while let Some(event) = receiver.recv().await {
+                if events.send(event).is_err() {
+                    return;
+                }
+            }
+        });
+        state.subscriptions.push(task);
+        return Ok(snapshot);
+    }
     let core = state.core()?;
+    let (snapshot, task) = subscribe_task(core, move |event| events.send(event).is_ok());
+    state.subscriptions.push(task);
+    Ok(snapshot)
+}
+
+/// The snapshot now, and every change after it delivered to `send`.
+pub(crate) fn subscribe_task(
+    core: &Core,
+    mut send: impl FnMut(CoreEvent) -> bool + Send + 'static,
+) -> (Snapshot, JoinHandle<()>) {
     let (projects, mut library_events) = core.library.subscribe();
     let (statuses, mut service_events) = core.targets.subscribe();
     let mut view = View::new(projects, statuses);
@@ -130,15 +158,20 @@ pub fn subscribe(state: tauri::State<'_, AppState>, events: Channel<CoreEvent>) 
             };
             sent.extend(project_id.and_then(|id| view.refresh_state(id)).map(CoreEvent::ProjectState));
             for event in sent {
-                // A send fails once the window is closed or reloaded.
-                if events.send(event).is_err() {
+                if !send(event) {
                     return;
                 }
             }
         }
     });
-    state.subscriptions.push(task);
-    Ok(snapshot)
+    (snapshot, task)
+}
+
+/// The current snapshot, without subscribing to changes.
+pub(crate) fn snapshot(core: &Core) -> Snapshot {
+    let (snapshot, task) = subscribe_task(core, |_| false);
+    task.abort();
+    snapshot
 }
 
 /// One subscriber's copy of the state, for the derived Project states: of

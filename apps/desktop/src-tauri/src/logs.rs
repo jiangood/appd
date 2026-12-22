@@ -14,8 +14,8 @@ use tauri::async_runtime::JoinHandle;
 use tauri::ipc::Channel;
 use tokio::sync::mpsc;
 
-use crate::AppState;
 use crate::bridge::CommandResult;
+use crate::{AppState, Core};
 
 /// How often batches are sent: about one frame.
 const FLUSH_INTERVAL: Duration = Duration::from_millis(16);
@@ -25,7 +25,7 @@ const FLUSH_INTERVAL: Duration = Duration::from_millis(16);
 pub const MAX_LINES: usize = 10_000;
 
 /// What a log shows.
-#[derive(Clone, Debug, Deserialize, Type)]
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum LogSource {
     /// One Run's output: a Service's log.
@@ -37,7 +37,7 @@ pub enum LogSource {
 }
 
 /// A line ready to draw.
-#[derive(Clone, Debug, Serialize, Type)]
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LogLine {
     /// Which Service it came from, in a combined stream.
@@ -50,7 +50,7 @@ pub struct LogLine {
 
 /// A local URL in a line: UTF-16 offsets into its text (the spans joined),
 /// as JavaScript counts, and the URL to open (`0.0.0.0` as `localhost`).
-#[derive(Clone, Debug, PartialEq, Serialize, Type)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 pub struct LogLink {
     start: u32,
     end: u32,
@@ -77,7 +77,7 @@ fn links(spans: &[Span]) -> Vec<LogLink> {
         .collect()
 }
 
-#[derive(Clone, Debug, Serialize, Type)]
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LogBatch {
     lines: Vec<LogLine>,
@@ -104,27 +104,65 @@ pub async fn open_log(
     source: LogSource,
     batches: Channel<LogBatch>,
 ) -> CommandResult<u32> {
-    let (buffered, receiver) = match &source {
-        LogSource::Run { run_id } => {
-            let (lines, receiver) = state.core()?.targets.subscribe_to_run(*run_id).await?;
-            let lines: Vec<LogLine> = lines.iter().map(|line| LogLine::new(line, None)).collect();
-            let (sender, combined) = mpsc::unbounded_channel();
-            forward(receiver, sender, |line| LogLine::new(&line, None));
-            (lines, combined)
-        }
-        LogSource::Services { service_ids } => {
-            let ids: HashSet<Id> = service_ids.iter().copied().collect();
-            let (lines, receiver) = state.core()?.targets.subscribe_to_services(ids).await?;
-            let lines = lines.iter().map(|line| LogLine::new(&line.line, Some(line.service_id))).collect();
-            let (sender, combined) = mpsc::unbounded_channel();
-            forward(receiver, sender, |line| LogLine::new(&line.line, Some(line.service_id)));
-            (lines, combined)
-        }
-    };
+    if let Some(connection) = crate::lan::connection(&state).await {
+        let remote = connection?;
+        let (stream_id, mut receiver) = remote.open_log(source.clone()).await?;
+        let id = state.logs.next_id.fetch_add(1, Ordering::Relaxed);
+        let task = tauri::async_runtime::spawn(async move {
+            let _guard = crate::lan::RemoteLogGuard::new(remote, stream_id);
+            while let Some(batch) = receiver.recv().await {
+                if batches.send(batch).is_err() {
+                    break;
+                }
+            }
+        });
+        state.logs.tasks.lock().unwrap().insert(id, task);
+        return Ok(id);
+    }
+    let core = state.core()?;
+    let (buffered, receiver) = subscribe_lines(core, source).await?;
     let id = state.logs.next_id.fetch_add(1, Ordering::Relaxed);
     let task = tauri::async_runtime::spawn(stream(buffered, receiver, batches));
     state.logs.tasks.lock().unwrap().insert(id, task);
     Ok(id)
+}
+
+async fn subscribe_lines(
+    core: &Core,
+    source: LogSource,
+) -> CommandResult<(Vec<LogLine>, mpsc::UnboundedReceiver<LogLine>)> {
+    match source {
+        LogSource::Run { run_id } => {
+            let (lines, receiver) = core.targets.subscribe_to_run(run_id).await?;
+            let lines: Vec<LogLine> = lines.iter().map(|line| LogLine::new(line, None)).collect();
+            let (sender, combined) = mpsc::unbounded_channel();
+            forward(receiver, sender, |line| LogLine::new(&line, None));
+            Ok((lines, combined))
+        }
+        LogSource::Services { service_ids } => {
+            let ids: HashSet<Id> = service_ids.into_iter().collect();
+            let (lines, receiver) = core.targets.subscribe_to_services(ids).await?;
+            let lines = lines.iter().map(|line| LogLine::new(&line.line, Some(line.service_id))).collect();
+            let (sender, combined) = mpsc::unbounded_channel();
+            forward(receiver, sender, |line| LogLine::new(&line.line, Some(line.service_id)));
+            Ok((lines, combined))
+        }
+    }
+}
+
+pub(crate) async fn remote_lines(
+    core: &Core,
+    source: LogSource,
+) -> CommandResult<(Vec<LogLine>, mpsc::UnboundedReceiver<LogLine>)> {
+    subscribe_lines(core, source).await
+}
+
+pub(crate) async fn remote_batches(
+    buffered: Vec<LogLine>,
+    receiver: mpsc::UnboundedReceiver<LogLine>,
+    send: impl FnMut(LogBatch) -> bool + Send + 'static,
+) {
+    stream_batches(buffered, receiver, send).await;
 }
 
 /// Clears the Services' buffers (the log files are kept). Open logs of them
@@ -132,6 +170,11 @@ pub async fn open_log(
 #[tauri::command]
 #[specta::specta]
 pub async fn clear_logs(state: tauri::State<'_, AppState>, service_ids: Vec<Id>) -> CommandResult {
+    if let Some(result) =
+        crate::lan::call(&state, "clear_logs", serde_json::json!({ "service_ids": &service_ids })).await
+    {
+        return result;
+    }
     let targets = &state.core()?.targets;
     for service_id in service_ids {
         targets.clear_buffer(service_id).await?;
@@ -172,7 +215,15 @@ fn forward<T: Send + 'static>(
     });
 }
 
-async fn stream(buffered: Vec<LogLine>, mut receiver: mpsc::UnboundedReceiver<LogLine>, batches: Channel<LogBatch>) {
+async fn stream(buffered: Vec<LogLine>, receiver: mpsc::UnboundedReceiver<LogLine>, batches: Channel<LogBatch>) {
+    stream_batches(buffered, receiver, move |batch| batches.send(batch).is_ok()).await;
+}
+
+async fn stream_batches(
+    buffered: Vec<LogLine>,
+    mut receiver: mpsc::UnboundedReceiver<LogLine>,
+    mut send: impl FnMut(LogBatch) -> bool + Send + 'static,
+) {
     let mut pending = Batch::default();
     for line in buffered {
         pending.push(line);
@@ -183,13 +234,12 @@ async fn stream(buffered: Vec<LogLine>, mut receiver: mpsc::UnboundedReceiver<Lo
             line = receiver.recv() => match line {
                 Some(line) => pending.push(line),
                 None => {
-                    let _ = batches.send(pending.take(true));
+                    let _ = send(pending.take(true));
                     return;
                 }
             },
             _ = ticker.tick() => {
-                // A send fails once the window is gone.
-                if !pending.is_empty() && batches.send(pending.take(false)).is_err() {
+                if !pending.is_empty() && !send(pending.take(false)) {
                     return;
                 }
             }

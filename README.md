@@ -54,6 +54,17 @@ appd down [my-saas]          # stop a Project, or every Project
 
 Projects and Services are matched by their names, or by letters of either in order: `appd up ashop web` finds Project `acme-shop` and its Service `web`. See [core/README.md](core/README.md#the-appd-command) for more.
 
+## LAN access
+
+One appd can drive another appd on the same local network:
+
+1. On the host, open **Settings › Remote**, set an access password, and turn on **Allow LAN access**. The address shown is the one the other computer connects to, e.g. `192.168.1.20:47820`.
+2. On the other computer, open **Settings › Remote** (or the server picker above the Projects) and choose **Add Server…**. Enter that address and the password.
+3. The app then shows the host's Projects and Services, and edits and start/stop actions happen there.
+4. While connected, **Files** in the sidebar browses the host's folders: upload files or folders (including a `.zip` archive such as a build's `dist\cvs-server.zip`), create and delete folders or files, and choose **Extract Here** on a `.zip` to extract it into the folder that holds it. Stop Services that use the files before replacing them; extracting replaces same-named files and leaves other files in place.
+
+The server address and password are kept in the connecting computer's `settings.json`. Passwords are stored in plain text, like Secrets in a Project Configuration, and LAN traffic is plain TCP without encryption for now, so only use this on a trusted local network. Windows may ask to let appd through the firewall the first time; allow **Private networks**.
+
 ## Build from source
 
 Needs Rust 1.90 or later, Node 22 and pnpm 10.

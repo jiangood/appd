@@ -3,14 +3,14 @@
 //! only shows the result.
 
 use engine::{ExecutionTarget, Listener, Origin, Project};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::AppState;
 use crate::bridge::CommandResult;
 
 /// A Listener with what the UI says about it.
-#[derive(Clone, Debug, Serialize, Type)]
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ListenerDetails {
     pub(crate) listener: Listener,
@@ -38,6 +38,9 @@ impl ListenerDetails {
 #[tauri::command]
 #[specta::specta]
 pub async fn listeners(state: tauri::State<'_, AppState>) -> CommandResult<Vec<ListenerDetails>> {
+    if let Some(result) = crate::lan::call(&state, "listeners", serde_json::json!({})).await {
+        return result;
+    }
     let core = state.core()?;
     let projects = core.library.projects();
     let listeners = core.targets.listeners().await;
@@ -53,5 +56,10 @@ pub async fn stop_listener(
     target: ExecutionTarget,
     listener: Listener,
 ) -> CommandResult {
+    if let Some(result) =
+        crate::lan::call(&state, "stop_listener", serde_json::json!({ "target": target, "listener": listener })).await
+    {
+        return result;
+    }
     Ok(state.core()?.targets.stop_listener(&target, &listener, Origin::MainWindow).await?)
 }

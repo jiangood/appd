@@ -31,7 +31,12 @@ tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2.8"
 tauri-plugin-single-instance = "2"
 tauri-specta = { version = "=2.0.0-rc.21", features = ["derive", "typescript"] }
-tokio = { version = "1", features = ["sync", "macros", "time", "process", "rt"] }
+# The RPC transport and uploads; `fs` streams uploaded files to disk.
+tokio = { version = "1", features = ["sync", "macros", "time", "process", "rt", "net", "io-util", "fs"] }
+base64 = "0.22"
+walkdir = "2"
+# Reading zip archives (Deflate and Store, the methods zip tools use by default).
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 # The same versions Tauri uses: WebView2's settings, and the taskbar's theme.
 [target.'cfg(windows)'.dependencies]

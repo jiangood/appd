@@ -14,19 +14,20 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::AppState;
+use crate::Core;
 use crate::bridge::{CommandError, CommandResult};
 
 const ORIGIN: Origin = Origin::MainWindow;
 
 /// One variable row as the user left it.
-#[derive(Clone, Debug, Deserialize, Type)]
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct VariableEdit {
     name: String,
     value: VariableEditValue,
 }
 
-#[derive(Clone, Debug, Deserialize, Type)]
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum VariableEditValue {
     Plain {
@@ -52,7 +53,7 @@ pub(crate) fn inputs(variables: Vec<VariableEdit>) -> Vec<VariableInput> {
 }
 
 /// A reviewed Suggestion to add, as edited.
-#[derive(Clone, Debug, Deserialize, Type)]
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SuggestionEdit {
     key: String,
@@ -66,7 +67,7 @@ pub struct SuggestionEdit {
 }
 
 /// The Service editor's fields.
-#[derive(Clone, Debug, Deserialize, Type)]
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceEdit {
     key: String,
@@ -112,7 +113,7 @@ impl ServiceEdit {
 }
 
 /// One Environment Profile as edited; `profile_id` is `None` for a new one.
-#[derive(Clone, Debug, Deserialize, Type)]
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileEdit {
     profile_id: Option<Id>,
@@ -128,7 +129,7 @@ pub(crate) fn profile_inputs(profiles: Vec<ProfileEdit>) -> Vec<ProfileInput> {
 }
 
 /// What a Service's editor needs to know about the others of its Project.
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceRelations {
     /// The other Services it can't depend on, with the cycle that would make,
@@ -138,7 +139,7 @@ pub struct ServiceRelations {
     dependents: Vec<String>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Cycle {
     service_id: Id,
@@ -146,7 +147,7 @@ pub struct Cycle {
 }
 
 /// The review step of an import: what the file brings, read again on Import.
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportPreview {
     file_name: String,
@@ -160,7 +161,7 @@ pub struct ImportPreview {
     clash: Option<ImportClash>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportedService {
     key: Key,
@@ -171,7 +172,7 @@ pub struct ImportedService {
     dependencies: Vec<Key>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportedSecret {
     /// The Secret's name; the review doesn't show its value.
@@ -180,7 +181,7 @@ pub struct ImportedSecret {
     owner: String,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportClash {
     project_name: Key,
@@ -191,7 +192,7 @@ pub struct ImportClash {
 }
 
 /// What to do when the imported Name is taken.
-#[derive(Clone, Copy, Debug, Deserialize, Type)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ImportChoice {
     KeepBoth,
@@ -212,23 +213,38 @@ impl From<ImportChoice> for KeyClash {
 /// A Name derived from `name` that no other Project uses.
 #[tauri::command]
 #[specta::specta]
-pub fn suggested_project_key(
+pub async fn suggested_project_key(
     state: tauri::State<'_, AppState>,
     name: String,
     excluding: Option<Id>,
 ) -> CommandResult<Key> {
+    if let Some(result) =
+        crate::lan::call(&state, "suggested_project_key", serde_json::json!({ "name": name, "excluding": excluding }))
+            .await
+    {
+        return result;
+    }
     Ok(engine::suggested_project_key(&state.core()?.library.projects(), &name, excluding))
 }
 
 /// A Key derived from `name` that no other Service of the Project uses.
 #[tauri::command]
 #[specta::specta]
-pub fn suggested_service_key(
+pub async fn suggested_service_key(
     state: tauri::State<'_, AppState>,
     project_id: Id,
     name: String,
     excluding: Option<Id>,
 ) -> CommandResult<Key> {
+    if let Some(result) = crate::lan::call(
+        &state,
+        "suggested_service_key",
+        serde_json::json!({ "project_id": project_id, "name": name, "excluding": excluding }),
+    )
+    .await
+    {
+        return result;
+    }
     Ok(state.core()?.library.project(project_id)?.suggested_service_key(&name, excluding))
 }
 
@@ -244,11 +260,16 @@ pub fn key_from_name(name: String) -> String {
 /// Adds a Project with the reviewed Suggestions as its first Services.
 #[tauri::command]
 #[specta::specta]
-pub fn add_project(
+pub async fn add_project(
     state: tauri::State<'_, AppState>,
     name: String,
     services: Vec<SuggestionEdit>,
 ) -> CommandResult<Project> {
+    if let Some(result) =
+        crate::lan::call(&state, "add_project", serde_json::json!({ "name": name, "services": services })).await
+    {
+        return result;
+    }
     let services = new_services(services)?;
     Ok(state.core()?.library.add_project(parse_key(&name)?, services, ORIGIN)?)
 }
@@ -257,6 +278,11 @@ pub fn add_project(
 #[tauri::command]
 #[specta::specta]
 pub async fn edit_project(state: tauri::State<'_, AppState>, project_id: Id, name: String) -> CommandResult {
+    if let Some(result) =
+        crate::lan::call(&state, "edit_project", serde_json::json!({ "project_id": project_id, "name": name })).await
+    {
+        return result;
+    }
     let core = state.core()?;
     let changes = ProjectChanges { key: Some(parse_key(&name)?), ..Default::default() };
     editing::edit_project(&core.library, &core.targets, project_id, changes, ORIGIN).await?;
@@ -273,6 +299,11 @@ pub fn app_version(app: tauri::AppHandle) -> String {
 #[tauri::command]
 #[specta::specta]
 pub async fn remove_project(state: tauri::State<'_, AppState>, project_id: Id) -> CommandResult {
+    if let Some(result) =
+        crate::lan::call(&state, "remove_project", serde_json::json!({ "project_id": project_id })).await
+    {
+        return result;
+    }
     let core = state.core()?;
     Ok(editing::remove_project(&core.library, &core.targets, project_id, ORIGIN).await?)
 }
@@ -281,14 +312,30 @@ pub async fn remove_project(state: tauri::State<'_, AppState>, project_id: Id) -
 
 #[tauri::command]
 #[specta::specta]
-pub fn add_service(state: tauri::State<'_, AppState>, project_id: Id, service: ServiceEdit) -> CommandResult<Service> {
+pub async fn add_service(
+    state: tauri::State<'_, AppState>,
+    project_id: Id,
+    service: ServiceEdit,
+) -> CommandResult<Service> {
+    if let Some(result) =
+        crate::lan::call(&state, "add_service", serde_json::json!({ "project_id": project_id, "service": service }))
+            .await
+    {
+        return result;
+    }
     let (new, variables, dependencies) = service.new_service()?;
     Ok(state.core()?.library.add_service(project_id, new, variables, dependencies, ORIGIN)?)
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn edit_service(state: tauri::State<'_, AppState>, service_id: Id, service: ServiceEdit) -> CommandResult {
+pub async fn edit_service(state: tauri::State<'_, AppState>, service_id: Id, service: ServiceEdit) -> CommandResult {
+    if let Some(result) =
+        crate::lan::call(&state, "edit_service", serde_json::json!({ "service_id": service_id, "service": service }))
+            .await
+    {
+        return result;
+    }
     state.core()?.library.edit_service(service_id, service.changes()?, ORIGIN)?;
     Ok(())
 }
@@ -296,11 +343,17 @@ pub fn edit_service(state: tauri::State<'_, AppState>, service_id: Id, service: 
 /// Adds the reviewed Suggestions of Detect Services in one save.
 #[tauri::command]
 #[specta::specta]
-pub fn add_services(
+pub async fn add_services(
     state: tauri::State<'_, AppState>,
     project_id: Id,
     services: Vec<SuggestionEdit>,
 ) -> CommandResult<Vec<Service>> {
+    if let Some(result) =
+        crate::lan::call(&state, "add_services", serde_json::json!({ "project_id": project_id, "services": services }))
+            .await
+    {
+        return result;
+    }
     let services = new_services(services)?;
     Ok(state.core()?.library.add_services(services, project_id, ORIGIN)?)
 }
@@ -309,6 +362,11 @@ pub fn add_services(
 #[tauri::command]
 #[specta::specta]
 pub async fn remove_service(state: tauri::State<'_, AppState>, service_id: Id) -> CommandResult {
+    if let Some(result) =
+        crate::lan::call(&state, "remove_service", serde_json::json!({ "service_id": service_id })).await
+    {
+        return result;
+    }
     let core = state.core()?;
     Ok(editing::remove_service(&core.library, &core.targets, service_id, ORIGIN).await?)
 }
@@ -316,7 +374,12 @@ pub async fn remove_service(state: tauri::State<'_, AppState>, service_id: Id) -
 /// The Dependencies the Service can't have, and who depends on it.
 #[tauri::command]
 #[specta::specta]
-pub fn service_relations(state: tauri::State<'_, AppState>, service_id: Id) -> CommandResult<ServiceRelations> {
+pub async fn service_relations(state: tauri::State<'_, AppState>, service_id: Id) -> CommandResult<ServiceRelations> {
+    if let Some(result) =
+        crate::lan::call(&state, "service_relations", serde_json::json!({ "service_id": service_id })).await
+    {
+        return result;
+    }
     let (project, _) = state.core()?.library.service(service_id)?;
     Ok(relations(&project, service_id))
 }
@@ -341,6 +404,9 @@ pub(crate) fn relations(project: &Project, service_id: Id) -> ServiceRelations {
 #[tauri::command]
 #[specta::specta]
 pub async fn scan_folder(state: tauri::State<'_, AppState>, path: String) -> CommandResult<Vec<ServiceSuggestion>> {
+    if let Some(result) = crate::lan::call(&state, "scan_folder", serde_json::json!({ "path": path })).await {
+        return result;
+    }
     Ok(state.core()?.targets.scan_folder(&ExecutionTarget::ThisMachine, &path).await?)
 }
 
@@ -348,6 +414,11 @@ pub async fn scan_folder(state: tauri::State<'_, AppState>, path: String) -> Com
 #[tauri::command]
 #[specta::specta]
 pub async fn scan_project(state: tauri::State<'_, AppState>, project_id: Id) -> CommandResult<Vec<ServiceSuggestion>> {
+    if let Some(result) =
+        crate::lan::call(&state, "scan_project", serde_json::json!({ "project_id": project_id })).await
+    {
+        return result;
+    }
     let core = state.core()?;
     let project = core.library.project(project_id)?;
     Ok(core.targets.scan_project(&project).await?)
@@ -367,13 +438,22 @@ pub fn merge_suggestions(suggestions: Vec<ServiceSuggestion>) -> Option<ServiceS
 /// `profiles`, or none).
 #[tauri::command]
 #[specta::specta]
-pub fn save_environment(
+pub async fn save_environment(
     state: tauri::State<'_, AppState>,
     project_id: Id,
     variables: Vec<VariableEdit>,
     profiles: Vec<ProfileEdit>,
     active: Option<u32>,
 ) -> CommandResult {
+    if let Some(result) = crate::lan::call(
+        &state,
+        "save_environment",
+        serde_json::json!({ "project_id": project_id, "variables": variables, "profiles": profiles, "active": active }),
+    )
+    .await
+    {
+        return result;
+    }
     let library = &state.core()?.library;
     let (variables, profiles) = (inputs(variables), profile_inputs(profiles));
     Ok(editing::save_environment(library, project_id, variables, profiles, active, ORIGIN)?)
@@ -381,7 +461,20 @@ pub fn save_environment(
 
 #[tauri::command]
 #[specta::specta]
-pub fn set_active_profile(state: tauri::State<'_, AppState>, project_id: Id, profile_id: Option<Id>) -> CommandResult {
+pub async fn set_active_profile(
+    state: tauri::State<'_, AppState>,
+    project_id: Id,
+    profile_id: Option<Id>,
+) -> CommandResult {
+    if let Some(result) = crate::lan::call(
+        &state,
+        "set_active_profile",
+        serde_json::json!({ "project_id": project_id, "profile_id": profile_id }),
+    )
+    .await
+    {
+        return result;
+    }
     state.core()?.library.set_active_profile(profile_id, project_id, ORIGIN)?;
     Ok(())
 }
@@ -391,9 +484,19 @@ pub fn set_active_profile(state: tauri::State<'_, AppState>, project_id: Id, pro
 /// Reads a Project file for the import's review step.
 #[tauri::command]
 #[specta::specta]
-pub fn read_project_file(state: tauri::State<'_, AppState>, file: String) -> CommandResult<ImportPreview> {
+pub async fn read_project_file(state: tauri::State<'_, AppState>, file: String) -> CommandResult<ImportPreview> {
+    let text = read_text(&file)?;
+    if let Some(result) = crate::lan::call(
+        &state,
+        "read_project_file_text",
+        serde_json::json!({ "file_name": file_name(&file), "text": &text }),
+    )
+    .await
+    {
+        return result;
+    }
     let core = state.core()?;
-    let document = read_document(&file)?;
+    let document = ProjectDocument::from_yaml(&text)?;
     let is_active = |id: Id| core.targets.status(id).state.is_active();
     Ok(preview(&core.library.projects(), is_active, &document, file_name(&file)))
 }
@@ -407,8 +510,18 @@ pub async fn import_project(
     file: String,
     choice: Option<ImportChoice>,
 ) -> CommandResult<Project> {
+    let text = read_text(&file)?;
+    if let Some(result) = crate::lan::call(
+        &state,
+        "import_project_text",
+        serde_json::json!({ "file_name": file_name(&file), "text": &text, "choice": choice }),
+    )
+    .await
+    {
+        return result;
+    }
     let core = state.core()?;
-    let document = read_document(&file)?;
+    let document = ProjectDocument::from_yaml(&text)?;
     let on_key_clash = choice.map(KeyClash::from);
     Ok(editing::import_project(&core.library, &core.targets, &document, on_key_clash, ORIGIN).await?)
 }
@@ -416,17 +529,46 @@ pub async fn import_project(
 /// Writes the Project's file to `file`.
 #[tauri::command]
 #[specta::specta]
-pub fn export_project(state: tauri::State<'_, AppState>, project_id: Id, file: String) -> CommandResult {
-    let project = state.core()?.library.project(project_id)?;
-    std::fs::write(&file, ProjectDocument::from(&project).to_yaml())
+pub async fn export_project(state: tauri::State<'_, AppState>, project_id: Id, file: String) -> CommandResult {
+    if let Some(result) =
+        crate::lan::call::<String>(&state, "export_project", serde_json::json!({ "project_id": project_id })).await
+    {
+        let yaml = result?;
+        std::fs::write(&file, yaml)
+            .map_err(|error| AppdError::PersistenceFailed { path: file, reason: error.to_string() })?;
+        return Ok(());
+    }
+    let yaml = export_text(state.core()?, project_id)?;
+    std::fs::write(&file, yaml)
         .map_err(|error| AppdError::PersistenceFailed { path: file, reason: error.to_string() })?;
     Ok(())
 }
 
-fn read_document(file: &str) -> Result<ProjectDocument, AppdError> {
-    let text = std::fs::read_to_string(file)
-        .map_err(|error| AppdError::PersistenceFailed { path: file.to_string(), reason: error.to_string() })?;
-    ProjectDocument::from_yaml(&text)
+pub(crate) fn preview_text(core: &Core, text: &str, file_name: String) -> CommandResult<ImportPreview> {
+    let document = ProjectDocument::from_yaml(text).map_err(CommandError::from)?;
+    let is_active = |id: Id| core.targets.status(id).state.is_active();
+    Ok(preview(&core.library.projects(), is_active, &document, file_name))
+}
+
+pub(crate) async fn import_text(
+    core: &Core,
+    text: &str,
+    _file_name: String,
+    choice: Option<ImportChoice>,
+) -> CommandResult<Project> {
+    let document = ProjectDocument::from_yaml(text).map_err(CommandError::from)?;
+    let on_key_clash = choice.map(KeyClash::from);
+    Ok(editing::import_project(&core.library, &core.targets, &document, on_key_clash, ORIGIN).await?)
+}
+
+pub(crate) fn export_text(core: &Core, project_id: Id) -> CommandResult<String> {
+    let project = core.library.project(project_id)?;
+    Ok(ProjectDocument::from(&project).to_yaml())
+}
+
+fn read_text(file: &str) -> Result<String, AppdError> {
+    std::fs::read_to_string(file)
+        .map_err(|error| AppdError::PersistenceFailed { path: file.to_string(), reason: error.to_string() })
 }
 
 pub(crate) fn file_name(file: &str) -> String {

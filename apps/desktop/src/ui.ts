@@ -21,10 +21,19 @@ export type Alert =
   | { kind: "removeProject"; projectId: Id }
   | { kind: "removeService"; serviceId: Id; dependents: string[] }
   /** A Project file that can't be imported, and why. */
-  | { kind: "importFailure"; fileName: string; message: string };
+  | { kind: "importFailure"; fileName: string; message: string }
+  /** A yes/no question for a destructive or significant action. */
+  | {
+      kind: "confirm";
+      title: string;
+      message: string;
+      confirmLabel: string;
+      isDestructive?: boolean;
+      onConfirm: () => void;
+    };
 
 /** The sections of Settings, in the rail's order. */
-export type SettingsSection = "general" | "appearance" | "storage";
+export type SettingsSection = "general" | "appearance" | "remote" | "storage";
 
 /**
  * An editor over the main window, one at a time.
@@ -37,7 +46,22 @@ export type Sheet =
   | { kind: "detectServices"; projectId: Id }
   | { kind: "environment"; projectId: Id }
   /** The review step of an import, before anything is saved. */
-  | { kind: "importProject"; file: string; preview: ImportPreview };
+  | { kind: "importProject"; file: string; preview: ImportPreview }
+  /** Another appd on the local network. */
+  | { kind: "addServer" }
+  /** A folder path typed for a remote server's editors. */
+  | {
+      kind: "remotePath";
+      title: string;
+      start: string | null;
+      resolve: (path: string | null) => void;
+    }
+  /** A new folder's name in a remote folder. */
+  | {
+      kind: "newFolder";
+      parent: string;
+      resolve: (name: string | null) => void;
+    };
 
 /** The UI's own state, outside the core. */
 export type UiState = {
@@ -99,6 +123,35 @@ export function showSheet(sheet: Sheet) {
 
 export function closeSheet() {
   update({ sheet: null });
+}
+
+/** Asks for a folder path on a remote server; `null` when cancelled. */
+export function chooseRemotePath(title: string, start: string | null): Promise<string | null> {
+  return new Promise((resolve) => {
+    showSheet({
+      kind: "remotePath",
+      title,
+      start,
+      resolve: (path) => {
+        closeSheet();
+        resolve(path);
+      },
+    });
+  });
+}
+
+/** Asks for a new folder's name inside `parent` on a remote server; `null` when cancelled. */
+export function chooseNewFolderName(parent: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    showSheet({
+      kind: "newFolder",
+      parent,
+      resolve: (name) => {
+        closeSheet();
+        resolve(name);
+      },
+    });
+  });
 }
 
 export function setPaletteOpen(isPaletteOpen: boolean) {

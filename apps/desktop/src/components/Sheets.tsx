@@ -2,9 +2,12 @@ import { useEffect } from "react";
 import type { Id } from "../bindings";
 import { type CoreView, findService } from "../core";
 import { closeSheet, type Sheet, useUi } from "../ui";
+import { AddServerForm } from "./AddServerForm";
 import { EnvironmentForm } from "./EnvironmentForm";
 import { ImportProjectForm } from "./ImportProjectForm";
+import { NewFolderForm } from "./NewFolderForm";
 import { ProjectForm } from "./ProjectForm";
+import { RemotePathForm } from "./RemotePathForm";
 import { ServiceForm } from "./ServiceForm";
 import { DetectServicesForm } from "./SuggestionReview";
 
@@ -72,5 +75,17 @@ function sheetContent(
           onImported={(imported) => onSelectProject(imported.id)}
         />
       );
+    case "addServer":
+      return <AddServerForm />;
+    case "remotePath":
+      return (
+        <RemotePathForm
+          title={sheet.title}
+          start={sheet.start}
+          onDone={sheet.resolve}
+        />
+      );
+    case "newFolder":
+      return <NewFolderForm parent={sheet.parent} onDone={sheet.resolve} />;
   }
 }

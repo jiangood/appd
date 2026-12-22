@@ -3,7 +3,7 @@
 //! start blocked by a taken port also returns what the UI asks the user.
 
 use engine::{AppdError, Id, Listener, Origin, RunStats, ServiceState, ServiceStatus};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::bridge::CommandResult;
@@ -12,7 +12,7 @@ use crate::{AppState, Core};
 
 /// A start that Failed because its port is taken, waiting for the user to
 /// stop the holder, start on another port, or cancel.
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct BlockedStart {
     service_id: Id,
@@ -34,6 +34,11 @@ pub async fn start_service(
     service_id: Id,
     port: Option<u16>,
 ) -> CommandResult<Option<BlockedStart>> {
+    if let Some(result) =
+        crate::lan::call(&state, "start_service", serde_json::json!({ "service_id": service_id, "port": port })).await
+    {
+        return result;
+    }
     let core = state.core()?;
     let status = core.targets.start(service_id, port, Origin::MainWindow).await?;
     blocked_start(core, &status).await
@@ -42,6 +47,11 @@ pub async fn start_service(
 #[tauri::command]
 #[specta::specta]
 pub async fn stop_service(state: tauri::State<'_, AppState>, service_id: Id) -> CommandResult {
+    if let Some(result) =
+        crate::lan::call(&state, "stop_service", serde_json::json!({ "service_id": service_id })).await
+    {
+        return result;
+    }
     state.core()?.targets.stop(service_id, Origin::MainWindow).await?;
     Ok(())
 }
@@ -49,6 +59,11 @@ pub async fn stop_service(state: tauri::State<'_, AppState>, service_id: Id) -> 
 #[tauri::command]
 #[specta::specta]
 pub async fn restart_service(state: tauri::State<'_, AppState>, service_id: Id) -> CommandResult<Option<BlockedStart>> {
+    if let Some(result) =
+        crate::lan::call(&state, "restart_service", serde_json::json!({ "service_id": service_id })).await
+    {
+        return result;
+    }
     let core = state.core()?;
     let status = core.targets.restart(service_id, Origin::MainWindow).await?;
     blocked_start(core, &status).await
@@ -64,6 +79,12 @@ pub async fn run_stats(
     service_id: Id,
     previous: Option<RunStats>,
 ) -> CommandResult<Option<RunStats>> {
+    if let Some(result) =
+        crate::lan::call(&state, "run_stats", serde_json::json!({ "service_id": service_id, "previous": previous }))
+            .await
+    {
+        return result;
+    }
     Ok(state.core()?.targets.run_stats(service_id, previous).await?)
 }
 
@@ -75,6 +96,15 @@ pub async fn stop_holder_and_start(
     service_id: Id,
     holder: Listener,
 ) -> CommandResult<Option<BlockedStart>> {
+    if let Some(result) = crate::lan::call(
+        &state,
+        "stop_holder_and_start",
+        serde_json::json!({ "service_id": service_id, "holder": holder }),
+    )
+    .await
+    {
+        return result;
+    }
     let core = state.core()?;
     // The holder is where the Service runs: it was found starting there.
     let (project, _) = core.library.service(service_id)?;
@@ -88,12 +118,18 @@ pub async fn stop_holder_and_start(
 #[tauri::command]
 #[specta::specta]
 pub async fn start_all(state: tauri::State<'_, AppState>, project_id: Id) -> CommandResult {
+    if let Some(result) = crate::lan::call(&state, "start_all", serde_json::json!({ "project_id": project_id })).await {
+        return result;
+    }
     Ok(state.core()?.targets.start_all(project_id, Origin::MainWindow).await?)
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn stop_all(state: tauri::State<'_, AppState>, project_id: Id) -> CommandResult {
+    if let Some(result) = crate::lan::call(&state, "stop_all", serde_json::json!({ "project_id": project_id })).await {
+        return result;
+    }
     Ok(state.core()?.targets.stop_all(project_id, Origin::MainWindow).await?)
 }
 

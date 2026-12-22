@@ -1,4 +1,6 @@
 import { commands, type Id } from "./bindings";
+import { currentSettings } from "./settings";
+import { chooseRemotePath } from "./ui";
 
 // The editors' calls, all on this computer. `MachineRef` remains for the
 // sheets' shared props; there are no other computers to send them to.
@@ -11,8 +13,23 @@ export function onMachine(_machine: MachineRef | null | undefined): string {
   return "";
 }
 
-/** The editors' calls, on this computer. */
+/** Whether the app is showing another computer's appd. */
+export function isRemoteServer(): boolean {
+  return currentSettings().activeServer !== null;
+}
+
+/** The editors' calls, on this computer or the active server. */
 export function editorCommands(_machine: MachineRef | null) {
+  const chooseFolder = async (start: string | null): Promise<string | null> =>
+    isRemoteServer()
+      ? chooseRemotePath("Choose a Folder on the Server", start)
+      : commands.chooseFolder(start);
+  const chooseWorkingDirectory = async (
+    start: string | null,
+  ): Promise<string | null> =>
+    isRemoteServer()
+      ? chooseRemotePath("Choose the Working Directory on the Server", start)
+      : commands.chooseWorkingDirectory(start);
   return {
     suggestedProjectKey: commands.suggestedProjectKey,
     suggestedServiceKey: commands.suggestedServiceKey,
@@ -26,8 +43,8 @@ export function editorCommands(_machine: MachineRef | null) {
     serviceRelations: commands.serviceRelations,
     saveEnvironment: commands.saveEnvironment,
     importProject: commands.importProject,
-    chooseFolder: commands.chooseFolder,
-    chooseWorkingDirectory: commands.chooseWorkingDirectory,
+    chooseFolder,
+    chooseWorkingDirectory,
   };
 }
 

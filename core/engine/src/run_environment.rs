@@ -323,10 +323,8 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn fills_in_user_identity_variables_omitted_by_create_environment_block() {
-        let environment = with_identity_variables(
-            map(&[("USERPROFILE", r"C:\Users\alice"), ("COMPUTERNAME", "HOST")]),
-            &map(&[]),
-        );
+        let environment =
+            with_identity_variables(map(&[("USERPROFILE", r"C:\Users\alice"), ("COMPUTERNAME", "HOST")]), &map(&[]));
         assert_eq!(environment["USERNAME"], "alice");
         assert_eq!(environment["USERDOMAIN"], "HOST");
         assert_eq!(environment["USERPROFILE"], r"C:\Users\alice");

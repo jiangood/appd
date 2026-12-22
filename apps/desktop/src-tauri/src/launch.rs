@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use engine::{ExecutionTarget, Orphan};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
@@ -55,7 +55,7 @@ pub fn watch_found_orphans(app: &AppHandle) {
 }
 
 /// The launch questions still to ask, in order.
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchChecks {
     /// One line per Project file that couldn't be loaded: its name, why, and
@@ -67,7 +67,10 @@ pub struct LaunchChecks {
 
 #[tauri::command]
 #[specta::specta]
-pub fn launch_checks(state: tauri::State<'_, AppState>) -> CommandResult<LaunchChecks> {
+pub async fn launch_checks(state: tauri::State<'_, AppState>) -> CommandResult<LaunchChecks> {
+    if let Some(result) = crate::lan::call(&state, "launch_checks", serde_json::json!({})).await {
+        return result;
+    }
     let core = state.core()?;
     let launch = state.launch.lock().unwrap();
     let unreadable_files = if launch.is_unreadable_files_reported {
@@ -84,7 +87,12 @@ pub fn launch_checks(state: tauri::State<'_, AppState>) -> CommandResult<LaunchC
 /// holds them.
 #[tauri::command]
 #[specta::specta]
-pub fn dismiss_unreadable_files(state: tauri::State<'_, AppState>, reveal: bool) -> CommandResult {
+pub async fn dismiss_unreadable_files(state: tauri::State<'_, AppState>, reveal: bool) -> CommandResult {
+    if let Some(result) =
+        crate::lan::call(&state, "dismiss_unreadable_files", serde_json::json!({ "reveal": reveal })).await
+    {
+        return result;
+    }
     let core = state.core()?;
     state.launch.lock().unwrap().is_unreadable_files_reported = true;
     let file = core.library.unreadable_files().first();
@@ -101,6 +109,9 @@ pub fn dismiss_unreadable_files(state: tauri::State<'_, AppState>, reveal: bool)
 #[tauri::command]
 #[specta::specta]
 pub async fn stop_orphans(state: tauri::State<'_, AppState>) -> CommandResult {
+    if let Some(result) = crate::lan::call(&state, "stop_orphans", serde_json::json!({})).await {
+        return result;
+    }
     let core = state.core()?;
     let orphans = std::mem::take(&mut state.launch.lock().unwrap().orphans);
     for (target, orphans) in by_target(orphans) {
@@ -113,6 +124,9 @@ pub async fn stop_orphans(state: tauri::State<'_, AppState>) -> CommandResult {
 #[tauri::command]
 #[specta::specta]
 pub async fn leave_orphans(state: tauri::State<'_, AppState>) -> CommandResult {
+    if let Some(result) = crate::lan::call(&state, "leave_orphans", serde_json::json!({})).await {
+        return result;
+    }
     let core = state.core()?;
     let orphans = std::mem::take(&mut state.launch.lock().unwrap().orphans);
     for (target, orphans) in by_target(orphans) {

@@ -125,6 +125,21 @@ export const FolderIcon = (props: Props) => (
   </Icon>
 );
 
+/** `doc`: a file in the remote file view. */
+export const FileIcon = (props: Props) => (
+  <Icon {...props} strokeWidth={1.2}>
+    <path d="M4 1.8h5.2L12.5 5v9.2H4Z" />
+    <path d="M9 1.8V5h3.3" />
+  </Icon>
+);
+
+/** `arrow.up`: the folder above the one shown. */
+export const ArrowUpIcon = (props: Props) => (
+  <Icon {...props} strokeWidth={1.6}>
+    <path d="M8 13V3M4 7l4-4 4 4" />
+  </Icon>
+);
+
 /** `text.alignleft`: no Service selected. */
 export const LinesIcon = (props: Props) => (
   <Icon {...props} strokeWidth={1.1}>

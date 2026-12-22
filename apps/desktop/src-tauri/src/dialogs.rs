@@ -54,13 +54,37 @@ pub async fn choose_export_file(
     state: tauri::State<'_, AppState>,
     project_id: Id,
 ) -> CommandResult<Option<String>> {
-    let project = state.core()?.library.project(project_id)?;
+    let name = if let Some(result) =
+        crate::lan::call::<String>(&state, "project_name", serde_json::json!({ "project_id": project_id })).await
+    {
+        result?
+    } else {
+        state.core()?.library.project(project_id)?.name.to_string()
+    };
     let dialog = picker(&window)
-        .set_title(format!("Export {}", project.name))
-        .set_file_name(format!("{}.yaml", project.name))
+        .set_title(format!("Export {name}"))
+        .set_file_name(format!("{name}.yaml"))
         .add_filter("Project file (YAML)", PROJECT_FILE_TYPES);
     let file = pick(|send| dialog.save_file(send)).await;
     Ok(file.map(|file| file.to_string_lossy().into_owned()))
+}
+
+/// Several files to upload to the active server.
+#[tauri::command]
+#[specta::specta]
+pub async fn choose_upload_files(window: WebviewWindow) -> Option<Vec<String>> {
+    let dialog = picker(&window).set_title("Upload Files");
+    let files = pick_many(|send| dialog.pick_files(send)).await?;
+    Some(files.into_iter().map(|path| path.to_string_lossy().into_owned()).collect())
+}
+
+/// A folder to upload to the active server.
+#[tauri::command]
+#[specta::specta]
+pub async fn choose_upload_folder(window: WebviewWindow) -> Option<String> {
+    let dialog = picker(&window).set_title("Upload Folder");
+    let folder = pick(|send| dialog.pick_folder(send)).await?;
+    Some(folder.to_string_lossy().into_owned())
 }
 
 fn picker(window: &WebviewWindow) -> FileDialogBuilder<tauri::Wry> {
@@ -74,4 +98,12 @@ async fn pick(open: impl FnOnce(Box<dyn FnOnce(Option<FilePath>) + Send>)) -> Op
         let _ = sender.send(path);
     }));
     receiver.await.ok().flatten()?.into_path().ok()
+}
+
+async fn pick_many(open: impl FnOnce(Box<dyn FnOnce(Option<Vec<FilePath>>) + Send>)) -> Option<Vec<PathBuf>> {
+    let (sender, receiver) = oneshot::channel();
+    open(Box::new(move |paths| {
+        let _ = sender.send(paths);
+    }));
+    receiver.await.ok().flatten().map(|paths| paths.into_iter().filter_map(|path| path.into_path().ok()).collect())
 }

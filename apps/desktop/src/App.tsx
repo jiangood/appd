@@ -5,6 +5,7 @@ import { Alerts } from "./components/Alerts";
 import { Announcer } from "./components/Announcer";
 import { CommandPalette } from "./components/CommandPalette";
 import { EmptyState, KeyTip } from "./components/EmptyState";
+import { FilesView } from "./components/FilesView";
 import { Sheets } from "./components/Sheets";
 import { FolderIcon, LinesIcon } from "./components/Icons";
 import { LogPane } from "./components/LogPane";
@@ -18,7 +19,7 @@ import { loadHome } from "./paths";
 import { onPerfMeasurement, runPerfMeasurement } from "./perf";
 import { allServices, noService, type ServiceSelection, type SidebarSelection } from "./selection";
 import { PROJECT_CONCEPT } from "./concepts";
-import { loadSettings } from "./settings";
+import { loadSettings, saveSettings, useSettings } from "./settings";
 import type { CoreView } from "./core";
 import type { Navigator } from "./palette";
 import { useWindowShortcuts } from "./shortcuts";
@@ -45,6 +46,7 @@ function start(): Promise<void> {
 
 export function App() {
   const core = useCore();
+  const settings = useSettings();
 
   useEffect(() => {
     void start();
@@ -52,9 +54,23 @@ export function App() {
 
   if (core.phase === "loading") return null;
   if (core.phase === "failed") {
+    const isRemote = settings.activeServer !== null;
+    const useThisComputer = async () => {
+      if (await saveSettings({ activeServer: null })) window.location.reload();
+    };
     return (
       <main className="failed" role="alert">
-        <EmptyState icon={<FolderIcon size={40} />} title="appd couldn’t open its data" description={core.message} />
+        <EmptyState
+          icon={<FolderIcon size={40} />}
+          title={isRemote ? "Couldn’t connect to the server" : "appd couldn’t open its data"}
+          description={core.message}
+        >
+          {isRemote && (
+            <button className="button" onClick={() => void useThisComputer()}>
+              Use This Computer
+            </button>
+          )}
+        </EmptyState>
       </main>
     );
   }
@@ -71,8 +87,9 @@ function MainWindow({ view }: { view: CoreView }) {
   const isBehindModal = isPaletteOpen || sheet !== null || alerts.length > 0;
 
   const isPorts = sidebarSelection?.kind === "ports";
+  const isFiles = sidebarSelection?.kind === "files";
   const selectedId = sidebarSelection?.kind === "project" ? sidebarSelection.projectId : null;
-  const selected = isPorts
+  const selected = isPorts || isFiles
     ? undefined
     : (view.projects.find((project) => project.id === selectedId) ?? view.projects[0]);
   const select = (next: SidebarSelection) => {
@@ -106,7 +123,7 @@ function MainWindow({ view }: { view: CoreView }) {
         <Sidebar
           view={view}
           selection={
-            isPorts
+            isPorts || isFiles
               ? sidebarSelection
               : selected
                 ? { kind: "project", projectId: selected.id }
@@ -118,6 +135,11 @@ function MainWindow({ view }: { view: CoreView }) {
           <>
             <Toolbar title="Ports" />
             <PortsView view={view} />
+          </>
+        ) : isFiles ? (
+          <>
+            <Toolbar title="Files" />
+            <FilesView />
           </>
         ) : selected ? (
           <>

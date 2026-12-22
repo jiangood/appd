@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// A change to the Project Configuration, tagged with the Origin that caused it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum ProjectLibraryEvent {

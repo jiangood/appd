@@ -24,6 +24,48 @@
   color: var(--accent);
 }
 
+.serverRow {
+  display: flex;
+  min-width: 0;
+}
+
+.serverRow > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.serverPicker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 7px;
+  background: var(--fill);
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+}
+
+.serverPicker:hover {
+  background: var(--fill-strong);
+}
+
+.serverName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.serverChevron {
+  flex: none;
+  color: var(--text-secondary);
+}
+
 .searchRow {
   display: flex;
   align-items: center;

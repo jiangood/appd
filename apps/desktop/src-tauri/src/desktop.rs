@@ -12,14 +12,14 @@ use std::path::Path;
 use std::process::Stdio;
 
 use engine::{AppdError, RunEnvironment};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::AppState;
 use crate::bridge::{CommandError, CommandResult};
 
 /// A folder an action opens.
-#[derive(Clone, Copy, Debug, Deserialize, Type)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Folder {
     /// The Service's working directory.
@@ -27,7 +27,7 @@ pub enum Folder {
     Service { service_id: engine::Id },
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Type)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum FolderApp {
     FileManager,
@@ -48,6 +48,11 @@ pub fn open_url(url: String) -> CommandResult {
 #[tauri::command]
 #[specta::specta]
 pub async fn open_folder(state: tauri::State<'_, AppState>, folder: Folder, app: FolderApp) -> CommandResult {
+    if let Some(result) =
+        crate::lan::call(&state, "open_folder", serde_json::json!({ "folder": folder, "app": app })).await
+    {
+        return result;
+    }
     let core = state.core()?;
     let folder = match folder {
         Folder::Service { service_id } => {

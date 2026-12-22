@@ -8,6 +8,8 @@ mod bridge;
 mod desktop;
 mod dialogs;
 mod editors;
+mod files;
+mod lan;
 mod launch;
 mod lifecycle;
 mod listeners;
@@ -70,6 +72,12 @@ pub struct AppState {
     perf: Option<perf::PerfSettings>,
     /// Where Projects, logs and Runs are kept; what Settings › Storage shows.
     storage_root: PathBuf,
+    /// This app as a server for other appd instances on the local network.
+    lan: Mutex<lan::LanRuntime>,
+    /// This app as a client of another server, when one is active.
+    remote: tokio::sync::Mutex<lan::RemoteSlot>,
+    /// File uploads in progress to this machine (when acting as a LAN host).
+    files: tokio::sync::Mutex<files::FileTransfers>,
 }
 
 impl AppState {
@@ -134,8 +142,17 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             dialogs::choose_working_directory,
             dialogs::choose_project_file,
             dialogs::choose_export_file,
+            dialogs::choose_upload_files,
+            dialogs::choose_upload_folder,
+            files::fs_places,
+            files::fs_list,
+            files::fs_mkdir,
+            files::fs_remove,
+            files::fs_extract_zip,
+            files::upload_paths,
             settings::settings,
             settings::save_settings,
+            settings::lan_address,
             settings::onboarding,
             settings::save_onboarding,
             logs::open_log,
@@ -181,6 +198,7 @@ pub fn run() {
             let settings = settings::SettingsStore::open(
                 app.path().app_config_dir().ok().map(|folder| folder.join("settings.json")),
             );
+            let current_settings = settings.get();
             app.manage(AppState {
                 core,
                 logs: logs::LogStreams::default(),
@@ -190,14 +208,21 @@ pub fn run() {
                 settings,
                 perf,
                 storage_root,
+                lan: Mutex::new(lan::LanRuntime::default()),
+                remote: tokio::sync::Mutex::new(lan::RemoteSlot::default()),
+                files: tokio::sync::Mutex::new(files::FileTransfers::default()),
             });
+            lan::apply(app.handle(), &current_settings);
             if let Some(window) = app.get_webview_window(lifecycle::MAIN_WINDOW) {
                 // A start at login stays in the notification area; the tray opens it.
                 lifecycle::prepare(&window, !launched_at_login);
             }
             tray::install(app)?;
-            launch::watch_found_orphans(app.handle());
-            if launched_at_login && app.state::<AppState>().settings.get().start_all_on_login {
+            // A remote client keeps its own Projects and Runs alone.
+            if current_settings.active_server.is_none() {
+                launch::watch_found_orphans(app.handle());
+            }
+            if launched_at_login && current_settings.active_server.is_none() && current_settings.start_all_on_login {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     let state = handle.state::<AppState>();

@@ -217,6 +217,29 @@ function AlertDialog({ alert, view }: { alert: Alert; view: CoreView }) {
         </Dialog>
       );
 
+    case "confirm":
+      return (
+        <Dialog
+          title={alert.title}
+          onCancel={close}
+          actions={
+            <>
+              <button className="button" onClick={close} data-autofocus>
+                Cancel
+              </button>
+              <button
+                className={`button ${alert.isDestructive ? "destructive" : "accent"}`}
+                onClick={then(alert.onConfirm)}
+              >
+                {alert.confirmLabel}
+              </button>
+            </>
+          }
+        >
+          <p>{alert.message}</p>
+        </Dialog>
+      );
+
     case "settings":
       return <SettingsDialog initialSection={alert.section} onClose={close} />;
 

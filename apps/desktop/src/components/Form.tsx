@@ -186,6 +186,7 @@ type TextFieldProps = {
   isMonospaced?: boolean;
   label?: string;
   autoFocus?: boolean;
+  type?: "text" | "password";
 };
 
 /** A text field in a rounded box that shows the accent ring while focused. */
@@ -197,16 +198,20 @@ export function TextField({
   isMonospaced,
   label,
   autoFocus,
+  type = "text",
 }: TextFieldProps) {
   return (
     <input
       id={id}
+      type={type}
       className={`${styles.box} ${styles.input} ${isMonospaced ? "mono" : ""}`}
       value={value}
       placeholder={placeholder}
       aria-label={label}
       spellCheck={false}
       autoComplete="off"
+      autoCapitalize="off"
+      autoCorrect="off"
       data-autofocus={autoFocus || undefined}
       onChange={(event) => onChange(event.target.value)}
     />
