@@ -197,16 +197,31 @@ function serviceActions(view: CoreView, service: Service, project: Project, isSe
 function projectActions(view: CoreView, project: Project, isSelected: boolean): PaletteItem[] {
   const prefix = isSelected ? "" : "other:";
   const items: PaletteItem[] = [];
-  const item = (action: string, title: string, name: Extract<PaletteIcon, { kind: "symbol" }>["name"], shortcut: Shortcut | null, run: () => void) =>
+  const item = (
+    action: string,
+    title: string,
+    name: Extract<PaletteIcon, { kind: "symbol" }>["name"],
+    shortcut: Shortcut | null,
+    run: () => void,
+    keywords = "",
+  ) =>
     items.push({
       id: `${prefix}${action}:${project.id}`,
       title,
       icon: { kind: "symbol", name },
       shortcut: isSelected ? label(shortcut) : undefined,
-      keywords: project.name,
+      keywords: `${project.name} ${keywords}`.trim(),
       boost: isSelected ? 1 : 0,
       run,
     });
+  item(
+    "new-service",
+    isSelected ? "New Service…" : `New Service in ${project.name}…`,
+    "new",
+    SHORTCUTS.newService,
+    () => showSheet({ kind: "addService", projectId: project.id }),
+    "add",
+  );
   if (project.services.length > 0) {
     item("start-all", `Start All in ${project.name}`, "play", SHORTCUTS.startAll, () => void startAll(project.id));
   }

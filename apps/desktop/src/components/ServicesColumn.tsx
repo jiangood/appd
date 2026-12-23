@@ -205,6 +205,7 @@ export function projectMenuItems(project: Project, withDetect = false): MenuItem
   return [
     { label: "Edit Project…", onSelect: () => showSheet({ kind: "editProject", projectId }) },
     { label: "Edit Environment…", onSelect: () => showSheet({ kind: "environment", projectId }) },
+    { label: "Add Service…", onSelect: () => showSheet({ kind: "addService", projectId }) },
     ...(withDetect ? [{ label: "Detect Services…", onSelect: () => showSheet({ kind: "detectServices", projectId }) }] : []),
     { label: "Export Project…", onSelect: () => void exportProject(projectId) },
     "separator",

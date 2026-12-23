@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunStats } from "../bindings";
 import { viewFromSnapshot } from "../core";
 import { project, run, service, status } from "../test/fixtures";
-import { ProjectActions } from "./ServicesColumn";
+import { currentUi, resetUi } from "../ui";
+import { ProjectActions, projectMenuItems } from "./ServicesColumn";
 
 const commands = vi.hoisted(() => ({ runStats: vi.fn() }));
 vi.mock("../bindings", () => ({ commands }));
@@ -19,6 +20,18 @@ function stats(changes: Partial<RunStats> = {}): RunStats {
     ...changes,
   };
 }
+
+describe("project menu", () => {
+  it("offers Add Service and opens the Service editor for the Project", () => {
+    resetUi();
+    const shop = project("Shop", 0, []);
+    const item = projectMenuItems(shop, true).find((item) => item !== "separator" && item.label === "Add Service…");
+    expect(item).toBeDefined();
+    if (item && item !== "separator") item.onSelect();
+    expect(currentUi().sheet).toEqual({ kind: "addService", projectId: shop.id });
+    resetUi();
+  });
+});
 
 describe("ProjectActions stats", () => {
   beforeEach(() => commands.runStats.mockReset());
