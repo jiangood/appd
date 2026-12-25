@@ -1,7 +1,8 @@
-//! The app's own settings, kept in its config folder
-//! (`~/.config/io.github.jiangood.appd/settings.json`, on Windows
-//! `%APPDATA%\io.github.jiangood.appd\settings.json`). They are app
-//! state, not part of the core.
+//! The app's own settings, kept in the `settings` block of the storage root's
+//! one `config.json`. Earlier versions kept them in
+//! `~/.config/io.github.jiangood.appd/settings.json` (Windows:
+//! `%APPDATA%\io.github.jiangood.appd\settings.json`); that file is read once
+//! and migrated into `config.json`.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -17,11 +18,11 @@ use crate::bridge::CommandResult;
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub appearance: Appearance,
-    /// Points, for the log and the commands in Service rows.
+    /// Points, for the log and the commands in App rows.
     pub log_font_size: u8,
     /// Whether appd starts by itself when the user signs in.
     pub launch_at_login: bool,
-    /// Whether a start at login also runs Start All for every Project.
+    /// Whether a start at login also runs Start All for every App.
     pub start_all_on_login: bool,
     /// Whether other computers on the local network may drive this appd.
     pub lan_access: bool,
@@ -72,8 +73,8 @@ impl Default for Settings {
     }
 }
 
-/// What the file holds: the settings, and what the app has told the user
-/// once, which isn't a setting.
+/// What the settings block holds: the settings, and what the app has told the
+/// user once, which isn't a setting.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Stored {
@@ -95,13 +96,13 @@ struct Stored {
 /// Where the user is in the first run: whether the welcome was finished
 /// or skipped, whether the Get started checklist is over (dismissed,
 /// complete, or never shown to someone who used appd before), and
-/// whether a Service has been Running, which the checklist keeps ticked.
+/// whether an App has been Running, which the checklist keeps ticked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Onboarding {
     pub has_seen_welcome: bool,
     pub is_checklist_done: bool,
-    pub has_started_service: bool,
+    pub has_started_app: bool,
 }
 
 /// What the first run starts from: the saved record, if any, and whether
@@ -114,24 +115,47 @@ pub struct OnboardingLaunch {
 }
 
 pub struct SettingsStore {
-    /// `None` when there is no config folder: settings then last for the session.
-    path: Option<PathBuf>,
+    /// The storage root whose `config.json` holds the settings; `None` when
+    /// there is no folder, so settings last for the session.
+    root: Option<PathBuf>,
     stored: Mutex<Stored>,
 }
 
 impl SettingsStore {
-    /// The settings in `path`; the defaults if it is missing or unreadable.
-    pub fn open(path: Option<PathBuf>) -> SettingsStore {
-        let stored = path
+    /// The settings in `root/config.json`, migrating the earlier `settings.json`
+    /// in `legacy_path` when `config.json` has no settings block yet.
+    pub fn open(root: Option<PathBuf>, legacy_path: Option<PathBuf>) -> SettingsStore {
+        let stored = root
             .as_ref()
-            .and_then(|path| std::fs::read(path).ok())
-            .and_then(|data| serde_json::from_slice(&data).ok())
-            .unwrap_or_default();
-        SettingsStore { path, stored: Mutex::new(stored) }
+            .and_then(|root| engine::read_settings(root).ok().flatten())
+            .and_then(|value| serde_json::from_value::<Stored>(value).ok());
+        let store = SettingsStore { root, stored: Mutex::new(stored.clone().unwrap_or_default()) };
+        if stored.is_none() {
+            let legacy = legacy_path
+                .and_then(|path| std::fs::read(path).ok())
+                .and_then(|data| serde_json::from_slice::<Stored>(&data).ok());
+            if let Some(legacy) = legacy {
+                *store.stored.lock().unwrap() = legacy.clone();
+                let _ = store.write(legacy);
+            }
+        }
+        store
     }
 
     pub fn get(&self) -> Settings {
         self.stored.lock().unwrap().settings.clone()
+    }
+
+    /// Reads the settings block again after Import Configuration replaced it;
+    /// a file without `settings` resets them to their defaults.
+    pub fn reload(&self) {
+        let stored = self
+            .root
+            .as_ref()
+            .and_then(|root| engine::read_settings(root).ok().flatten())
+            .and_then(|value| serde_json::from_value::<Stored>(value).ok())
+            .unwrap_or_default();
+        *self.stored.lock().unwrap() = stored;
     }
 
     fn save(&self, settings: Settings) -> Result<(), AppdError> {
@@ -170,18 +194,9 @@ impl SettingsStore {
     }
 
     fn write(&self, stored: Stored) -> Result<(), AppdError> {
-        if let Some(path) = &self.path {
-            let failed = |error: std::io::Error| AppdError::PersistenceFailed {
-                path: path.display().to_string(),
-                reason: error.to_string(),
-            };
-            if let Some(folder) = path.parent() {
-                std::fs::create_dir_all(folder).map_err(failed)?;
-            }
-            let temporary = path.with_extension("json.tmp");
-            let data = serde_json::to_vec_pretty(&stored).expect("settings serialize");
-            std::fs::write(&temporary, data).map_err(failed)?;
-            std::fs::rename(&temporary, path).map_err(failed)?;
+        if let Some(root) = &self.root {
+            let value = serde_json::to_value(&stored).expect("settings serialize");
+            engine::write_settings(root, value)?;
         }
         *self.stored.lock().unwrap() = stored;
         Ok(())
@@ -242,60 +257,81 @@ pub fn save_onboarding(state: tauri::State<'_, AppState>, onboarding: Onboarding
 mod tests {
     use super::*;
 
+    fn temp_root() -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("appd-settings-{}", Id::new()));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    use engine::Id;
+
     #[test]
-    fn saves_and_reopens_settings() {
-        let folder = std::env::temp_dir().join(format!("appd-settings-{}", std::process::id()));
-        let path = folder.join("settings.json");
-        let store = SettingsStore::open(Some(path.clone()));
+    fn saves_and_reopens_settings_in_config_json() {
+        let root = temp_root();
+        let store = SettingsStore::open(Some(root.clone()), None);
         assert_eq!(store.get(), Settings::default());
 
         let changed = Settings { appearance: Appearance::Dark, log_font_size: 14, ..Settings::default() };
         store.save(changed.clone()).unwrap();
-        assert_eq!(SettingsStore::open(Some(path)).get(), changed);
-        let _ = std::fs::remove_dir_all(folder);
+        assert_eq!(SettingsStore::open(Some(root.clone()), None).get(), changed);
+        let json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(root.join("config.json")).unwrap()).unwrap();
+        assert_eq!(json["settings"]["appearance"], "dark");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn migrates_the_earlier_settings_json() {
+        let root = temp_root();
+        let legacy = root.join("settings.json");
+        std::fs::write(&legacy, r#"{"logFontSize":14,"hasOfferedAgents":true}"#).unwrap();
+        let store = SettingsStore::open(Some(root.join("data")), Some(legacy));
+        assert_eq!(store.get().log_font_size, 14);
+        assert_eq!(store.onboarding_launch(), OnboardingLaunch { onboarding: None, has_opened_before: true });
+        assert!(root.join("data/config.json").exists());
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
     fn remembers_explaining_the_close_apart_from_the_settings() {
-        let folder = std::env::temp_dir().join(format!("appd-settings-close-{}", std::process::id()));
-        let path = folder.join("settings.json");
-        let store = SettingsStore::open(Some(path.clone()));
+        let root = temp_root();
+        let store = SettingsStore::open(Some(root.clone()), None);
         assert!(!store.has_explained_close());
-
         store.set_explained_close();
         let changed = Settings { log_font_size: 14, ..Settings::default() };
         store.save(changed.clone()).unwrap();
-        let reopened = SettingsStore::open(Some(path));
+        let reopened = SettingsStore::open(Some(root.clone()), None);
         assert!(reopened.has_explained_close());
         assert_eq!(reopened.get(), changed);
-        let _ = std::fs::remove_dir_all(folder);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
     fn remembers_the_first_run_and_who_opened_the_app_before_it() {
-        let folder = std::env::temp_dir().join(format!("appd-settings-onboarding-{}", std::process::id()));
-        let path = folder.join("settings.json");
-        let store = SettingsStore::open(Some(path.clone()));
+        let root = temp_root();
+        let store = SettingsStore::open(Some(root.clone()), None);
         assert_eq!(store.onboarding_launch(), OnboardingLaunch { onboarding: None, has_opened_before: false });
-
         let onboarding = Onboarding { has_seen_welcome: true, ..Onboarding::default() };
         store.set_onboarding(onboarding);
         store.save(Settings { log_font_size: 14, ..Settings::default() }).unwrap();
-        let reopened = SettingsStore::open(Some(path));
+        let reopened = SettingsStore::open(Some(root.clone()), None);
         assert_eq!(reopened.onboarding_launch().onboarding, Some(onboarding));
         assert_eq!(reopened.get().log_font_size, 14);
-        let _ = std::fs::remove_dir_all(folder);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
-    fn an_earlier_version_s_file_counts_as_opened_before() {
-        let folder = std::env::temp_dir().join(format!("appd-settings-earlier-{}", std::process::id()));
-        let path = folder.join("settings.json");
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(&path, r#"{"logFontSize":12,"hasOfferedAgents":true}"#).unwrap();
-        let launch = SettingsStore::open(Some(path)).onboarding_launch();
-        assert_eq!(launch, OnboardingLaunch { onboarding: None, has_opened_before: true });
-        let _ = std::fs::remove_dir_all(folder);
+    fn reload_reads_imported_settings_and_resets_when_omitted() {
+        let root = temp_root();
+        let store = SettingsStore::open(Some(root.clone()), None);
+        store.save(Settings { log_font_size: 14, ..Settings::default() }).unwrap();
+        engine::write_settings(&root, serde_json::json!({"logFontSize": 16})).unwrap();
+        store.reload();
+        assert_eq!(store.get().log_font_size, 16);
+        std::fs::write(root.join("config.json"), r#"{"schemaVersion":2,"apps":[]}"#).unwrap();
+        store.reload();
+        assert_eq!(store.get(), Settings::default());
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

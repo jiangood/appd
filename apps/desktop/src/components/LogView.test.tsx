@@ -22,7 +22,7 @@ describe("LogView", () => {
   it("draws only the rows near the view, not all 10,000", () => {
     const buffer = new LogBuffer();
     const lines: LogLine[] = Array.from({ length: 10_000 }, (_, i) => ({
-      serviceId: null,
+      appId: null,
       channel: i % 2 ? "stderr" : "stdout",
       spans: [{ text: `line ${i}`, style: plain }],
       links: [],
@@ -34,10 +34,10 @@ describe("LogView", () => {
     expect(rows.length).toBeLessThanOrEqual(60);
   });
 
-  it("prefixes combined lines with their Service", () => {
+  it("prefixes combined lines with their App", () => {
     const buffer = new LogBuffer();
     buffer.append({
-      lines: [{ serviceId: "a", channel: "stdout", spans: [{ text: "ready", style: plain }], links: [] }],
+      lines: [{ appId: "a", channel: "stdout", spans: [{ text: "ready", style: plain }], links: [] }],
       skipped: 0,
       isFinished: false,
     });
@@ -49,7 +49,7 @@ describe("LogView", () => {
   it("shows only lines matching the filter, and opens the local URLs they print", () => {
     const buffer = new LogBuffer();
     const line = (text: string, links: LogLine["links"] = []): LogLine => ({
-      serviceId: null,
+      appId: null,
       channel: "stdout",
       spans: [{ text, style: plain }],
       links,

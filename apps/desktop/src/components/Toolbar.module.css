@@ -1,4 +1,4 @@
-/* Glass like the Services column; no divider between the two halves. */
+/* Glass like the Apps column; no divider between the two halves. */
 .title,
 .actions {
   display: flex;

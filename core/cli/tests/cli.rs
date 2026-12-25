@@ -1,6 +1,6 @@
 //! The `appd` command, run as a real process against a temporary home
 //! folder, so it finds its storage the way it does on a user's machine.
-//! Its Services are shell command lines, stopped with Unix signals.
+//! Its Apps are shell command lines, stopped with Unix signals.
 #![cfg(unix)]
 
 use std::io::{BufRead, BufReader};
@@ -10,7 +10,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use engine::{Id, Key, NewService, Origin, Project, ProjectLibrary, Service};
+use engine::{App, AppChanges, AppLibrary, Id, Key, NewApp, Origin};
 use tempfile::TempDir;
 
 /// How long a test waits for something before failing instead of hanging.
@@ -41,19 +41,15 @@ impl Home {
         }
     }
 
-    fn library(&self) -> ProjectLibrary {
-        ProjectLibrary::open(&self.storage_root()).unwrap()
+    fn library(&self) -> AppLibrary {
+        AppLibrary::open(&self.storage_root()).unwrap()
     }
 
-    /// A Project with `key` as its Name, and Services added by `services`.
-    fn project(&self, _name: &str, key: &str) -> Project {
-        self.library().add_project(Key::new(key).unwrap(), vec![], Origin::MainWindow).unwrap()
-    }
-
-    fn service(&self, project: &Project, key: &str, command_line: &str, dependencies: Vec<Id>) -> Service {
-        let mut service = NewService::new(Key::new(key).unwrap(), command_line);
-        service.working_directory = self.path().to_string_lossy().into_owned();
-        self.library().add_service(project.id, service, vec![], dependencies, Origin::MainWindow).unwrap()
+    /// An App with `key` and `command_line` added by the test.
+    fn app(&self, key: &str, command_line: &str, dependencies: Vec<Id>) -> App {
+        let mut app = NewApp::new(Key::new(key).unwrap(), command_line);
+        app.working_directory = self.path().to_string_lossy().into_owned();
+        self.library().add_app(app, vec![], dependencies, Origin::MainWindow).unwrap()
     }
 
     fn command(&self, arguments: &[&str]) -> Command {
@@ -98,8 +94,8 @@ impl Home {
         Up { child, output }
     }
 
-    /// Waits for the file a Service writes when it has started, and returns
-    /// its contents: the Service shell's pid, which is its process group.
+    /// Waits for the file an App writes when it has started, and returns
+    /// its contents: the App shell's pid, which is its process group.
     fn wait_for_pid(&self, name: &str) -> i32 {
         let path = self.path().join(name);
         wait_until(|| std::fs::read_to_string(&path).is_ok_and(|text| text.ends_with('\n')), name);
@@ -140,11 +136,6 @@ impl Up {
         let output = self.output.lock().unwrap().clone();
         (status.code().unwrap_or(-1), output)
     }
-}
-
-fn capitalized(text: &str) -> String {
-    let mut characters = text.chars();
-    characters.next().map(|first| first.to_uppercase().chain(characters).collect()).unwrap_or_default()
 }
 
 fn wait_until(condition: impl Fn() -> bool, what: &str) {
@@ -206,16 +197,16 @@ fn help_lists_every_command() {
     let output = Home::new().run(&["--help"]);
     assert_eq!(output.status.code(), Some(0));
     for command in [
-        "projects",
-        "ps [project] [-a]",
-        "status <project>",
-        "stats [project] [service…]",
-        "logs <project> [service]",
-        "start <project> [service…]",
-        "stop <project> [service…]",
-        "restart <project> [service…]",
-        "up <project> [service…]",
-        "down [project]",
+        "apps",
+        "ps [app] [-a]",
+        "status [app]",
+        "stats [app…] [--no-stream]",
+        "logs <app>",
+        "start [app…]",
+        "stop [app…]",
+        "restart [app…]",
+        "up [app…]",
+        "down [app]",
     ] {
         assert!(stdout(&output).contains(command), "{command} in {}", stdout(&output));
     }
@@ -230,37 +221,42 @@ fn version_prints_the_cores_version() {
 #[test]
 fn an_unknown_command_or_a_missing_argument_is_a_usage_error() {
     let home = Home::new();
-    for arguments in
-        [&["bogus"][..], &["status"], &["logs", "a", "b", "c"], &["projects", "extra"], &["up"], &["start"]]
-    {
+    for arguments in [
+        &["bogus"][..],
+        &["status", "a", "b"],
+        &["logs"],
+        &["logs", "a", "b"],
+        &["apps", "extra"],
+        &["down", "a", "b"],
+        &["ps", "a", "b"],
+    ] {
         let output = home.run(arguments);
         assert_eq!(output.status.code(), Some(2), "{arguments:?}");
         assert!(stderr(&output).contains("appd --help"), "{arguments:?}: {}", stderr(&output));
     }
 }
 
-// MARK: projects
+// MARK: apps
 
 #[test]
-fn projects_lists_every_project_in_sort_order() {
+fn apps_lists_every_app_in_sort_order() {
     let home = Home::new();
-    let acme = home.project("acme", "acme");
-    home.service(&acme, "web", "true", vec![]);
-    home.project("blog", "blog");
+    home.app("web", "true", vec![]);
+    home.app("api", "echo api", vec![]);
 
-    let output = home.run(&["projects"]);
+    let output = home.run(&["apps"]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let lines: Vec<String> =
         stdout(&output).lines().map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
-    assert_eq!(lines[0], "NAME SERVICES");
-    assert_eq!(lines[1], "acme 1");
-    assert_eq!(lines[2], "blog 0");
+    assert_eq!(lines[0], "KEY COMMAND");
+    assert_eq!(lines[1], "web true");
+    assert_eq!(lines[2], "api echo api");
     assert_eq!(lines.len(), 3);
 }
 
 #[test]
-fn projects_reads_the_data_the_swift_app_wrote() {
+fn apps_reads_the_data_the_swift_app_wrote() {
     let home = Home::new();
     let projects = home.storage_root().join("projects");
     std::fs::create_dir_all(&projects).unwrap();
@@ -269,98 +265,105 @@ fn projects_reads_the_data_the_swift_app_wrote() {
         std::fs::copy(entry.path(), projects.join(entry.file_name())).unwrap();
     }
 
-    let output = home.run(&["projects"]);
+    let output = home.run(&["apps"]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let listed = stdout(&output);
     let keys: Vec<&str> = listed.lines().skip(1).filter_map(|line| line.split_whitespace().next()).collect();
-    assert_eq!(keys, ["acme-shop", "empty"]);
+    assert_eq!(keys, ["postgres", "api", "storybook"]);
 }
 
 #[test]
-fn projects_without_any_says_so() {
-    let output = Home::new().run(&["projects"]);
+fn apps_without_any_says_so() {
+    let output = Home::new().run(&["apps"]);
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(stdout(&output), "");
-    assert!(stderr(&output).contains("No Projects yet"), "{}", stderr(&output));
+    assert!(stderr(&output).contains("No Apps yet"), "{}", stderr(&output));
 }
 
 #[test]
-fn projects_reports_unreadable_files_and_lists_the_rest() {
+fn apps_reports_an_unreadable_config() {
     let home = Home::new();
-    home.project("blog", "blog");
-    std::fs::write(home.storage_root().join("projects/damaged.json"), "{").unwrap();
+    std::fs::create_dir_all(home.storage_root()).unwrap();
+    std::fs::write(home.storage_root().join("config.json"), r#"{"schemaVersion":2,"apps":"not an array"}"#).unwrap();
 
-    let output = home.run(&["projects"]);
+    let output = home.run(&["apps"]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert!(stdout(&output).contains("blog"));
-    assert!(stderr(&output).contains("damaged.json"), "{}", stderr(&output));
+    assert_eq!(stdout(&output), "");
+    assert!(stderr(&output).contains("config.json"), "{}", stderr(&output));
 }
 
 // MARK: Names
 
 #[test]
-fn names_match_by_key_name_or_letters_in_order() {
+fn names_match_by_key_or_letters_in_order() {
     let home = Home::new();
-    home.project("acme", "acme");
-    home.project("blog", "blog");
+    home.app("acme", "true", vec![]);
+    home.app("blog", "true", vec![]);
     for query in ["acme", "ACME", "acm"] {
         let output = home.run(&["status", query]);
         assert_eq!(output.status.code(), Some(0), "{query}: {}", stderr(&output));
-        assert!(stdout(&output).starts_with("acme"), "{query}: {}", stdout(&output));
+        let first = stdout(&output)
+            .lines()
+            .nth(1)
+            .unwrap_or_default()
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_string();
+        assert_eq!(first, "acme", "{query}: {}", stdout(&output));
     }
 }
 
 #[test]
-fn an_unknown_project_lists_the_projects() {
+fn an_unknown_app_lists_the_apps() {
     let home = Home::new();
-    home.project("acme", "acme");
-    home.project("blog", "blog");
+    home.app("acme", "true", vec![]);
+    home.app("blog", "true", vec![]);
 
     let output = home.run(&["status", "zzz"]);
 
     assert_eq!(output.status.code(), Some(1));
-    assert_eq!(stderr(&output), "No Project matches “zzz”. Projects: acme, blog.\n");
+    assert_eq!(stderr(&output), "No App matches “zzz”. Apps: acme, blog.\n");
 }
 
 #[test]
 fn an_ambiguous_name_lists_the_candidates() {
     let home = Home::new();
-    home.project("shop-one", "shop-one");
-    home.project("shop-two", "shop-two");
+    home.app("shop-one", "true", vec![]);
+    home.app("shop-two", "true", vec![]);
 
     let output = home.run(&["status", "shop"]);
 
     assert_eq!(output.status.code(), Some(1));
-    assert_eq!(stderr(&output), "“shop” matches more than one Project: shop-one, shop-two. Use its full name.\n");
+    assert_eq!(stderr(&output), "“shop” matches more than one App: shop-one, shop-two. Use its full name.\n");
 }
 
 // MARK: status
 
 #[test]
-fn status_shows_each_service_and_which_are_running() {
+fn status_shows_each_app_and_which_are_running() {
     let home = Home::new();
-    let project = home.project("acme", "acme");
-    let db = home.service(&project, "db", &long_running(&home, "db.pid"), vec![]);
-    home.service(&project, "web", "true", vec![db.id]);
-    let changes = engine::ServiceChanges { port: Some(Some(54_321)), ..Default::default() };
-    home.library().edit_service(db.id, changes, Origin::MainWindow).unwrap();
+    let db = home.app("db", &long_running(&home, "db.pid"), vec![]);
+    home.app("web", "true", vec![db.id]);
+    let changes = AppChanges { port: Some(Some(54_321)), ..Default::default() };
+    home.library().edit_app(db.id, changes, Origin::MainWindow).unwrap();
 
-    let output = home.run(&["status", "acme"]);
+    let output = home.run(&["status"]);
     let table: Vec<Vec<String>> = stdout(&output)
         .lines()
         .skip(1)
         .map(|line| line.split("  ").filter(|c| !c.is_empty()).map(|c| c.trim().to_string()).collect())
         .collect();
-    assert_eq!(table[0], ["SERVICE", "STATE", "PORT", "PID", "UP"]);
+    assert_eq!(table[0], ["APP", "STATE", "PORT", "PID", "UP"]);
     assert_eq!(table[1], ["db", "not running", "54321"]);
     assert_eq!(table[2], ["web", "not running"]);
 
-    let up = home.up(&["acme", "db"]);
+    let up = home.up(&["db"]);
     let pid = home.wait_for_pid("db.pid");
 
-    let output = home.run(&["status", "acme"]);
+    let output = home.run(&["status"]);
     let db_line = stdout(&output).lines().find(|line| line.starts_with("db")).unwrap().to_string();
     let db_columns: Vec<&str> = db_line.split_whitespace().collect();
     assert_eq!(&db_columns[..4], ["db", "running", "54321", &pid.to_string()], "{db_line}");
@@ -372,23 +375,22 @@ fn status_shows_each_service_and_which_are_running() {
 // MARK: up
 
 #[test]
-fn up_starts_services_in_dependency_order_and_ctrl_c_leaves_no_process_behind() {
+fn up_starts_apps_in_dependency_order_and_ctrl_c_leaves_no_process_behind() {
     let home = Home::new();
-    let project = home.project("acme", "acme");
     let order = home.path().join("order");
     let record =
         |name: &str| format!("echo {name} >> '{}'; {}", order.display(), long_running(&home, &format!("{name}.pid")));
     // Added dependents first, so only the dependency order puts db first.
-    let web = home.service(&project, "web", &record("web"), vec![]);
-    let api = home.service(&project, "api", &record("api"), vec![]);
-    let db = home.service(&project, "db", &record("db"), vec![]);
+    let web = home.app("web", &record("web"), vec![]);
+    let api = home.app("api", &record("api"), vec![]);
+    let db = home.app("db", &record("db"), vec![]);
     let library = home.library();
-    for (service, dependencies) in [(&web, vec![api.id]), (&api, vec![db.id])] {
-        let changes = engine::ServiceChanges { dependencies: Some(dependencies), ..Default::default() };
-        library.edit_service(service.id, changes, Origin::MainWindow).unwrap();
+    for (app, dependencies) in [(&web, vec![api.id]), (&api, vec![db.id])] {
+        let changes = AppChanges { dependencies: Some(dependencies), ..Default::default() };
+        library.edit_app(app.id, changes, Origin::MainWindow).unwrap();
     }
 
-    let up = home.up(&["acme"]);
+    let up = home.up(&[]);
     let groups: Vec<i32> = ["db.pid", "api.pid", "web.pid"].iter().map(|name| home.wait_for_pid(name)).collect();
     up.wait_for_output("web | started web");
     assert_eq!(std::fs::read_to_string(&order).unwrap(), "db\napi\nweb\n");
@@ -412,10 +414,9 @@ fn up_starts_services_in_dependency_order_and_ctrl_c_leaves_no_process_behind() 
 fn up_stops_everything_when_terminated_or_hung_up_too() {
     for signal in [libc::SIGTERM, libc::SIGHUP] {
         let home = Home::new();
-        let project = home.project("acme", "acme");
-        home.service(&project, "web", &long_running(&home, "web.pid"), vec![]);
+        home.app("web", &long_running(&home, "web.pid"), vec![]);
 
-        let up = home.up(&["acme"]);
+        let up = home.up(&[]);
         let group = home.wait_for_pid("web.pid");
         up.signal(signal);
         let (code, output) = up.wait();
@@ -426,14 +427,13 @@ fn up_stops_everything_when_terminated_or_hung_up_too() {
 }
 
 #[test]
-fn up_with_services_starts_only_those_and_their_dependencies() {
+fn up_with_apps_starts_only_those_and_their_dependencies() {
     let home = Home::new();
-    let project = home.project("acme", "acme");
-    let db = home.service(&project, "db", &long_running(&home, "db.pid"), vec![]);
-    home.service(&project, "web", &long_running(&home, "web.pid"), vec![db.id]);
-    home.service(&project, "worker", &long_running(&home, "worker.pid"), vec![]);
+    let db = home.app("db", &long_running(&home, "db.pid"), vec![]);
+    home.app("web", &long_running(&home, "web.pid"), vec![db.id]);
+    home.app("worker", &long_running(&home, "worker.pid"), vec![]);
 
-    let up = home.up(&["acme", "web"]);
+    let up = home.up(&["web"]);
     let groups = [home.wait_for_pid("db.pid"), home.wait_for_pid("web.pid")];
     up.signal(libc::SIGINT);
     let (code, output) = up.wait();
@@ -444,12 +444,11 @@ fn up_with_services_starts_only_those_and_their_dependencies() {
 }
 
 #[test]
-fn up_ends_by_itself_once_every_service_has_ended() {
+fn up_ends_by_itself_once_every_app_has_ended() {
     let home = Home::new();
-    let project = home.project("acme", "acme");
-    home.service(&project, "migrate", "echo migrated", vec![]);
+    home.app("migrate", "echo migrated", vec![]);
 
-    let (code, output) = home.up(&["acme"]).wait();
+    let (code, output) = home.up(&[]).wait();
 
     assert_eq!(code, 0, "{output}");
     assert!(output.contains("migrate | migrated"), "{output}");
@@ -457,13 +456,12 @@ fn up_ends_by_itself_once_every_service_has_ended() {
 }
 
 #[test]
-fn up_fails_when_a_service_failed() {
+fn up_fails_when_an_app_failed() {
     let home = Home::new();
-    let project = home.project("acme", "acme");
-    home.service(&project, "broken", "echo nope >&2; exit 3", vec![]);
-    home.service(&project, "missing", "no-such-command-anywhere", vec![]);
+    home.app("broken", "echo nope >&2; exit 3", vec![]);
+    home.app("missing", "no-such-command-anywhere", vec![]);
 
-    let (code, output) = home.up(&["acme"]).wait();
+    let (code, output) = home.up(&[]).wait();
 
     assert_eq!(code, 1, "{output}");
     assert!(output.contains("broken  | nope"), "{output}");
@@ -472,14 +470,13 @@ fn up_fails_when_a_service_failed() {
 }
 
 #[test]
-fn up_refuses_services_another_session_is_running() {
+fn up_refuses_apps_another_session_is_running() {
     let home = Home::new();
-    let project = home.project("acme", "acme");
-    home.service(&project, "db", &long_running(&home, "db.pid"), vec![]);
+    home.app("db", &long_running(&home, "db.pid"), vec![]);
 
-    let first = home.up(&["acme"]);
+    let first = home.up(&[]);
     let group = home.wait_for_pid("db.pid");
-    let second = home.run(&["up", "acme"]);
+    let second = home.run(&["up"]);
 
     assert_eq!(second.status.code(), Some(1));
     assert_eq!(
@@ -492,60 +489,56 @@ fn up_refuses_services_another_session_is_running() {
 }
 
 #[test]
-fn up_with_an_unknown_service_lists_the_services() {
+fn up_with_an_unknown_app_lists_the_apps() {
     let home = Home::new();
-    let project = home.project("acme", "acme");
-    home.service(&project, "db", "true", vec![]);
-    home.service(&project, "web", "true", vec![]);
+    home.app("db", "true", vec![]);
+    home.app("web", "true", vec![]);
 
-    let output = home.run(&["up", "acme", "zzz"]);
+    let output = home.run(&["up", "zzz"]);
 
     assert_eq!(output.status.code(), Some(1));
-    assert_eq!(stderr(&output), "No Service of acme matches “zzz”. Services: db, web.\n");
+    assert_eq!(stderr(&output), "No App matches “zzz”. Apps: db, web.\n");
 }
 
 // MARK: logs
 
 #[test]
-fn logs_print_the_latest_run_of_each_service_merged_by_time() {
+fn logs_print_the_latest_run_of_an_app() {
     let home = Home::new();
-    let project = home.project("acme", "acme");
-    home.service(&project, "db", "echo db one; sleep 0.3; echo db two", vec![]);
-    home.service(&project, "web", "sleep 0.15; echo web one", vec![]);
-    let (code, output) = home.up(&["acme"]).wait();
+    home.app("db", "echo db one; sleep 0.3; echo db two", vec![]);
+    home.app("web", "sleep 0.15; echo web one", vec![]);
+    let (code, output) = home.up(&[]).wait();
     assert_eq!(code, 0, "{output}");
 
-    let output = home.run(&["logs", "acme"]);
+    let output = home.run(&["logs", "db"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let printed = stdout(&output);
     let lines: Vec<&str> = printed.lines().filter(|line| !line.contains("Exited")).collect();
-    assert_eq!(lines, ["db  | db one", "web | web one", "db  | db two"]);
+    assert_eq!(lines, ["db one", "db two"]);
 
-    let output = home.run(&["logs", "acme", "web"]);
+    let output = home.run(&["logs", "web"]);
     assert_eq!(stdout(&output), "web one\nExited with code 0\n");
 }
 
 #[test]
-fn logs_of_a_project_that_never_ran_say_so() {
+fn logs_of_an_app_that_never_ran_say_so() {
     let home = Home::new();
-    let project = home.project("acme", "acme");
-    home.service(&project, "web", "true", vec![]);
+    home.app("web", "true", vec![]);
 
-    let output = home.run(&["logs", "acme"]);
+    let output = home.run(&["logs", "web"]);
 
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(stdout(&output), "");
-    assert_eq!(stderr(&output), "No logs yet for acme.\n");
+    assert_eq!(stderr(&output), "No logs yet for web.\n");
 }
 
 #[test]
 fn logs_leave_out_colours_when_not_writing_to_a_terminal() {
     let home = Home::new();
-    let project = home.project("acme", "acme");
-    home.service(&project, "web", r"printf '\033[31mred\033[0m\n'", vec![]);
-    home.up(&["acme"]).wait();
+    home.app("web", r"printf '\033[31mred\033[0m\n'", vec![]);
+    home.up(&[]).wait();
 
-    let output = home.run(&["logs", "acme", "web"]);
+    let output = home.run(&["logs", "web"]);
 
     assert_eq!(stdout(&output).lines().next(), Some("red"));
 }
@@ -553,66 +546,66 @@ fn logs_leave_out_colours_when_not_writing_to_a_terminal() {
 // MARK: ps and stats
 
 #[test]
-fn ps_lists_running_services_and_all_services_with_a_flag() {
+fn ps_lists_running_apps_and_all_apps_with_a_flag() {
     let home = Home::new();
-    let project = home.project("acme", "acme");
-    home.service(&project, "web", &long_running(&home, "web.pid"), vec![]);
-    home.service(&project, "db", "true", vec![]);
+    home.app("web", &long_running(&home, "web.pid"), vec![]);
+    home.app("db", "true", vec![]);
 
-    let output = home.run(&["ps", "acme"]);
+    let output = home.run(&["ps"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let lines: Vec<&str> = stdout(&output).lines().collect();
     assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(lines[0].starts_with("PROJECT"), "{lines:?}");
+    assert!(lines[0].starts_with("APP"), "{lines:?}");
 
-    let started = home.run(&["start", "acme", "web"]);
+    let started = home.run(&["start", "web"]);
     assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
     let group = home.wait_for_pid("web.pid");
 
     let output = home.run(&["ps"]);
     let listed = stdout(&output);
-    assert!(listed.lines().any(|line| line.starts_with("acme") && line.contains("web")), "{listed}");
-    assert!(!listed.contains("\ndb "), "{listed}");
+    assert!(listed.lines().any(|line| line.starts_with("web")), "{listed}");
+    assert!(!listed.lines().any(|line| line.starts_with("db")), "{listed}");
 
-    let output = home.run(&["ps", "acme", "-a"]);
+    let output = home.run(&["ps", "-a"]);
     let listed = stdout(&output);
     assert!(listed.contains("running"), "{listed}");
     assert!(listed.contains("not running"), "{listed}");
 
-    let stopped = home.run(&["stop", "acme", "web"]);
+    let output = home.run(&["ps", "db", "-a"]);
+    let listed = stdout(&output);
+    assert!(listed.lines().any(|line| line.starts_with("db") && line.contains("not running")), "{listed}");
+    assert!(!listed.lines().any(|line| line.starts_with("web")), "{listed}");
+
+    let stopped = home.run(&["stop", "web"]);
     assert_eq!(stopped.status.code(), Some(0), "{}", stderr(&stopped));
     assert!(!process_group_exists(group));
 }
 
 #[test]
-fn stats_prints_cpu_and_memory_of_running_services() {
+fn stats_prints_cpu_and_memory_of_running_apps() {
     let home = Home::new();
-    let project = home.project("acme", "acme");
-    home.service(&project, "web", &long_running(&home, "web.pid"), vec![]);
+    home.app("web", &long_running(&home, "web.pid"), vec![]);
 
-    let none = home.run(&["stats", "--no-stream", "acme"]);
+    let none = home.run(&["stats", "--no-stream"]);
     assert_eq!(none.status.code(), Some(0));
-    assert!(stderr(&none).contains("No running Services."), "{}", stderr(&none));
+    assert!(stderr(&none).contains("No running Apps."), "{}", stderr(&none));
 
-    let started = home.run(&["start", "acme", "web"]);
+    let started = home.run(&["start", "web"]);
     assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
     let group = home.wait_for_pid("web.pid");
 
-    let output = home.run(&["stats", "--no-stream", "acme", "web"]);
+    let output = home.run(&["stats", "--no-stream", "web"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let listed = stdout(&output);
     let lines: Vec<&str> = listed.lines().collect();
-    assert!(
-        lines[0].starts_with("PROJECT") && lines[0].contains("CPU %") && lines[0].contains("MEM USAGE"),
-        "{listed}"
-    );
+    assert!(lines[0].starts_with("APP") && lines[0].contains("CPU %") && lines[0].contains("MEM USAGE"), "{listed}");
     let row: Vec<&str> = lines[1].split_whitespace().collect();
-    assert_eq!(&row[..2], ["acme", "web"], "{listed}");
-    assert!(row[2].ends_with('%'), "{listed}");
+    assert_eq!(row[0], "web", "{listed}");
+    assert!(row[1].ends_with('%'), "{listed}");
     let group_text = group.to_string();
     assert!(row.contains(&group_text.as_str()), "{listed}");
 
-    let stopped = home.run(&["stop", "acme", "web"]);
+    let stopped = home.run(&["stop", "web"]);
     assert_eq!(stopped.status.code(), Some(0), "{}", stderr(&stopped));
     assert!(!process_group_exists(group));
 }
@@ -620,22 +613,21 @@ fn stats_prints_cpu_and_memory_of_running_services() {
 // MARK: start, stop, restart, down
 
 #[test]
-fn start_stop_restart_and_down_manage_services_in_the_background() {
+fn start_stop_restart_and_down_manage_apps_in_the_background() {
     let home = Home::new();
-    let project = home.project("acme", "acme");
-    home.service(&project, "web", &long_running(&home, "web.pid"), vec![]);
-    home.service(&project, "api", &long_running(&home, "api.pid"), vec![]);
+    home.app("web", &long_running(&home, "web.pid"), vec![]);
+    home.app("api", &long_running(&home, "api.pid"), vec![]);
 
-    let started = home.run(&["start", "acme", "web"]);
+    let started = home.run(&["start", "web"]);
     assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
     let first = home.wait_for_pid("web.pid");
     assert!(process_group_exists(first));
 
-    let again = home.run(&["start", "acme", "web"]);
+    let again = home.run(&["start", "web"]);
     assert_eq!(again.status.code(), Some(1));
     assert!(stderr(&again).contains("already running"), "{}", stderr(&again));
 
-    let restarted = home.run(&["restart", "acme", "web"]);
+    let restarted = home.run(&["restart", "web"]);
     assert_eq!(restarted.status.code(), Some(0), "{}", stderr(&restarted));
     wait_until(
         || {
@@ -649,30 +641,74 @@ fn start_stop_restart_and_down_manage_services_in_the_background() {
     wait_until(|| !process_group_exists(first), "the old web process group");
     assert!(process_group_exists(second));
 
-    let started_api = home.run(&["start", "acme", "api"]);
+    let started_api = home.run(&["start", "api"]);
     assert_eq!(started_api.status.code(), Some(0), "{}", stderr(&started_api));
     let api = home.wait_for_pid("api.pid");
 
-    let stopped = home.run(&["stop", "acme", "web"]);
+    let stopped = home.run(&["stop", "web"]);
     assert_eq!(stopped.status.code(), Some(0), "{}", stderr(&stopped));
     wait_until(|| !process_group_exists(second), "the stopped web process group");
     assert!(process_group_exists(api));
 
-    let down = home.run(&["down", "acme"]);
+    let down = home.run(&["down", "api"]);
     assert_eq!(down.status.code(), Some(0), "{}", stderr(&down));
     wait_until(|| !process_group_exists(api), "the stopped api process group");
 }
 
 #[test]
+fn start_stop_restart_and_down_without_names_act_on_every_app() {
+    let home = Home::new();
+    home.app("web", &long_running(&home, "web.pid"), vec![]);
+    home.app("api", &long_running(&home, "api.pid"), vec![]);
+
+    let started = home.run(&["start"]);
+    assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
+    let first_web = home.wait_for_pid("web.pid");
+    let first_api = home.wait_for_pid("api.pid");
+
+    let restarted = home.run(&["restart"]);
+    assert_eq!(restarted.status.code(), Some(0), "{}", stderr(&restarted));
+    wait_until(
+        || {
+            ["web.pid", "api.pid"].iter().all(|name| {
+                std::fs::read_to_string(home.path().join(name)).is_ok_and(|text| {
+                    text.trim()
+                        .parse::<i32>()
+                        .is_ok_and(|pid| pid != first_web && pid != first_api && text.ends_with('\n'))
+                })
+            })
+        },
+        "the restarted apps",
+    );
+    let second_web: i32 = std::fs::read_to_string(home.path().join("web.pid")).unwrap().trim().parse().unwrap();
+    let second_api: i32 = std::fs::read_to_string(home.path().join("api.pid")).unwrap().trim().parse().unwrap();
+    wait_until(|| !process_group_exists(first_web) && !process_group_exists(first_api), "the old process groups");
+    assert!(process_group_exists(second_web));
+    assert!(process_group_exists(second_api));
+
+    let stopped = home.run(&["stop"]);
+    assert_eq!(stopped.status.code(), Some(0), "{}", stderr(&stopped));
+    wait_until(|| !process_group_exists(second_web) && !process_group_exists(second_api), "the stopped process groups");
+
+    let started = home.run(&["start"]);
+    assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
+    let web = home.wait_for_pid("web.pid");
+    let api = home.wait_for_pid("api.pid");
+
+    let down = home.run(&["down"]);
+    assert_eq!(down.status.code(), Some(0), "{}", stderr(&down));
+    wait_until(|| !process_group_exists(web) && !process_group_exists(api), "the stopped process groups");
+}
+
+#[test]
 fn a_background_start_that_fails_to_launch_says_why() {
     let home = Home::new();
-    let project = home.project("acme", "acme");
-    let broken = home.service(&project, "broken", "echo hi", vec![]);
+    let broken = home.app("broken", "echo hi", vec![]);
     let missing = home.path().join("missing").to_string_lossy().into_owned();
-    let changes = engine::ServiceChanges { working_directory: Some(missing), ..Default::default() };
-    home.library().edit_service(broken.id, changes, Origin::MainWindow).unwrap();
+    let changes = AppChanges { working_directory: Some(missing), ..Default::default() };
+    home.library().edit_app(broken.id, changes, Origin::MainWindow).unwrap();
 
-    let output = home.run(&["start", "acme", "broken"]);
+    let output = home.run(&["start", "broken"]);
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert!(stderr(&output).to_lowercase().contains("working directory"), "{}", stderr(&output));

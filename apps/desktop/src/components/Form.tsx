@@ -15,7 +15,7 @@ import styles from "./Form.module.css";
 
 type SheetProps = {
   icon: ReactNode;
-  /** The icon's tint, e.g. a Service's colour; the accent by default. */
+  /** The icon's tint, e.g. an App's colour; the accent by default. */
   tint?: string;
   title: string;
   subtitle?: ReactNode;
@@ -113,24 +113,6 @@ type FieldProps = {
   /** Labels the control with `title` when it has a single input. */
   children: (id: string) => ReactNode;
 };
-
-/** Which Project a sheet works on, under its title: "in my-saas". */
-export function ProjectContext({
-  preposition = "in",
-  name,
-  machine,
-}: {
-  preposition?: string;
-  name: string;
-  machine?: string;
-}) {
-  return (
-    <>
-      {preposition} <strong>{name}</strong>
-      {machine && ` on ${machine}`}
-    </>
-  );
-}
 
 /** A labelled field: the label above, then the control, then an optional hint. */
 export function Field({ title, note, hint, width, children }: FieldProps) {
@@ -314,7 +296,7 @@ type ChipProps = {
   help?: string;
 };
 
-/** A toggle drawn as a chip in a colour, e.g. a Dependency in its Service's colour. */
+/** A toggle drawn as a chip in a colour, e.g. a Dependency in its App's colour. */
 export function ChipToggle({
   title,
   color,

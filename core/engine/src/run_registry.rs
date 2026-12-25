@@ -14,7 +14,7 @@ use tokio::time::Instant;
 use crate::platform::signal::{SIGINT, SIGKILL, SIGTERM};
 use crate::platform::{self, ProcessStartTime, process_group_exists};
 use crate::process::StopPolicy;
-use crate::{Id, Project, service_label};
+use crate::{App, Id, app_label};
 
 const SCHEMA_VERSION: i64 = 1;
 /// Seconds from the Unix epoch to 2001-01-01, the reference date `startedAt`
@@ -28,7 +28,7 @@ const REFERENCE_DATE_OFFSET: f64 = 978_307_200.0;
 #[serde(rename_all = "camelCase")]
 pub struct Orphan {
     pub run_id: Id,
-    pub service_id: Id,
+    pub app_id: Id,
     /// The Run's process group (also the pid of its shell).
     pub process_group_id: i32,
     pub started_at: SystemTime,
@@ -37,9 +37,9 @@ pub struct Orphan {
 
 impl Orphan {
     /// What the Orphans alert lists, e.g. "My SaaS › API".
-    pub fn description(&self, projects: &[Project]) -> String {
-        service_label(projects, self.service_id)
-            .unwrap_or_else(|| format!("A removed service (process group {})", self.process_group_id))
+    pub fn description(&self, apps: &[App]) -> String {
+        app_label(apps, self.app_id)
+            .unwrap_or_else(|| format!("A removed app (process group {})", self.process_group_id))
     }
 }
 
@@ -49,8 +49,8 @@ struct Record {
     schema_version: i64,
     #[serde(rename = "runID")]
     run_id: Id,
-    #[serde(rename = "serviceID")]
-    service_id: Id,
+    #[serde(rename = "appID", alias = "serviceID")]
+    app_id: Id,
     pid: i32,
     start_time: ProcessStartTime,
     /// Seconds since 2001-01-01, as Swift's `JSONEncoder` writes a `Date`.
@@ -72,12 +72,12 @@ impl RunRegistry {
         self.directory.join(format!("{run_id}.json"))
     }
 
-    // MARK: Recording (by the ServiceManager)
+    // MARK: Recording (by the AppManager)
 
     pub(crate) fn record(
         &self,
         run_id: Id,
-        service_id: Id,
+        app_id: Id,
         started_at: SystemTime,
         pid: i32,
         start_time: ProcessStartTime,
@@ -87,7 +87,7 @@ impl RunRegistry {
         let record = Record {
             schema_version: SCHEMA_VERSION,
             run_id,
-            service_id,
+            app_id,
             pid,
             start_time,
             started_at: since_epoch - REFERENCE_DATE_OFFSET,
@@ -132,7 +132,7 @@ impl RunRegistry {
             let started_at = UNIX_EPOCH + Duration::from_secs_f64((record.started_at + REFERENCE_DATE_OFFSET).max(0.0));
             let orphan = Orphan {
                 run_id: record.run_id,
-                service_id: record.service_id,
+                app_id: record.app_id,
                 process_group_id: record.pid,
                 started_at,
                 start_time: record.start_time,
@@ -222,14 +222,14 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let registry = RunRegistry::new(root.path());
         let pid = std::process::id() as i32;
-        let (run_id, service_id) = (Id::new(), Id::new());
-        registry.record(run_id, service_id, SystemTime::now(), pid, ProcessStartTime::of(pid).unwrap());
+        let (run_id, app_id) = (Id::new(), Id::new());
+        registry.record(run_id, app_id, SystemTime::now(), pid, ProcessStartTime::of(pid).unwrap());
 
         let data = fs::read(root.path().join(format!("runs/{run_id}.json"))).unwrap();
         let json: serde_json::Value = serde_json::from_slice(&data).unwrap();
         assert_eq!(json["schemaVersion"], 1);
         assert_eq!(json["pid"], pid);
-        assert_eq!(json["serviceID"], service_id.to_string());
+        assert_eq!(json["appID"], app_id.to_string());
     }
 
     #[test]
@@ -394,16 +394,30 @@ mod tests {
     }
 
     #[test]
-    fn describes_an_orphan_by_its_service() {
-        let projects = [Project::with_services("My SaaS", &[("API", None)])];
-        let orphan = |service_id| Orphan {
+    fn describes_an_orphan_by_its_app() {
+        let apps = [crate::App {
+            id: Id::new(),
+            key: crate::Key::new("api").unwrap(),
+            execution_target: Default::default(),
+            sort_order: 0,
+            working_directory: String::new(),
+            command_line: String::new(),
+            environment: Default::default(),
+            secret_names: Vec::new(),
+            dependencies: Vec::new(),
+            is_excluded_from_start_all: false,
+            port: None,
+            run_before: None,
+            restart_time: None,
+        }];
+        let orphan = |app_id| Orphan {
             run_id: Id::new(),
-            service_id,
+            app_id,
             process_group_id: 4242,
             started_at: SystemTime::now(),
             start_time: ProcessStartTime { seconds: 0, microseconds: 0 },
         };
-        assert_eq!(orphan(projects[0].services[0].id).description(&projects), "my-saas › api");
-        assert_eq!(orphan(Id::new()).description(&projects), "A removed service (process group 4242)");
+        assert_eq!(orphan(apps[0].id).description(&apps), "api");
+        assert_eq!(orphan(Id::new()).description(&apps), "A removed app (process group 4242)");
     }
 }

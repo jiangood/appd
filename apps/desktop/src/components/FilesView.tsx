@@ -246,7 +246,7 @@ export function FilesView() {
                 spellCheck={false}
                 autoComplete="off"
                 onChange={(event) => setPathInput(event.target.value)}
-                placeholder="C:\projects\my-app"
+                placeholder="C:\work\my-app"
               />
               <button className="button compact" type="submit" disabled={!pathInput.trim() || isWorking}>
                 Go
@@ -419,7 +419,7 @@ export function FilesView() {
             {!selected.isDir && isZipName(selected.name) && (
               <p className={styles.footnote}>
                 Extracts into <span className="mono">{listing?.path}</span> on the server. Existing files are replaced;
-                stop Services that use them first.
+                stop Apps that use them first.
               </p>
             )}
           </>

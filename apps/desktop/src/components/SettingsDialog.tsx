@@ -156,11 +156,11 @@ function LoginSettings() {
         <Switch label="Launch appd at login" isOn={atLogin} onChange={(on) => void toggle(on)} />
       </SettingsRow>
       <SettingsRow
-        title="Start all services at login"
-        detail="Only when appd starts by itself at login. Services with “Not in Start All” are skipped."
+        title="Start all apps at login"
+        detail="Only when appd starts by itself at login. Apps with “Not in Start All” are skipped."
       >
         <Switch
-          label="Start all services at login"
+          label="Start all apps at login"
           isOn={settings.startAllOnLogin}
           onChange={(startAllOnLogin) => void saveSettings({ startAllOnLogin })}
         />
@@ -329,7 +329,7 @@ function StorageSettings() {
     <>
       <SectionHeader
         title="Storage"
-        subtitle="Projects, logs and Runs are kept here, never in your project folders."
+        subtitle="config.json and the logs and Run records are kept here, never in your app folders."
       />
       <SettingsRow
         title="Data folder"
@@ -355,7 +355,7 @@ function AppearanceSettings() {
     <>
       <SectionHeader
         title="Appearance"
-        subtitle="How appd looks. Service colours and state glyphs adapt to both themes."
+        subtitle="How appd looks. App colours and state glyphs adapt to both themes."
       />
       <p className={styles.caption}>THEME</p>
       <div className={styles.tiles} role="radiogroup" aria-label="Theme">
@@ -368,7 +368,7 @@ function AppearanceSettings() {
           />
         ))}
       </div>
-      <SettingsRow title="Log font size" detail="The log and the commands in service rows.">
+      <SettingsRow title="Log font size" detail="The log and the commands in app rows.">
         <select
           className={styles.select}
           aria-label="Log font size"

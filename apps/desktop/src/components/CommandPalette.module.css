@@ -86,7 +86,7 @@
   color: var(--accent-text);
 }
 
-.service {
+.appSwatch {
   display: flex;
   align-items: center;
   gap: 3px;
@@ -96,7 +96,7 @@
   width: 3px;
   height: 14px;
   border-radius: 2px;
-  background: var(--service);
+  background: var(--app);
 }
 
 .text {

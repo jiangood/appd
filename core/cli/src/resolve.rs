@@ -1,8 +1,5 @@
-//! Finds the Project or Service a typed name means: its Key, else its name,
-//! else the best `FuzzyMatch` of either, as the app's command palette ranks.
-
-//! Finds the Project or Service a typed name means: its name, else the best
-//! `FuzzyMatch`, as the app's command palette ranks.
+//! Finds the App a typed name means: its Key, else the best `FuzzyMatch`
+//! of its Key, as the app's command palette ranks.
 
 use engine::{FuzzyMatch, Key};
 
@@ -11,13 +8,7 @@ pub trait Named {
     fn key(&self) -> &Key;
 }
 
-impl Named for engine::Project {
-    fn key(&self) -> &Key {
-        &self.name
-    }
-}
-
-impl Named for engine::Service {
+impl Named for engine::App {
     fn key(&self) -> &Key {
         &self.key
     }
@@ -46,23 +37,15 @@ fn only<T>(mut matches: Vec<&T>) -> Result<&T, Unresolved<'_, T>> {
     if matches.len() == 1 { Ok(matches.remove(0)) } else { Err(Unresolved::Ambiguous(matches)) }
 }
 
-/// What to tell the user when `query` names no `noun` (`Project`,
-/// `Service`) or several. `scope` follows the noun, e.g. `of Acme`.
-pub fn describe<T: Named>(
-    unresolved: &Unresolved<T>,
-    query: &str,
-    noun: &str,
-    scope: &str,
-    candidates: &[T],
-) -> String {
-    let what = if scope.is_empty() { noun.to_string() } else { format!("{noun} {scope}") };
+/// What to tell the user when `query` names no App or several.
+pub fn describe<T: Named>(unresolved: &Unresolved<T>, query: &str, noun: &str, candidates: &[T]) -> String {
     match unresolved {
         Unresolved::NoMatch if candidates.is_empty() => {
-            format!("No {what} matches “{query}”: there are no {noun}s yet.")
+            format!("No {noun} matches “{query}”: there are no {noun}s yet.")
         }
         Unresolved::NoMatch => {
             let keys: Vec<&str> = candidates.iter().map(|candidate| candidate.key().as_str()).collect();
-            format!("No {what} matches “{query}”. {noun}s: {}.", keys.join(", "))
+            format!("No {noun} matches “{query}”. {noun}s: {}.", keys.join(", "))
         }
         Unresolved::Ambiguous(matches) => {
             let keys: Vec<&str> = matches.iter().map(|candidate| candidate.key().as_str()).collect();
@@ -71,16 +54,9 @@ pub fn describe<T: Named>(
     }
 }
 
-/// The Project `query` names, or the message saying why there is none.
-pub fn project(projects: &[engine::Project], query: &str) -> Result<engine::Project, String> {
-    resolve(query, projects).cloned().map_err(|unresolved| describe(&unresolved, query, "Project", "", projects))
-}
-
-/// The Service of `project` that `query` names, or the message saying why there is none.
-pub fn service<'a>(project: &'a engine::Project, query: &str) -> Result<&'a engine::Service, String> {
-    let scope = format!("of {}", project.name);
-    resolve(query, &project.services)
-        .map_err(|unresolved| describe(&unresolved, query, "Service", &scope, &project.services))
+/// The App `query` names, or the message saying why there is none.
+pub fn app<'a>(apps: &'a [engine::App], query: &str) -> Result<&'a engine::App, String> {
+    resolve(query, apps).map_err(|unresolved| describe(&unresolved, query, "App", apps))
 }
 
 #[cfg(test)]
@@ -135,17 +111,14 @@ mod tests {
     #[test]
     fn describes_what_went_wrong_with_the_keys_to_use() {
         let candidates = items(&["db", "web"]);
+        assert_eq!(describe(&Unresolved::NoMatch, "zzz", "App", &candidates), "No App matches “zzz”. Apps: db, web.");
         assert_eq!(
-            describe(&Unresolved::NoMatch, "zzz", "Service", "of Acme", &candidates),
-            "No Service of Acme matches “zzz”. Services: db, web."
+            describe(&Unresolved::Ambiguous(candidates.iter().collect()), "x", "App", &candidates),
+            "“x” matches more than one App: db, web. Use its full name."
         );
         assert_eq!(
-            describe(&Unresolved::Ambiguous(candidates.iter().collect()), "x", "Project", "", &candidates),
-            "“x” matches more than one Project: db, web. Use its full name."
-        );
-        assert_eq!(
-            describe(&Unresolved::NoMatch, "zzz", "Project", "", &items(&[])),
-            "No Project matches “zzz”: there are no Projects yet."
+            describe(&Unresolved::NoMatch, "zzz", "App", &items(&[])),
+            "No App matches “zzz”: there are no Apps yet."
         );
     }
 }

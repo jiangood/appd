@@ -45,7 +45,7 @@ export function segments(line: LogLine, filter: string): Segment[] {
   return result;
 }
 
-/** Whether the line (or its Service's prefix) contains `filter`, ignoring case. */
+/** Whether the line (or its App's prefix) contains `filter`, ignoring case. */
 export function lineMatches(line: LogLine, filter: string, prefix?: string): boolean {
   if (!filter) return true;
   const needle = filter.toLowerCase();

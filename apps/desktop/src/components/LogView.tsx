@@ -10,12 +10,12 @@ const OVERSCAN = 20;
 /** Space above the first line. */
 const TOP_INSET = 8;
 
-/** Which Service a line of a combined stream came from. */
+/** Which App a line of a combined stream came from. */
 export type LogPrefix = { text: string; color: string };
 
 type Props = {
   buffer: LogBuffer;
-  /** For a combined stream: each Service's Key, padded, in its colour. */
+  /** For a combined stream: each App's Key, padded, in its colour. */
   prefixes?: ReadonlyMap<Id, LogPrefix>;
   label: string;
   /** Only lines containing this text are shown, with the matches marked. */
@@ -102,7 +102,7 @@ export function LogView({ buffer, prefixes, label, filter = "", rowHeight }: Pro
       style={{ lineHeight: `${rowHeight}px` }}
       onScroll={onScroll}
       role="log"
-      // Not read out as it streams: settling Services are announced instead.
+      // Not read out as it streams: settling Apps are announced instead.
       aria-live="off"
       aria-label={label}
       tabIndex={0}
@@ -115,7 +115,7 @@ export function LogView({ buffer, prefixes, label, filter = "", rowHeight }: Pro
 }
 
 function prefixOf(line: LogLine, prefixes?: ReadonlyMap<Id, LogPrefix>): LogPrefix | undefined {
-  return line.serviceId ? prefixes?.get(line.serviceId) : undefined;
+  return line.appId ? prefixes?.get(line.appId) : undefined;
 }
 
 const Row = memo(function Row(props: { line: LogLine; top: number; prefix?: LogPrefix; filter: string }) {

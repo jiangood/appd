@@ -4,7 +4,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use uuid::Uuid;
 
-/// The identity of a Project, Service, Profile or Run.
+/// The identity of an App, Profile or Run.
 ///
 /// Written uppercase, as earlier (Swift) versions wrote UUIDs in file names
 /// and in JSON, so existing data keeps working.

@@ -1,20 +1,17 @@
-//! Where each Project's Services run, behind one interface. Each Execution
-//! Target is a Service manager in this process, or a core elsewhere driven
-//! through a [`Remote`]: the shared core on this machine
-//! (`remote::shared`), a core inside a WSL distro. A remote one is
-//! connected the first time something needs it, or by `connect`. A client
-//! reaches them all the same way.
+//! Where each App runs, behind one interface. Each Execution Target is an
+//! App manager in this process, or a core elsewhere driven through a
+//! [`Remote`]: the shared core on this machine (`remote::shared`), a core
+//! inside a WSL distro. A remote one is connected the first time something
+//! needs it, or by `connect`. A client reaches them all the same way.
 //!
-//! The client keeps the one `ProjectLibrary`. Each connected core
-//! is sent the Projects that run there whenever they change and before
-//! every start, Secret values included. The statuses and events of every
-//! target are merged, so a client observes them as it would one
-//! `ServiceManager`.
+//! The client keeps the one `AppLibrary`. Each connected core is sent the
+//! Apps that run there whenever they change and before every start, Secret
+//! values included. The statuses and events of every target are merged, so a
+//! client observes them as it would one `AppManager`.
 //!
-//! When another client of a core says it saved the Project Configuration
-//! (`announce_projects_saved`), the library reads it again from disk, so
-//! its Projects change here as they would after an edit in this client.
-
+//! When another client of a core says it saved the configuration
+//! (`announce_library_saved`), the library reads it again from disk, so its
+//! Apps change here as they would after an edit in this client.
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -28,9 +25,9 @@ use tokio::task::JoinSet;
 
 use crate::remote::Remote;
 use crate::{
-    AppdError, ExecutionTarget, Id, Listener, LogStore, Origin, Orphan, OutputLine, Project, ProjectLibrary,
-    ProjectScanner, RunRegistry, RunStats, ServiceEvent, ServiceManager, ServiceManagerOptions, ServiceOutputLine,
-    ServiceState, ServiceStatus, ServiceSuggestion,
+    App, AppEvent, AppLibrary, AppManager, AppManagerOptions, AppOutputLine, AppRunState, AppScanner, AppStatus,
+    AppSuggestion, AppdError, ExecutionTarget, Id, LibrarySnapshot, Listener, LogStore, Origin, Orphan, OutputLine,
+    RunRegistry, RunStats,
 };
 
 /// A connection being made to the core, e.g. `Remote::spawn(…)`.
@@ -38,7 +35,7 @@ pub type Connecting = Pin<Box<dyn Future<Output = Result<Remote, AppdError>> + S
 
 /// How this client reaches an Execution Target.
 pub enum Link {
-    /// Through the Service manager in this process.
+    /// Through the App manager in this process.
     InProcess,
     /// Through the core, once this connects.
     Remote(Connecting),
@@ -58,7 +55,7 @@ pub struct FoundOrphans {
     pub orphans: Vec<Orphan>,
 }
 
-/// Every Execution Target, as one Service manager. Cheap to clone. Must be
+/// Every Execution Target, as one App manager. Cheap to clone. Must be
 /// used inside a tokio runtime.
 #[derive(Clone)]
 pub struct Targets {
@@ -66,13 +63,13 @@ pub struct Targets {
 }
 
 struct Inner {
-    library: Arc<ProjectLibrary>,
+    library: Arc<AppLibrary>,
     launcher: Launcher,
-    /// This process's Service manager, made the first time the launcher
+    /// This process's App manager, made the first time the launcher
     /// says a target is reached in-process.
     local: OnceLock<Local>,
     root: PathBuf,
-    options: ServiceManagerOptions,
+    options: AppManagerOptions,
     slots: Mutex<HashMap<ExecutionTarget, Arc<Slot>>>,
     /// Locked before `hub` whenever both are.
     feeds: Mutex<Vec<Feed>>,
@@ -81,7 +78,7 @@ struct Inner {
 }
 
 struct Local {
-    manager: ServiceManager,
+    manager: AppManager,
     logs: Arc<LogStore>,
     runs: Arc<RunRegistry>,
 }
@@ -92,7 +89,7 @@ struct Slot {
     remote: Mutex<Option<Remote>>,
     /// Held while connecting, so a target is connected once at a time.
     connecting: tokio::sync::Mutex<()>,
-    /// Held while sending Projects, so they arrive in the order they were read.
+    /// Held while sending Apps, so they arrive in the order they were read.
     sending: tokio::sync::Mutex<()>,
 }
 
@@ -108,16 +105,16 @@ impl Slot {
 /// reflects what a target had sent by the time a call to it returned.
 struct Feed {
     source: u64,
-    events: mpsc::UnboundedReceiver<ServiceEvent>,
+    events: mpsc::UnboundedReceiver<AppEvent>,
 }
 
 /// The merged statuses, and who hears about them.
 #[derive(Default)]
 struct Hub {
-    statuses: HashMap<Id, ServiceStatus>,
+    statuses: HashMap<Id, AppStatus>,
     /// The connection each status came from, so losing one fails only its Runs.
     sources: HashMap<Id, u64>,
-    subscribers: Vec<mpsc::UnboundedSender<ServiceEvent>>,
+    subscribers: Vec<mpsc::UnboundedSender<AppEvent>>,
     orphan_subscribers: Vec<mpsc::UnboundedSender<FoundOrphans>>,
 }
 
@@ -132,12 +129,7 @@ const LOST: &str = "the connection to the core closed";
 impl Targets {
     /// Asks `launcher` how to reach each target. Runs in this process keep
     /// their logs and records in `root`.
-    pub fn open(
-        library: Arc<ProjectLibrary>,
-        root: &Path,
-        options: ServiceManagerOptions,
-        launcher: Launcher,
-    ) -> Targets {
+    pub fn open(library: Arc<AppLibrary>, root: &Path, options: AppManagerOptions, launcher: Launcher) -> Targets {
         let mut library_events = library.events();
         let inner = Arc::new(Inner {
             library,
@@ -151,7 +143,7 @@ impl Targets {
             next_source: AtomicU64::new(0),
         });
 
-        // Sends changed Projects to every connected target, so a Run there
+        // Sends changed Apps to every connected target, so a Run there
         // shows "Restart to apply" as one here does.
         let weak = Arc::downgrade(&inner);
         tokio::spawn(async move {
@@ -159,14 +151,14 @@ impl Targets {
                 while library_events.try_recv().is_ok() {}
                 let Some(inner) = weak.upgrade() else { return };
                 for (target, remote) in inner.connected() {
-                    let _ = inner.send_projects(&target, &remote).await;
+                    let _ = inner.send_library(&target, &remote).await;
                 }
             }
         });
         Targets { inner }
     }
 
-    pub fn library(&self) -> &Arc<ProjectLibrary> {
+    pub fn library(&self) -> &Arc<AppLibrary> {
         &self.inner.library
     }
 
@@ -178,26 +170,25 @@ impl Targets {
     }
 
     /// Tells the other clients of this machine's shared core, an open app
-    /// among them, that this one saved the Project Configuration, so they
-    /// read it again. Nothing to tell when this machine's Services run in
-    /// this process.
-    pub async fn announce_projects_saved(&self, origin: Origin) -> Result<(), AppdError> {
+    /// among them, that this one saved the configuration, so they read it
+    /// again. Nothing to tell when this machine's Apps run in this process.
+    pub async fn announce_library_saved(&self, origin: Origin) -> Result<(), AppdError> {
         match self.inner.reach(&ExecutionTarget::ThisMachine, false).await? {
             Reached::Local(_) => Ok(()),
-            Reached::Remote(remote) => remote.announce_projects_saved(origin).await,
+            Reached::Remote(remote) => remote.announce_library_saved(origin).await,
         }
     }
 
     // MARK: Observing
 
-    pub fn status(&self, service_id: Id) -> ServiceStatus {
+    pub fn status(&self, app_id: Id) -> AppStatus {
         let hub = self.inner.current_hub();
-        hub.statuses.get(&service_id).cloned().unwrap_or_else(|| ServiceStatus::never_run(service_id))
+        hub.statuses.get(&app_id).cloned().unwrap_or_else(|| AppStatus::never_run(app_id))
     }
 
-    /// The status of every Service that has run on any target, plus a stream
+    /// The status of every App that has run on any target, plus a stream
     /// of every change after that snapshot.
-    pub fn subscribe(&self) -> (HashMap<Id, ServiceStatus>, mpsc::UnboundedReceiver<ServiceEvent>) {
+    pub fn subscribe(&self) -> (HashMap<Id, AppStatus>, mpsc::UnboundedReceiver<AppEvent>) {
         let mut hub = self.inner.current_hub();
         let (sender, receiver) = mpsc::unbounded_channel();
         hub.subscribers.push(sender);
@@ -211,48 +202,61 @@ impl Targets {
         receiver
     }
 
-    // MARK: Lifecycle, as `ServiceManager`
+    // MARK: Lifecycle, as `AppManager`
 
-    pub async fn start(
-        &self,
-        service_id: Id,
-        on_port: Option<u16>,
-        origin: Origin,
-    ) -> Result<ServiceStatus, AppdError> {
-        match self.inner.reach_service(service_id, true).await? {
-            Reached::Local(local) => local.manager.start(service_id, on_port, origin).await,
-            Reached::Remote(remote) => remote.start(service_id, on_port, origin).await,
+    pub async fn start(&self, app_id: Id, on_port: Option<u16>, origin: Origin) -> Result<AppStatus, AppdError> {
+        match self.inner.reach_app(app_id, true).await? {
+            Reached::Local(local) => local.manager.start(app_id, on_port, origin).await,
+            Reached::Remote(remote) => remote.start(app_id, on_port, origin).await,
         }
     }
 
-    pub async fn stop(&self, service_id: Id, origin: Origin) -> Result<ServiceStatus, AppdError> {
-        match self.inner.reach_service(service_id, false).await? {
-            Reached::Local(local) => local.manager.stop(service_id, origin).await,
-            Reached::Remote(remote) => remote.stop(service_id, origin).await,
+    pub async fn stop(&self, app_id: Id, origin: Origin) -> Result<AppStatus, AppdError> {
+        match self.inner.reach_app(app_id, false).await? {
+            Reached::Local(local) => local.manager.stop(app_id, origin).await,
+            Reached::Remote(remote) => remote.stop(app_id, origin).await,
         }
     }
 
-    pub async fn restart(&self, service_id: Id, origin: Origin) -> Result<ServiceStatus, AppdError> {
-        match self.inner.reach_service(service_id, true).await? {
-            Reached::Local(local) => local.manager.restart(service_id, origin).await,
-            Reached::Remote(remote) => remote.restart(service_id, origin).await,
+    pub async fn restart(&self, app_id: Id, origin: Origin) -> Result<AppStatus, AppdError> {
+        match self.inner.reach_app(app_id, true).await? {
+            Reached::Local(local) => local.manager.restart(app_id, origin).await,
+            Reached::Remote(remote) => remote.restart(app_id, origin).await,
         }
     }
 
-    pub async fn start_all(&self, project_id: Id, origin: Origin) -> Result<(), AppdError> {
-        let target = self.inner.library.project(project_id)?.execution_target;
-        match self.inner.reach(&target, true).await? {
-            Reached::Local(local) => local.manager.start_all(project_id, origin).await,
-            Reached::Remote(remote) => remote.start_all(project_id, origin).await,
+    pub async fn start_all(&self, origin: Origin) -> Result<(), AppdError> {
+        let mut targets: Vec<ExecutionTarget> =
+            self.inner.library.apps().into_iter().map(|app| app.execution_target).collect();
+        if targets.is_empty() {
+            targets.push(ExecutionTarget::ThisMachine);
         }
+        targets.sort_by_key(|target| target.is_this_machine());
+        targets.dedup();
+        for target in targets {
+            match self.inner.reach(&target, true).await? {
+                Reached::Local(local) => local.manager.start_all(origin).await?,
+                Reached::Remote(remote) => remote.start_all(origin).await?,
+            }
+        }
+        Ok(())
     }
 
-    pub async fn stop_all(&self, project_id: Id, origin: Origin) -> Result<(), AppdError> {
-        let target = self.inner.library.project(project_id)?.execution_target;
-        match self.inner.reach(&target, false).await? {
-            Reached::Local(local) => local.manager.stop_all(project_id, origin).await,
-            Reached::Remote(remote) => remote.stop_all(project_id, origin).await,
+    pub async fn stop_all(&self, origin: Origin) -> Result<(), AppdError> {
+        let mut targets: Vec<ExecutionTarget> =
+            self.inner.library.apps().into_iter().map(|app| app.execution_target).collect();
+        if targets.is_empty() {
+            targets.push(ExecutionTarget::ThisMachine);
         }
+        targets.sort_by_key(|target| target.is_this_machine());
+        targets.dedup();
+        for target in targets {
+            match self.inner.reach(&target, false).await? {
+                Reached::Local(local) => local.manager.stop_all(origin).await?,
+                Reached::Remote(remote) => remote.stop_all(origin).await?,
+            }
+        }
+        Ok(())
     }
 
     /// Stops every Run on this machine and on every connected target, e.g.
@@ -303,7 +307,7 @@ impl Targets {
         found
     }
 
-    /// Stops a Listener on `target`, as `ServiceManager::stop_listener`.
+    /// Stops a Listener on `target`, as `AppManager::stop_listener`.
     pub async fn stop_listener(
         &self,
         target: &ExecutionTarget,
@@ -316,28 +320,28 @@ impl Targets {
         }
     }
 
-    pub async fn next_free_port(&self, service_id: Id) -> Result<Option<u16>, AppdError> {
-        match self.inner.reach_service(service_id, false).await? {
-            Reached::Local(local) => local.manager.next_free_port(service_id).await,
-            Reached::Remote(remote) => remote.next_free_port(service_id).await,
+    pub async fn next_free_port(&self, app_id: Id) -> Result<Option<u16>, AppdError> {
+        match self.inner.reach_app(app_id, false).await? {
+            Reached::Local(local) => local.manager.next_free_port(app_id).await,
+            Reached::Remote(remote) => remote.next_free_port(app_id).await,
         }
     }
 
     // MARK: Stats
 
-    /// What the Service's active Run uses, as `ServiceManager::run_stats`,
+    /// What the App's active Run uses, as `AppManager::run_stats`,
     /// measured where it runs: a WSL distro's processes only its own
     /// The core can see.
-    pub async fn run_stats(&self, service_id: Id, previous: Option<RunStats>) -> Result<Option<RunStats>, AppdError> {
-        match self.inner.reach_service(service_id, false).await? {
-            Reached::Local(local) => local.manager.run_stats(service_id, previous).await,
-            Reached::Remote(remote) => remote.run_stats(service_id, previous).await,
+    pub async fn run_stats(&self, app_id: Id, previous: Option<RunStats>) -> Result<Option<RunStats>, AppdError> {
+        match self.inner.reach_app(app_id, false).await? {
+            Reached::Local(local) => local.manager.run_stats(app_id, previous).await,
+            Reached::Remote(remote) => remote.run_stats(app_id, previous).await,
         }
     }
 
     // MARK: Orphans
 
-    /// This machine's Orphans, as `RunRegistry::orphans`, if its Services
+    /// This machine's Orphans, as `RunRegistry::orphans`, if its Apps
     /// run in this process: call it at launch, before anything starts.
     /// Remote targets, the shared core included, report theirs through
     /// `found_orphans` as they connect.
@@ -370,63 +374,63 @@ impl Targets {
 
     // MARK: Logs, as `LogStore`
 
-    /// Removes the Service's logs where it ran. `target` is given since the
-    /// Service may already be removed from the library.
-    pub async fn remove_logs(&self, target: &ExecutionTarget, service_id: Id) -> Result<(), AppdError> {
+    /// Removes the App's logs where it ran. `target` is given since the
+    /// App may already be removed from the library.
+    pub async fn remove_logs(&self, target: &ExecutionTarget, app_id: Id) -> Result<(), AppdError> {
         match self.inner.reach(target, false).await? {
             Reached::Local(local) => {
-                local.logs.remove_logs(service_id);
+                local.logs.remove_logs(app_id);
                 Ok(())
             }
-            Reached::Remote(remote) => remote.remove_logs(service_id).await,
+            Reached::Remote(remote) => remote.remove_logs(app_id).await,
         }
     }
 
-    pub async fn clear_buffer(&self, service_id: Id) -> Result<(), AppdError> {
-        match self.inner.reach_service(service_id, false).await? {
+    pub async fn clear_buffer(&self, app_id: Id) -> Result<(), AppdError> {
+        match self.inner.reach_app(app_id, false).await? {
             Reached::Local(local) => {
-                local.logs.clear_buffer(service_id);
+                local.logs.clear_buffer(app_id);
                 Ok(())
             }
-            Reached::Remote(remote) => remote.clear_buffer(service_id).await,
+            Reached::Remote(remote) => remote.clear_buffer(app_id).await,
         }
     }
 
     /// A Run's buffered lines plus a stream of every line after them, from
-    /// the target its Service runs on.
+    /// the target its App runs on.
     pub async fn subscribe_to_run(
         &self,
         run_id: Id,
     ) -> Result<(Vec<OutputLine>, mpsc::UnboundedReceiver<OutputLine>), AppdError> {
-        let service_id = {
+        let app_id = {
             let hub = self.inner.current_hub();
             hub.statuses
                 .values()
                 .find(|status| status.run.as_ref().is_some_and(|run| run.id == run_id))
-                .map(|s| s.service_id)
+                .map(|s| s.app_id)
         };
-        let target = service_id.map_or(ExecutionTarget::ThisMachine, |id| self.inner.target_of_service(id));
+        let target = app_id.map_or(ExecutionTarget::ThisMachine, |id| self.inner.target_of_app(id));
         match self.inner.reach(&target, false).await? {
             Reached::Local(local) => Ok(local.logs.subscribe_to_run(run_id)),
             Reached::Remote(remote) => remote.subscribe_to_run(run_id).await,
         }
     }
 
-    /// The combined stream of several Services, as
-    /// `LogStore::subscribe_to_services`, across the targets they run on.
-    pub async fn subscribe_to_services(
+    /// The combined stream of several Apps, as
+    /// `LogStore::subscribe_to_apps`, across the targets they run on.
+    pub async fn subscribe_to_apps(
         &self,
-        service_ids: HashSet<Id>,
-    ) -> Result<(Vec<ServiceOutputLine>, mpsc::UnboundedReceiver<ServiceOutputLine>), AppdError> {
+        app_ids: HashSet<Id>,
+    ) -> Result<(Vec<AppOutputLine>, mpsc::UnboundedReceiver<AppOutputLine>), AppdError> {
         let mut by_target: HashMap<ExecutionTarget, HashSet<Id>> = HashMap::new();
-        for id in service_ids {
-            by_target.entry(self.inner.target_of_service(id)).or_default().insert(id);
+        for id in app_ids {
+            by_target.entry(self.inner.target_of_app(id)).or_default().insert(id);
         }
         let mut parts = Vec::new();
         for (target, ids) in by_target {
             parts.push(match self.inner.reach(&target, false).await? {
-                Reached::Local(local) => local.logs.subscribe_to_services(ids),
-                Reached::Remote(remote) => remote.subscribe_to_services(ids).await?,
+                Reached::Local(local) => local.logs.subscribe_to_apps(ids),
+                Reached::Remote(remote) => remote.subscribe_to_apps(ids).await?,
             });
         }
         if parts.len() <= 1 {
@@ -451,25 +455,14 @@ impl Targets {
 
     // MARK: Detection
 
-    /// Suggestions for a folder on `target`, as `ProjectScanner::scan_folder`.
-    pub async fn scan_folder(&self, target: &ExecutionTarget, path: &str) -> Result<Vec<ServiceSuggestion>, AppdError> {
+    /// Suggestions for a folder on `target`, as `AppScanner::scan_folder`.
+    pub async fn scan_folder(&self, target: &ExecutionTarget, path: &str) -> Result<Vec<AppSuggestion>, AppdError> {
         match self.inner.reach(target, false).await? {
             Reached::Local(_) => {
                 let path = path.to_string();
-                Ok(blocking(move || ProjectScanner::default().scan_folder(&path)).await)
+                Ok(blocking(move || AppScanner::default().scan_folder(&path)).await)
             }
             Reached::Remote(remote) => remote.scan_folder(path).await,
-        }
-    }
-
-    /// As `ProjectScanner::scan_project`, where the Project runs.
-    pub async fn scan_project(&self, project: &Project) -> Result<Vec<ServiceSuggestion>, AppdError> {
-        match self.inner.reach(&project.execution_target, false).await? {
-            Reached::Local(_) => {
-                let project = project.clone();
-                Ok(blocking(move || ProjectScanner::default().scan_project(&project)).await)
-            }
-            Reached::Remote(remote) => remote.scan_project(project).await,
         }
     }
 }
@@ -483,7 +476,7 @@ impl Inner {
         self.local.get_or_init(|| {
             let logs = Arc::new(LogStore::new(&self.root));
             let runs = Arc::new(RunRegistry::new(&self.root));
-            let manager = ServiceManager::new(self.library.clone(), logs.clone(), runs.clone(), self.options.clone());
+            let manager = AppManager::new(self.library.clone(), logs.clone(), runs.clone(), self.options.clone());
             self.attach(manager.subscribe(), None);
             Local { manager, logs, runs }
         })
@@ -514,26 +507,26 @@ impl Inner {
         slots.entry(target.clone()).or_default().clone()
     }
 
-    /// Where a Service runs; this machine for one the library doesn't have.
-    fn target_of_service(&self, service_id: Id) -> ExecutionTarget {
-        self.library.service(service_id).map(|(project, _)| project.execution_target).unwrap_or_default()
+    /// Where an App runs; this machine for one the library doesn't have.
+    fn target_of_app(&self, app_id: Id) -> ExecutionTarget {
+        self.library.app(app_id).map(|app| app.execution_target).unwrap_or_default()
     }
 
-    async fn reach_service(self: &Arc<Self>, service_id: Id, is_start: bool) -> Result<Reached<'_>, AppdError> {
-        let (project, _) = self.library.service(service_id)?;
-        self.reach(&project.execution_target, is_start).await
+    async fn reach_app(self: &Arc<Self>, app_id: Id, is_start: bool) -> Result<Reached<'_>, AppdError> {
+        let app = self.library.app(app_id)?;
+        self.reach(&app.execution_target, is_start).await
     }
 
-    /// The way to `target`, connecting to it if needed. With `refresh`, a
-    /// The core is sent the current Projects first, so it starts what the
-    /// user just saved.
+    /// The way to `target`, connecting to it if needed. With `refresh`, the
+    /// core is sent the current Apps first, so it starts what the user just
+    /// saved.
     async fn reach(self: &Arc<Self>, target: &ExecutionTarget, refresh: bool) -> Result<Reached<'_>, AppdError> {
         let slot = self.slot(target);
         let one_at_a_time = slot.connecting.lock().await;
         if let Some(remote) = slot.connected() {
             drop(one_at_a_time);
             if refresh {
-                self.send_projects(target, &remote).await?;
+                self.send_library(target, &remote).await?;
             }
             return Ok(Reached::Remote(remote));
         }
@@ -543,7 +536,7 @@ impl Inner {
             Link::Remote(connecting) => connecting,
         };
         let remote = connecting.await?;
-        self.send_projects(target, &remote).await?;
+        self.send_library(target, &remote).await?;
         let orphans = remote.orphans().await?;
         self.attach(remote.subscribe(), Some(target.clone()));
         self.follow_saves(&remote);
@@ -556,10 +549,10 @@ impl Inner {
         Ok(Reached::Remote(remote))
     }
 
-    /// Reads the Project Configuration again whenever another client of
-    /// `remote` saved it. Several saves in a row are read once.
+    /// Reads the configuration again whenever another client of `remote`
+    /// saved it. Several saves in a row are read once.
     fn follow_saves(self: &Arc<Self>, remote: &Remote) {
-        let mut saves = remote.projects_saved();
+        let mut saves = remote.library_saved();
         let weak = Arc::downgrade(self);
         tokio::spawn(async move {
             while let Some(mut origin) = saves.recv().await {
@@ -579,13 +572,19 @@ impl Inner {
         slots.iter().filter_map(|(target, slot)| Some((target.clone(), slot.connected()?))).collect()
     }
 
-    /// Sends `remote` the Projects that run on `target`.
-    async fn send_projects(&self, target: &ExecutionTarget, remote: &Remote) -> Result<(), AppdError> {
+    /// Sends `remote` the Apps that run on `target` and the shared environment.
+    async fn send_library(&self, target: &ExecutionTarget, remote: &Remote) -> Result<(), AppdError> {
         let slot = self.slot(target);
         let _sending = slot.sending.lock().await;
-        let projects: Vec<Project> =
-            self.library.projects().into_iter().filter(|project| project.execution_target == *target).collect();
-        remote.set_projects(projects).await
+        let snapshot = self.library.snapshot();
+        let apps: Vec<App> = snapshot.apps.into_iter().filter(|app| app.execution_target == *target).collect();
+        let snapshot = LibrarySnapshot {
+            apps,
+            variables: snapshot.variables,
+            profiles: snapshot.profiles,
+            active_profile_id: snapshot.active_profile_id,
+        };
+        remote.set_library(snapshot).await
     }
 
     /// Merges a target's statuses and events into the hub. When a remote's
@@ -593,7 +592,7 @@ impl Inner {
     /// Failed, as nothing can be known of them any more.
     fn attach(
         self: &Arc<Self>,
-        (statuses, events): (HashMap<Id, ServiceStatus>, mpsc::UnboundedReceiver<ServiceEvent>),
+        (statuses, events): (HashMap<Id, AppStatus>, mpsc::UnboundedReceiver<AppEvent>),
         remote: Option<ExecutionTarget>,
     ) {
         let source = self.next_source.fetch_add(1, Ordering::Relaxed);
@@ -601,7 +600,7 @@ impl Inner {
             let mut feeds = self.feeds();
             let mut hub = self.hub();
             for status in statuses.into_values() {
-                hub.publish(ServiceEvent::ServiceStateChanged(status), source);
+                hub.publish(AppEvent::AppStateChanged(status), source);
             }
             feeds.push(Feed { source, events });
         }
@@ -624,33 +623,33 @@ impl Inner {
             feeds.retain(|feed| feed.source != source);
             let Some(target) = remote else { return };
             let mut hub = inner.hub();
-            let lost: Vec<ServiceStatus> = hub
+            let lost: Vec<AppStatus> = hub
                 .statuses
                 .values()
-                .filter(|status| hub.sources.get(&status.service_id) == Some(&source))
+                .filter(|status| hub.sources.get(&status.app_id) == Some(&source))
                 .filter_map(|status| lost_status(status, &target))
                 .collect();
             for status in lost {
-                hub.publish(ServiceEvent::ServiceStateChanged(status), source);
+                hub.publish(AppEvent::AppStateChanged(status), source);
             }
         });
     }
 }
 
 impl Hub {
-    fn publish(&mut self, event: ServiceEvent, source: u64) {
-        if let ServiceEvent::ServiceStateChanged(status) = &event {
-            self.statuses.insert(status.service_id, status.clone());
-            self.sources.insert(status.service_id, source);
+    fn publish(&mut self, event: AppEvent, source: u64) {
+        if let AppEvent::AppStateChanged(status) = &event {
+            self.statuses.insert(status.app_id, status.clone());
+            self.sources.insert(status.app_id, source);
         }
         self.subscribers.retain(|subscriber| subscriber.send(event.clone()).is_ok());
     }
 }
 
-/// An active Service's status once its target's connection is lost: Failed
+/// An active App's status once its target's connection is lost: Failed
 /// with `TargetUnavailable` (`CoreUnavailable` for this machine's shared
 /// core) if its Run was alive, else Stopped.
-fn lost_status(status: &ServiceStatus, target: &ExecutionTarget) -> Option<ServiceStatus> {
+fn lost_status(status: &AppStatus, target: &ExecutionTarget) -> Option<AppStatus> {
     if !status.state.is_active() {
         return None;
     }
@@ -664,9 +663,9 @@ fn lost_status(status: &ServiceStatus, target: &ExecutionTarget) -> Option<Servi
                 ExecutionTarget::ThisMachine => AppdError::CoreUnavailable(LOST.into()),
                 ExecutionTarget::Wsl { .. } => AppdError::TargetUnavailable(LOST.into()),
             });
-            status.state = ServiceState::Failed;
+            status.state = AppRunState::Failed;
         }
-        None => status.state = ServiceState::Stopped,
+        None => status.state = AppRunState::Stopped,
     }
     Some(status)
 }

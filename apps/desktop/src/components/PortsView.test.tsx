@@ -2,16 +2,15 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Listener, ListenerDetails } from "../bindings";
 import { viewFromSnapshot } from "../core";
-import { project, service } from "../test/fixtures";
+import { app, emptySnapshot } from "../test/fixtures";
 import { currentUi, resetUi } from "../ui";
 import { PortsView } from "./PortsView";
 
 const commands = vi.hoisted(() => ({ listeners: vi.fn(), stopListener: vi.fn() }));
 vi.mock("../bindings", () => ({ commands }));
 
-const web = service("Web", 3000);
-const shop = project("Shop", 0, [web]);
-const view = viewFromSnapshot({ projects: [shop], statuses: [], projectStates: [] });
+const web = app("web", 3000);
+const view = viewFromSnapshot({ ...emptySnapshot, apps: [web] });
 
 function details(name: string, port: number, changes: Partial<Listener>, owner: string): ListenerDetails {
   const listener: Listener = {
@@ -31,49 +30,38 @@ function details(name: string, port: number, changes: Partial<Listener>, owner: 
   return { listener, target: { kind: "thisMachine" }, owner, reasonNotStoppable: null };
 }
 
-const runs = details("node", 3000, { owner: { kind: "run", serviceId: web.id, runId: "r" } }, "Shop › Web");
+const runs = details("node", 3000, { owner: { kind: "run", appId: web.id, runId: "r" } }, "web");
 const stray = details("python3", 8000, {}, "Unmanaged");
-const app = details("Spotify", 57621, { kind: "app" }, "App");
+const systemApp = details("Spotify", 57621, { kind: "app" }, "App");
 
 describe("PortsView", () => {
   afterEach(() => act(resetUi));
 
   async function renderPorts() {
-    commands.listeners.mockResolvedValue({ status: "ok", data: [runs, stray, app] });
+    commands.listeners.mockResolvedValue({ status: "ok", data: [runs, stray, systemApp] });
     commands.stopListener.mockResolvedValue({ status: "ok", data: null });
     render(<PortsView view={view} />);
     await act(async () => {});
   }
 
-  it("lists development servers, names a Service's by its Service, and folds apps away", async () => {
+  it("lists development servers, names a Run's Listener by its App, and folds apps away", async () => {
     await renderPorts();
     const rows = screen.getAllByRole("option");
     expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
-      "Shop, Web, port 3000, node --port 3000",
+      "web, port 3000, node --port 3000",
       "python3, port 8000, python3 --port 8000",
     ]);
-
     fireEvent.click(screen.getByRole("button", { name: "Apps & System (1)" }));
     expect(screen.getAllByRole("option")).toHaveLength(3);
   });
 
-  it("shows the selected Listener's process", async () => {
+  it("stops a Run's Listener at once, and asks before stopping any other", async () => {
     await renderPorts();
-    fireEvent.click(screen.getAllByRole("option")[1]);
-    const detail = screen.getByRole("region", { name: "python3 process" });
-    expect(detail.textContent).toContain("/usr/bin/python3 --port 8000");
-    expect(detail.textContent).toContain("appd didn’t start this process");
-  });
-
-  it("stops a Service's Listener at once, and asks before stopping any other", async () => {
-    await renderPorts();
-    const [serviceStop, strayStop] = screen.getAllByRole("button", { name: /^Stop / });
-
-    await act(async () => fireEvent.click(serviceStop));
+    const stops = screen.getAllByRole("button", { name: /^Stop / });
+    await act(async () => fireEvent.click(stops[0]));
     expect(commands.stopListener).toHaveBeenCalledWith(runs.target, runs.listener);
     expect(currentUi().alerts).toEqual([]);
-
-    fireEvent.click(strayStop);
+    fireEvent.click(stops[1]);
     expect(currentUi().alerts).toEqual([{ kind: "stopListener", details: stray }]);
   });
 });

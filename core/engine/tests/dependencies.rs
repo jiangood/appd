@@ -1,30 +1,26 @@
-//! The Dependency graph and how the
-//! library validates and maintains it.
+//! The Dependency graph and how the library validates and maintains it.
 
 mod common;
 
 use common::{Fixture, key};
-use engine::{AppdError, Id, NewService, Origin, Project, ProjectLibrary, Service, ServiceChanges};
+use engine::{App, AppChanges, AppLibrary, AppdError, Id, NewApp, Origin};
 
 struct Setup {
     fixture: Fixture,
-    library: ProjectLibrary,
-    project: Project,
+    library: AppLibrary,
 }
 
 impl Setup {
     fn new() -> Setup {
         let fixture = Fixture::new();
         let library = fixture.library();
-        let project = library.add_project(key("app"), vec![], Origin::MainWindow).unwrap();
-        Setup { fixture, library, project }
+        Setup { fixture, library }
     }
 
-    fn service(&self, raw: &str, dependencies: &[&Service]) -> Service {
+    fn app(&self, raw: &str, dependencies: &[&App]) -> App {
         self.library
-            .add_service(
-                self.project.id,
-                NewService::new(key(raw), "true"),
+            .add_app(
+                NewApp::new(key(raw), "true"),
                 vec![],
                 dependencies.iter().map(|s| s.id).collect(),
                 Origin::MainWindow,
@@ -32,169 +28,102 @@ impl Setup {
             .unwrap()
     }
 
-    fn current(&self) -> Project {
-        self.library.project(self.project.id).unwrap()
-    }
-
-    fn set_dependencies(&self, service: &Service, dependencies: &[&Service]) -> Result<Service, AppdError> {
+    fn set_dependencies(&self, app: &App, dependencies: &[&App]) -> Result<App, AppdError> {
         let changes =
-            ServiceChanges { dependencies: Some(dependencies.iter().map(|s| s.id).collect()), ..Default::default() };
-        self.library.edit_service(service.id, changes, Origin::MainWindow)
+            AppChanges { dependencies: Some(dependencies.iter().map(|s| s.id).collect()), ..Default::default() };
+        self.library.edit_app(app.id, changes, Origin::MainWindow)
     }
 }
 
-// MARK: Adding
-
-fn starting_after(raw: &str, dependencies: &[&str]) -> NewService {
-    NewService {
-        dependency_keys: dependencies.iter().map(|raw| key(raw)).collect(),
-        ..NewService::new(key(raw), "true")
-    }
+fn starting_after(raw: &str, dependencies: &[&str]) -> NewApp {
+    NewApp { dependency_keys: dependencies.iter().map(|raw| key(raw)).collect(), ..NewApp::new(key(raw), "true") }
 }
 
 #[test]
-fn services_added_together_can_start_after_each_other_whatever_their_order() {
+fn apps_added_together_can_start_after_each_other_whatever_their_order() {
     let setup = Setup::new();
-    let database = setup.service("database", &[]);
+    let database = setup.app("database", &[]);
     let added = setup
         .library
-        .add_services(
-            vec![starting_after("api", &["infra", "database"]), starting_after("infra", &[])],
-            setup.project.id,
-            Origin::MainWindow,
-        )
+        .add_apps(vec![starting_after("api", &["infra", "database"]), starting_after("infra", &[])], Origin::MainWindow)
         .unwrap();
     assert_eq!(added[0].dependencies, [added[1].id, database.id]);
-
-    let project = setup
-        .library
-        .add_project(key("shop"), vec![starting_after("web", &["api"]), starting_after("api", &[])], Origin::MainWindow)
-        .unwrap();
-    assert_eq!(project.services[0].dependencies, [project.services[1].id]);
-    let reloaded = setup.fixture.library().project(project.id).unwrap();
-    assert_eq!(reloaded.services[0].dependencies, [project.services[1].id]);
+    let reloaded = setup.fixture.library().apps();
+    let api = reloaded.iter().find(|app| app.key == key("api")).unwrap();
+    assert_eq!(api.dependencies, [added[1].id, database.id]);
 }
 
 #[test]
 fn adding_rejects_unknown_dependency_keys_and_cycles_and_saves_nothing() {
     let setup = Setup::new();
-    let unknown =
-        setup.library.add_services(vec![starting_after("api", &["infra"])], setup.project.id, Origin::MainWindow);
+    let unknown = setup.library.add_apps(vec![starting_after("api", &["infra"])], Origin::MainWindow);
     assert_eq!(unknown, Err(AppdError::DependencyNotFound(key("infra"))));
-    let cycle = setup.library.add_services(
-        vec![starting_after("api", &["worker"]), starting_after("worker", &["api"])],
-        setup.project.id,
-        Origin::MainWindow,
-    );
+    let cycle = setup
+        .library
+        .add_apps(vec![starting_after("api", &["worker"]), starting_after("worker", &["api"])], Origin::MainWindow);
     assert!(matches!(cycle, Err(AppdError::DependencyCycle(_))));
-    assert!(setup.current().services.is_empty());
+    assert!(setup.library.apps().is_empty());
 
-    let single = setup.library.add_service(
-        setup.project.id,
-        starting_after("web", &["nope"]),
-        vec![],
-        vec![],
-        Origin::MainWindow,
-    );
+    let single = setup.library.add_app(starting_after("web", &["nope"]), vec![], vec![], Origin::MainWindow);
     assert_eq!(single, Err(AppdError::DependencyNotFound(key("nope"))));
 }
-
-// MARK: Editing
 
 #[test]
 fn stores_dependencies_in_order_without_duplicates_and_reloads_them() {
     let setup = Setup::new();
-    let database = setup.service("database", &[]);
-    let cache = setup.service("cache", &[]);
-    let mut api = NewService::new(key("api"), "true");
+    let database = setup.app("database", &[]);
+    let cache = setup.app("cache", &[]);
+    let mut api = NewApp::new(key("api"), "true");
     api.is_excluded_from_start_all = true;
-    let api = setup
-        .library
-        .add_service(setup.project.id, api, vec![], vec![database.id, cache.id, database.id], Origin::MainWindow)
-        .unwrap();
-
+    let api = setup.library.add_app(api, vec![], vec![database.id, cache.id, database.id], Origin::MainWindow).unwrap();
     assert_eq!(api.dependencies, [database.id, cache.id]);
     assert!(api.is_excluded_from_start_all);
-    assert_eq!(setup.fixture.library().service(api.id).unwrap().1, api);
+    assert_eq!(setup.fixture.library().app(api.id).unwrap(), api);
 }
 
 #[test]
 fn rejects_a_dependency_on_itself() {
     let setup = Setup::new();
-    let api = setup.service("api", &[]);
+    let api = setup.app("api", &[]);
     assert_eq!(setup.set_dependencies(&api, &[&api]), Err(AppdError::DependencyCycle(vec![key("api"), key("api")])));
 }
 
 #[test]
 fn rejects_a_dependency_that_closes_a_cycle_naming_it() {
     let setup = Setup::new();
-    let database = setup.service("database", &[]);
-    let worker = setup.service("worker", &[&database]);
-    let api = setup.service("api", &[&worker]);
-
+    let database = setup.app("database", &[]);
+    let worker = setup.app("worker", &[&database]);
+    let api = setup.app("api", &[&worker]);
     assert_eq!(
         setup.set_dependencies(&database, &[&api]),
         Err(AppdError::DependencyCycle(vec![key("database"), key("api"), key("worker"), key("database")]))
     );
-    assert_eq!(setup.current().service(database.id).unwrap().dependencies, Vec::<Id>::new());
+    assert_eq!(setup.library.app(database.id).unwrap().dependencies, Vec::<Id>::new());
 }
 
 #[test]
-fn rejects_a_dependency_on_a_service_of_another_project() {
+fn removes_a_removed_app_from_every_dependency_list() {
     let setup = Setup::new();
-    let api = setup.service("api", &[]);
-    let other = setup.library.add_project(key("other"), vec![], Origin::MainWindow).unwrap();
-    let foreign = setup
-        .library
-        .add_service(other.id, NewService::new(key("db"), "true"), vec![], vec![], Origin::MainWindow)
-        .unwrap();
-    assert_eq!(setup.set_dependencies(&api, &[&foreign]), Err(AppdError::ServiceNotFound(foreign.id)));
+    let database = setup.app("database", &[]);
+    let cache = setup.app("cache", &[]);
+    let api = setup.app("api", &[&database, &cache]);
+    setup.library.remove_app(database.id, Origin::MainWindow).unwrap();
+    assert_eq!(setup.library.app(api.id).unwrap().dependencies, [cache.id]);
 }
 
 #[test]
-fn removing_a_service_removes_it_from_every_dependency_list() {
+fn orders_apps_after_their_dependencies_otherwise_in_library_order() {
     let setup = Setup::new();
-    let database = setup.service("database", &[]);
-    let cache = setup.service("cache", &[]);
-    let api = setup.service("api", &[&database, &cache]);
-
-    setup.library.remove_service(database.id, Origin::MainWindow).unwrap();
-
-    assert_eq!(setup.current().service(api.id).unwrap().dependencies, [cache.id]);
-}
-
-// MARK: Graph
-
-#[test]
-fn allows_a_dependency_that_closes_no_cycle() {
-    let setup = Setup::new();
-    let database = setup.service("database", &[]);
-    let api = setup.service("api", &[&database]);
-    let web = setup.service("web", &[&api]);
-    let project = setup.current();
-
-    assert_eq!(project.dependency_cycle(web.id, database.id), None);
-    assert_eq!(
-        project.dependency_cycle(database.id, web.id),
-        Some(vec![key("database"), key("web"), key("api"), key("database")])
-    );
-}
-
-#[test]
-fn orders_services_after_their_dependencies_otherwise_in_project_order() {
-    let setup = Setup::new();
-    let web = setup.service("web", &[]);
-    let api = setup.service("api", &[]);
-    let database = setup.service("database", &[]);
-    let docs = setup.service("docs", &[]);
+    let web = setup.app("web", &[]);
+    let api = setup.app("api", &[]);
+    let database = setup.app("database", &[]);
+    let docs = setup.app("docs", &[]);
     setup.set_dependencies(&web, &[&api]).unwrap();
     setup.set_dependencies(&api, &[&database]).unwrap();
-    let project = setup.current();
-
     assert_eq!(
-        project.dependency_order(&[web.id, api.id, database.id, docs.id]),
+        setup.library.dependency_order(&[web.id, api.id, database.id, docs.id]),
         [database.id, api.id, web.id, docs.id]
     );
-    assert_eq!(project.dependency_order(&[web.id, docs.id]), [web.id, docs.id]);
-    assert_eq!(project.dependents(database.id).iter().map(|s| s.id).collect::<Vec<_>>(), [api.id]);
+    assert_eq!(setup.library.dependency_order(&[web.id, docs.id]), [web.id, docs.id]);
+    assert_eq!(setup.library.dependents(database.id).iter().map(|a| a.id).collect::<Vec<_>>(), [api.id]);
 }

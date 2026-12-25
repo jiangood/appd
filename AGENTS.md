@@ -4,29 +4,29 @@ How appd works, the words it uses, and the rules every change keeps. Read it bef
 
 ## The product
 
-appd remembers how each of a developer's local projects runs, starts it when they sign in, and gives them one place to start, stop and watch it from the tray or the command line. A Project is configured once; from then on the developer opens appd, picks the Project and starts what they need, instead of a desktop full of terminal tabs.
+appd remembers how each of a developer's local apps runs, starts them when they sign in, and gives them one place to start, stop and watch them from the tray or the command line. Each App is configured once; from then on the developer opens appd and starts what they need, instead of a desktop full of terminal tabs.
 
-> Open any project and immediately know how to run it.
+> Open a project and immediately know how to run it.
 
 appd is a fork of [localhost](https://github.com/marcellosso/localhost). It ships a Tauri app for Windows and Linux (an NSIS installer, `.deb`, `.rpm` and AppImage) and the `appd` command bundled with it, all downloaded from GitHub Releases. There is no macOS app, no Homebrew cask, no npm package, no website and no updater. The core's macOS code paths remain for tests; Windows and Linux are the supported runtimes.
 
-appd is **not** a bootloader, a CI runner, a Docker Desktop replacement, a container or Kubernetes tool, a production or remote-server dashboard, an IDE, a terminal emulator or a cloud service. Docker is just one way a Service may run. Node, Python, Bun, Cargo, Compose and plain shell commands all feel equally natural.
+appd is **not** a bootloader, a CI runner, a container or Kubernetes tool, a production or remote-server dashboard, an IDE, a terminal emulator or a cloud service. Node, Python, Bun, Cargo and plain shell commands all feel equally natural.
 
 ### Principles
 
-- **Project-first, not process-first.** People think in "My SaaS", not in PIDs. Processes are details under a Project and its Services.
+- **App-first, not process-first.** People think in "my API", "my web app", not in PIDs. Processes are details under an App.
 - **Local-first.** Configuration, logs and state live on the machine. No account, no backend, works offline.
-- **Commands are universal.** A Service is a working directory, a command line and an environment. Knowledge of a runtime may shape a *suggestion*, never how a Service runs.
+- **Commands are universal.** An App is a working directory, a command line and an environment. Knowledge of a runtime may shape a *suggestion*, never how an App runs.
 - **Native and immediate.** Fast to launch, keyboard first, the platform's menus, windows and accessibility.
 - **Useful before clever.** Solve forgotten commands and terminal clutter very well before anything fancier.
 - **Beautiful is functional.** State, hierarchy and errors must read at a glance.
-- **Nothing silent.** No automatic restarts, no Suggestions applied without review, no files written into the user's Project, no configuration rewritten behind their back.
+- **Nothing silent.** No automatic restarts, no Suggestions applied without review, no files written into the user's project folders, no configuration rewritten behind their back.
 
 ## Repository
 
 ```text
 core/                    Cargo workspace: the UI-free core
-  engine/                Projects, Runs, logs, environment, Listeners, detection, persistence
+  engine/                Apps, Runs, logs, environment, Listeners, detection, persistence
   cli/                   the `appd` command
 apps/desktop/            the Windows and Linux app (Tauri 2)
   src/                   React + TypeScript UI; src/bindings.ts is generated, never edited
@@ -34,7 +34,7 @@ apps/desktop/            the Windows and Linux app (Tauri 2)
   build-appd.ps1         builds the Windows NSIS installer
   build-appd.sh          builds the Linux .deb, .rpm and AppImage
 scripts/                 package checks, e.g. check-linux-packages.sh
-docs/configuration.md    the Project file format (user-facing)
+docs/configuration.md    the config.json reference (user-facing)
 ```
 
 ## Vocabulary
@@ -43,24 +43,21 @@ The code, the UI and the docs use the same words. Use these, and avoid the alter
 
 | Term | Meaning | Avoid |
 |---|---|---|
-| **Project** | One local development project, rooted at a folder, grouping the Services needed to work on it. | stack, workspace, app, repo |
-| **Service** | One independently manageable long-running command of a Project: working directory, command line, environment. Never inherently "a Node service". | process, task, job, script |
-| **Compose service** | A service declared in a Docker Compose file. One Service may run one or many. | plain "service" |
-| **Key** | The short, stable slug of a Project or Service (`my-saas`, `api`). Project Keys are unique app-wide, Service Keys within their Project. The **name** is the free-form label. | slug, id |
-| **Project Configuration** | Everything appd remembers about a Project. Stored by appd, never in the Project's folder. | config file, manifest |
-| **Project file** | The YAML file Export writes and Import reads, Secrets and their values included. | export, manifest |
-| **Dependency** | A Service of the same Project that must be Running, or have Exited, before another starts. | requirement, prerequisite |
-| **Environment Profile** | A named set of variables (Development, Testing) for a whole Project; at most one is active. | env, mode, stage |
-| **Secret** | A variable masked in the app; its value is kept with the other variables, in plain text. Any variable on any layer can be one. | credential |
-| **Port** | The one TCP port a Service is expected to listen on. It decides when the Service is Running and where its URL points. Other ports it opens are not its Port. | listening port |
-| **Suggestion** | A Service proposed by scanning a folder, applied only once the user checks it. | detected service |
-| **Run** | One execution of a Service, launch until its whole process tree has ended. A Service has at most one active Run. | process, session, instance |
-| **Execution Target** | Where a Project's Services run: this machine. A stored WSL target is legacy and unsupported. | host, runtime, environment |
-| **Listener** | Any process listening on a TCP port, attributed to a Run, to a Project (its working directory is inside the folder), or to nobody. | port owner |
-| **Unmanaged Listener** | A Listener that belongs to no Run and no Project. appd can show and stop it, never adopt it. | rogue, stray |
+| **App** | One independently manageable long-running command: a working directory, a command line, an environment and an optional Port. Never inherently "a Node app". | service, process, task, job, script |
+| **Key** | The short, stable slug of an App (`my-saas`, `api`): lowercase letters and digits in groups separated by single hyphens, at most 64 characters. Unique app-wide. The **name** is the free-form label in a Suggestion before it gets a Key. | slug, id |
+| **Configuration** | Everything appd remembers: Apps, shared environment variables, Environment Profiles and the desktop settings in one `config.json` in appd's storage, never in your project folders. | config file, manifest, Project Configuration |
+| **Dependency** | An App that must be Running, or have Exited, before another starts. | requirement, prerequisite |
+| **Environment Profile** | A named set of variables (Development, Testing) for every App; at most one is active. | env, mode, stage |
+| **Secret** | A variable masked in the app; its value is kept with the other variables in `config.json`, in plain text. Any variable on any layer can be one. | credential |
+| **Port** | The one TCP port an App is expected to listen on. It decides when the App is Running and where its URL points. Other ports it opens are not its Port. | listening port |
+| **Suggestion** | An App proposed by scanning a folder, applied only once the user checks it. | detected app |
+| **Run** | One execution of an App, launch until its whole process tree has ended. An App has at most one active Run. | process, session, instance |
+| **Execution Target** | Where an App runs: this machine. A stored WSL target is legacy and unsupported. | host, runtime, environment |
+| **Listener** | Any process listening on a TCP port, attributed to a Run or to nobody (an Unmanaged Listener). | port owner |
+| **Unmanaged Listener** | A Listener that belongs to no Run. appd can show and stop it, never adopt it. | rogue, stray |
 | **Orphan** | A process tree left from a Run of an appd session that ended unexpectedly. Never re-adopted as Running. | zombie, leftover |
 | **Origin** | Who asked for a change: main window, tray or CLI. | source, actor, caller |
-| **Service State** | Exactly one of the six states below. | status (in the UI) |
+| **App State** | Exactly one of the six states below. | status (in the UI) |
 
 | State | Meaning |
 |---|---|
@@ -77,59 +74,59 @@ These are product rules, not implementation details. A change that breaks one ne
 
 **Running a command**
 - A command line is one string. On Windows it runs as `cmd.exe /s /c "<command line>"` in a kill-on-close Job Object, with the user's environment read fresh from the registry at every start. On Linux it runs as `$SHELL -l -c "<command line>"` in a new session and process group, so the user's login profile applies. There is no arguments field and no per-language runner.
-- A Run's environment, later layers winning: the user environment as a new sign-in would see it (on Windows; elsewhere the login shell's environment) → Project variables → Service variables → the active Environment Profile → `PORT`. Plus `FORCE_COLOR=1`, `CLICOLOR_FORCE=1`, `PYTHONUNBUFFERED=1`, because output goes through pipes.
+- A Run's environment, later layers winning: the user environment as a new sign-in would see it (on Windows; elsewhere the login shell's environment) → shared `variables` → App `environment` → the active Environment Profile → `PORT`. Plus `FORCE_COLOR=1`, `CLICOLOR_FORCE=1`, `PYTHONUNBUFFERED=1`, because output goes through pipes.
 - stdout and stderr are separate pipes, not a PTY. Lines over 64 KB arrive in pieces cut at a UTF-8 boundary; invalid UTF-8 shows as U+FFFD.
 
 **States**
 - Without a Port, a Run is Running after 1.5 s alive. With a Port, once the Port accepts connections; after 30 s it is Running anyway, with a warning that clears when the Port opens.
 - Dying during Starting is Failed, with the output visible. Exiting 0 during Starting is Exited (one-shot steps such as migrations).
-- A requested stop always ends in **Stopped**. Stopping a Service that already Exited or Failed is how its outcome is dismissed: the Run and its logs are kept. Stop All does it for the whole Project.
-- Stop sends Ctrl-Break, then terminates the whole Job Object on Windows; on Linux it sends SIGINT to the process group, SIGTERM after 5 s, then SIGKILL after 3 more. The Service stays Stopping until the whole tree is gone, and the log says when it had to be forced.
-- Failed carries a typed reason (`CommandNotFound`, `PortConflict`, `DependencyFailed`, `DockerDaemonUnavailable`, …) or the exit code or signal. Docker's "daemon not running" is diagnosed from the output after the fact, never pre-checked.
+- A requested stop always ends in **Stopped**. Stopping an App that already Exited or Failed is how its outcome is dismissed: the Run and its logs are kept. Stop All does it for every App.
+- Stop sends Ctrl-Break, then terminates the whole Job Object on Windows; on Linux it sends SIGINT to the process group, SIGTERM after 5 s, then SIGKILL after 3 more. The App stays Stopping until the whole tree is gone, and the log says when it had to be forced.
+- Failed carries a typed reason (`CommandNotFound`, `PortConflict`, `DependencyFailed`, …) or the exit code or signal.
 
 **Dependencies**
-- Starting a Service starts its Dependencies first and waits until each is Running or Exited. Start All goes in dependency order; Stop All in reverse.
-- Stopping or restarting a Service leaves its dependents alone. If a Dependency fails, dependents don't start and say why.
-- "Not in Start All" skips a Service unless something being started depends on it. Cycles are rejected when edited.
+- Starting an App starts its Dependencies first and waits until each is Running or Exited. Start All goes in dependency order; Stop All in reverse.
+- Stopping or restarting an App leaves its dependents alone. If a Dependency fails, dependents don't start and say why.
+- "Not in Start All" skips an App unless something being started depends on it. Cycles are rejected when edited.
 
 **Ports**
 - The Port reaches the command only as `PORT=<port>` (`%PORT%` in cmd). appd never rewrites command lines or knows framework flags at runtime.
-- If the Port is taken, the start Fails with `PortConflict`, naming who holds it; appd never moves a Service to another port.
+- If the Port is taken, the start Fails with `PortConflict`, naming who holds it; appd never moves an App to another port.
 - A blocked start shows who holds the port and offers Stop it and start, Start on <next port>, or Cancel.
 - Open in Browser: the configured URL with its port moved to the Run's, else `http://localhost:<port>`, else the first local URL the Run printed (`0.0.0.0` shown as `localhost`).
-- Listeners are scanned on demand and polled about every 2 s only while a view shows them. appd refuses to stop itself, launchd jobs, Windows services and Docker's backend.
+- Listeners are scanned on demand and polled about every 2 s only while a view shows them. appd refuses to stop itself, launchd jobs and Windows services or session 0 processes.
 
 **Configuration**
-- Configuration changes apply on the next start. A running Service whose launch configuration changed shows "Restart to apply". Nothing restarts on its own.
-- Project Configuration is one JSON file per Project in appd's storage, written atomically. An unreadable file is moved aside as `<name>.unreadable`, reported at launch and never loaded or overwritten; a file from a newer version is left in place.
-- Secret values are kept with the other variables in the Project Configuration and in Project files, in plain text; only the app's masking sets them apart. Starting a Run reads nothing from elsewhere.
-- Removing a Service or Project stops it first and deletes its logs. The Project's folder is never touched.
+- Configuration lives in one `config.json` in appd's storage root, holding Apps, shared `variables`, Environment Profiles, the active Profile and the desktop `settings` block. Changes are written atomically under a lock, and apply on the next start. A running App whose launch configuration changed shows "Restart to apply". Nothing restarts on its own.
+- A damaged `config.json` is moved aside as `config.json.unreadable`, reported at launch and never loaded or overwritten; a file from a newer schema version is refused and left in place.
+- Secret values are kept with the other variables in `config.json`, in plain text; only the app's masking sets them apart. Starting a Run reads nothing from elsewhere.
+- Removing an App stops it first and deletes its logs. Your project folders are never touched.
+- Export Configuration writes the whole `config.json`; Import Configuration validates the file, stops running Apps, replaces the whole configuration including `settings`, and reloads. There is no merge or clash review.
 
 **Logs**
-- Each Run keeps an in-memory buffer of 10,000 lines for viewers and a log file. The last 5 Runs per Service are kept, up to 10 MB each with rotation. "All services" is a merged view at read time, each line prefixed with its Service's Key. Clearing empties buffers, never files.
+- Each Run keeps an in-memory buffer of 10,000 lines for viewers and a log file. The last 5 Runs per App are kept, up to 10 MB each with rotation. All apps is a merged view at read time, each line prefixed with its App's Key. Clearing empties buffers, never files.
 
 **Sessions**
-- Closing the window keeps the app and its Services running; the tray shows them. Quitting asks first when anything is active, then stops everything in parallel.
+- Closing the window keeps the app and its Apps running; the tray shows them. Quitting asks first when anything is active, then stops everything in parallel.
 - Every window of the app and the `appd` command drive one shared core per storage root, so they see the same Runs. The core listens on a Unix socket (`appd.sock`) on Linux, or a named pipe on Windows. When a client disconnects, the core stops the Runs nobody needs any more: none while the app is connected, else those no remaining client started (with their Dependencies). It exits once no client has been connected for 10 s.
 - Each active Run is recorded on disk (pid, process group, start time). At the next launch, survivors are offered as Orphans: Stop them (default) or Leave them.
 
 **Start at login**
-- Settings can start appd when the user signs in, hidden in the tray, and optionally run Start All for every Project. Both are off until the user turns them on. A start at login never shows the main window.
+- Settings can start appd when the user signs in, hidden in the tray, and optionally run Start All. Both are off until the user turns them on. A start at login never shows the main window.
 - The login item goes through `tauri-plugin-autostart` on Windows and Linux; the app receives `--autostart` and does not open the main window for it.
 
 **Detection**
 - Scanning only reads: no network, nothing written. It looks at the root, folders up to two levels deep (skipping dependency, build and hidden folders) and folders detectors declare (workspace packages, Cargo members).
-- Detectors (Node, Compose, Python, Cargo) are small and independent and return plain command lines. Every Suggestion is reviewed: likely ones checked, the rest folded away, each editable before anything is saved.
+- Detectors (Node, Python, Cargo) are small and independent and return plain command lines. Every Suggestion is reviewed: likely ones checked, the rest folded away, each editable before anything is saved.
 
-**Project files**
-- One YAML file per Project, written by a built-in emitter and read by a strict built-in reader (`docs/configuration.md`). Same Configuration, same file; unknown fields are errors; export → import → export is identical.
-- Import always goes through a review. On a Key clash: Replace (keeps the Project's identity and logs) or Keep both (a free Key such as `my-saas-2`).
+**Data**
+- One `config.json` (schema version 2) is the source of truth; logs and Run records sit beside it in the storage root. Earlier storage (`projects/<PROJECT-ID>.json` and the desktop `settings.json`) is read once and migrated into `config.json`; the old files are left untouched.
 
 ## Architecture
 
 ```text
                       engine (Rust)
-   Projects · Runs · logs · environment · Listeners · detection
+       Apps · Runs · logs · environment · Listeners · detection
                           │
       ┌───────────────────┴────────────────────┐
   Tauri app                              appd CLI
@@ -145,25 +142,25 @@ All state, process management, logs and persistence live in the core, which neve
 - **snapshots plus events**: clients read the current state and subscribe to a stream of changes, taken together so nothing falls between them;
 - **every state-changing call takes an `Origin`**;
 - **failures are `AppdError`**, a typed enum, never strings; `message()` is the user-facing text;
-- **identity**: Projects and Services have a UUID and a Key. Internal references (Dependencies, log files) use UUIDs; Keys are for people and the CLI.
+- **identity**: Apps have a UUID and a Key; Environment Profiles have a UUID and a name. Internal references (Dependencies, log files) use UUIDs; Keys are for people and the CLI.
 
 | Piece | Job |
 |---|---|
-| `ProjectLibrary` | Validates and saves the Project Configuration (`storage`), resolves a Run's variables. |
-| `ServiceManager` | Starts, stops and restarts Services, one operation at a time per Service, in call order. Owns Service States, Dependencies, Start All / Stop All, Port readiness and moves. |
+| `AppLibrary` | Validates and saves the Configuration (`config.json`), resolves a Run's variables. |
+| `AppManager` | Starts, stops and restarts Apps, one operation at a time per App, in call order. Owns App States, Dependencies, Start All / Stop All, Port readiness, moved Ports and scheduled restarts. |
 | `ProcessTree` | One Run's processes: launch, separate stdout/stderr pipes, stopping the whole Job Object on Windows or process group on Linux. |
 | `LogStore`, `LogBuffer` | Each Run's output: in-memory buffer and rotated file. |
 | `RunRegistry` | Records active Runs on disk, to find Orphans. |
-| `Targets`, `remote` | Where each Project runs, behind one interface: this machine through the shared core. |
+| `Targets`, `remote` | Where each App runs, behind one interface: this machine through the shared core. |
 | `remote::shared` | The shared core: the `remote` protocol on a Unix socket in the storage root on Linux, or a named pipe named after it on Windows, started by its first client, one per storage root. Decides which Runs a disconnecting client takes with it. |
-| `listener` | Finds Listeners (`GetExtendedTcpTable`, `/proc`, libproc) and attributes them. |
-| `ProjectScanner` + detectors | Reads a folder and returns Suggestions. |
-| `ProjectDocument` | The YAML Project file. |
+| `listener` | Finds Listeners (`GetExtendedTcpTable`, `/proc`, libproc) and attributes them to Runs. |
+| `AppScanner` + detectors | Reads a folder and returns Suggestions. |
+| `storage` | Reads, validates, atomically writes `config.json`, imports and exports it, and migrates earlier storage. |
 | `platform` | What differs per OS, behind small traits: launching and stopping, Listener scans, process start times and usage, storage paths. |
 
 **The desktop bridge.** `apps/desktop/src-tauri/` exposes typed commands and events; `src/bindings.ts` is generated from them and the core's types (its `specta` feature) by `cargo test` in `src-tauri/`. The UI receives a snapshot, then diffs; log lines arrive in batches at most once per frame.
 
-**The app.** `AppModel` in the Rust shell owns the core and turns UI actions into core calls; views read it and never own processes or Runs. Every action has a command-palette entry and a shortcut.
+**The app.** `AppModel` in the Rust shell owns the core and turns UI actions into core calls; views read it and never own processes or Runs. The window shows one Apps column and a log pane, with Ports (and remote Files) in the sidebar; Environment and settings are sheets/dialogs. Every action has a command-palette entry and a shortcut; Ctrl+/ shows them all.
 
 ## Platforms
 
@@ -179,7 +176,7 @@ All state, process management, logs and persistence live in the core, which neve
 | Shared core | named pipe `\\.\pipe\appd-<hash>`, DACL for the user only | Unix socket `appd.sock` in the storage root, mode 0600 |
 | CLI location | `appd.exe` beside `appd-app.exe` | `/usr/bin/appd` in `.deb` and `.rpm`; inside the AppImage |
 
-The storage layout and the JSON schema must never change: existing users' data depends on them. `core/engine/tests/swift_compatibility.rs` checks files written by earlier versions.
+The `config.json` schema and the legacy-storage migration must never change incompatibly: existing users' data depends on them. `core/engine/tests/swift_compatibility.rs` checks files written by earlier versions.
 
 The macOS code paths remain so the core builds and its unit tests run there; macOS is not a shipped app.
 
@@ -192,7 +189,7 @@ The hard-to-reverse choices, and why. Changing one is an issue and a discussion 
 - **Tauri on Windows and Linux.** Native enough, small, and avoids Electron's size. The cost is WebView2 on Windows and WebKitGTK on Linux; the UI stays thin and all logic is in the core.
 - **cmd.exe on Windows, `$SHELL -l -c` on Linux.** GUI apps don't inherit the `PATH` set by version managers; the login shell applies it on Linux, and the environment is rebuilt from the registry on Windows. Stdin is `NUL` on Windows, so "Terminate batch job (Y/N)?" never waits.
 - **Windows Runs in Job Objects, stopped with Ctrl-Break; Linux Runs in process groups, stopped with signals.** A job holds the whole tree and dies with the core even on a crash. Ctrl-Break needs a shared console, so the core attaches once to a hidden one. Linux sends SIGINT, SIGTERM and SIGKILL to the session's process group. The shared core breaks away from its starting client's job or session, so it outlives it.
-- **Configuration stored by appd, not in the Project folder.** Writing into users' repos is a surprising side effect. The Project file is the explicit bridge.
+- **Configuration stored by appd, not in user project folders.** Writing into users' repos is a surprising side effect. One `config.json` in appd's storage is the source of truth; Export/Import Configuration is the explicit bridge.
 - **Pipes, not a PTY.** Keeping stderr distinct matters for failures. The colour hints make up for the missing terminal.
 - **`$PORT`.** It is the existing convention, needs no parser and works the same from any client. A start never rewrites the configuration.
 - **Run stats sampled on request.** Nothing is sampled unless a stats popover is open (every 1.5 s), or `appd stats` asks for a sample. The tree includes descendants that left the session. Memory is each platform's honest number.
@@ -204,32 +201,32 @@ The hard-to-reverse choices, and why. Changing one is an issue and a discussion 
 
 The look is "Graded glass": dense, calm, light and dark. **No Liquid Glass.**
 
-- **Glass steps down left to right**: the sidebar is most translucent, the Services column lighter, the log always opaque. Under Reduce Transparency, or with translucency off, every surface is solid.
-- **Colour has a job**: one accent for primary actions and selection; green, orange, red and grey only for Service State; each Service has a stable colour by its position in the Project, used wherever it appears (row, log prefix, tray, Ports).
+- **Glass steps down left to right**: the sidebar is most translucent, the Apps column lighter, the log always opaque. Under Reduce Transparency, or with translucency off, every surface is solid.
+- **Colour has a job**: one accent for primary actions and selection; green, orange, red and grey only for App State; each App has a stable colour by its position in the list, used wherever it appears (row, log prefix, tray, Ports).
 - **State glyphs carry state by shape**: a dot with a halo (Running), a pulsing ring (Starting, Stopping), a diamond (Failed), a hollow ring (Stopped, Exited).
 - **Monospace is a voice**: Keys, ports, commands and paths are always monospaced.
 - **Primary actions are labelled**; icon-only controls name their shortcut in a tooltip; rare actions live in `⋯` and context menus.
 - Colours live in `apps/desktop/src/styles/tokens.css`, with views never hard-coding colours.
-- The tray is a quick control, not a second app: Projects with an active or Failed Service, their Services' Start / Stop / Restart / Open, Start All / Stop All, and a red dot while anything is Failed. Configuration, environment and logs stay in the main window.
+- The tray is a quick control, not a second app: Apps with an active or Failed Run, their Start / Stop / Restart / Open, Start All / Stop All, and a red dot while anything is Failed. Configuration, environment and logs stay in the main window.
 
 ## Accessibility
 
 Part of done, on every change.
 
-- A Service row, Project row, Listener row and tray Service are each one screen-reader element: the name as label; state, summary, Port and command as value; the buttons as its actions. Icon buttons name what they act on ("Stop Web").
-- A Service settling (Running, Exited, Failed, Stopped) is announced, with its Project when that isn't the selected one; Failed interrupts. Starting and Stopping aren't announced, so Start All isn't a stream of speech.
-- Everything works from the keyboard: a command palette (Ctrl+K) that shows each action's shortcut, and arrow keys across the columns.
+- An App row, Listener row and tray App are each one screen-reader element: the Key as label; state, summary, Port and command as value; the buttons as its actions. Icon buttons name what they act on ("Stop Web").
+- A Run settling (Running, Exited, Failed, Stopped) is announced; Failed interrupts. Starting and Stopping aren't announced, so Start All isn't a stream of speech.
+- Everything works from the keyboard: a command palette (Ctrl+K) that shows each action's shortcut, Ctrl+/ for the full shortcut guide, and arrow keys across the columns.
 - Text meets WCAG AA in both appearances (4.5:1, glyphs 3:1), also on selected rows and tinted pills.
 - Reduce Motion turns movement off (chevrons, growing rows, the pulsing ring); fades stay.
 
 ## Performance
 
-The log must stay smooth with very chatty Services. Lines never cross to a UI one at a time: the core keeps the buffers and the app takes batches at most once per frame and renders only the visible rows. `apps/desktop/scripts/log-perf.sh` measures it on Linux under WebKitGTK; keep the batching path intact.
+The log must stay smooth with very chatty Apps. Lines never cross to a UI one at a time: the core keeps the buffers and the app takes batches at most once per frame and renders only the visible rows. `apps/desktop/scripts/log-perf.sh` measures it on Linux under WebKitGTK; keep the batching path intact.
 
 ## Writing code
 
 - **Match the surrounding code**: its naming, idioms and comment density. Doc comments say *why*, not *what*; don't restate a name, narrate history or cite issue numbers.
-- **Few dependencies.** Each crate is justified on its own. Adding one needs an issue first. Beyond `serde_json`, manifests (TOML, YAML) and Project files are read and written by small built-in readers.
+- **Few dependencies.** Each crate is justified on its own. Adding one needs an issue first. Beyond `serde_json`, manifests (TOML, YAML) are read by small built-in readers.
 - **Rust**: `cargo fmt`, and `cargo clippy --all-targets -- -D warnings` clean.
 - **TypeScript**: strict; `pnpm typecheck` and `pnpm test` clean. Never edit `src/bindings.ts`.
 - **Tests**: new core behaviour comes with tests, against **real processes** (commands that fork, trap signals, flood output, exit with codes; Python fixtures on Windows). Don't mock the process layer. Waits get generous timeouts: CI machines are slow. The desktop UI uses Vitest. There are no end-to-end UI tests: check UI changes by running the app in light and dark, and with a screen reader for anything interactive.

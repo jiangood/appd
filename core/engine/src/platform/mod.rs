@@ -216,7 +216,7 @@ pub(crate) fn tree_members(leader: Pid, relations: &[ProcessRelations]) -> Vec<P
     members
 }
 
-/// The pids of the user's running service-manager jobs (launchd on macOS),
+/// The pids of the user's running app-manager jobs (launchd on macOS),
 /// by label. appd never stops those. Blocking.
 pub(crate) fn managed_jobs() -> HashMap<Pid, String> {
     imp::managed_jobs()
@@ -261,10 +261,12 @@ pub(crate) fn resolved_path(path: &str) -> String {
 
 /// Whether the working directory `directory` is `folder` or inside it. On
 /// Windows paths compare case-insensitively, with either separator.
+#[cfg(test)]
 pub(crate) fn is_inside(directory: &str, folder: &str) -> bool {
     is_inside_on(directory, folder, cfg!(windows))
 }
 
+#[cfg(test)]
 fn is_inside_on(directory: &str, folder: &str, windows: bool) -> bool {
     if windows {
         let comparable = |path: &str| path.replace('/', "\\").trim_end_matches('\\').to_lowercase();

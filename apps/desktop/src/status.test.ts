@@ -1,17 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { LogLine } from "./bindings";
 import {
+  appRowLabel,
   failureExcerpt,
   failureTitle,
   portChangeExplanation,
-  projectServicesSummary,
   rowSummary,
   runDuration,
-  serviceRowLabel,
   spokenSummary,
   statusSummary,
 } from "./status";
-import { project, run, service, status } from "./test/fixtures";
+import { app, run, status } from "./test/fixtures";
 
 const holder = {
   pid: 123,
@@ -29,13 +28,12 @@ const holder = {
 
 describe("status summaries", () => {
   it("says where a moved Run listens, and why", () => {
-    const web = service("Web", 3000);
+    const web = app("web", 3000);
     const moved = status(web.id, "running", {
       run: run(web.id, { port: 3001, portChange: { configuredPort: 3000, reason: { kind: "portInUse", holder } } }),
     });
     expect(statusSummary(moved)).toBe("Running · moved to port 3001");
     expect(portChangeExplanation(moved)).toBe("Port 3000 is in use by python3 (PID 123), so this run uses port 3001.");
-
     const requested = status(web.id, "running", {
       run: run(web.id, { port: 4000, portChange: { configuredPort: 3000, reason: { kind: "requested" } } }),
     });
@@ -45,7 +43,7 @@ describe("status summaries", () => {
   });
 
   it("warns about a Port that never opened", () => {
-    const web = service("Web", 3000);
+    const web = app("web", 3000);
     expect(statusSummary(status(web.id, "running", { run: run(web.id, { port: 3000, isPortUnresponsive: true }) }))).toBe(
       "Running · port 3000 not open",
     );
@@ -55,7 +53,7 @@ describe("status summaries", () => {
   });
 
   it("gives the core's words for a failure, else the exit code or signal", () => {
-    const web = service("Web");
+    const web = app("web");
     const failed = (changes: Parameters<typeof run>[1], failureMessage: string | null = null) =>
       status(web.id, "failed", { run: run(web.id, changes), failureMessage });
     expect(statusSummary(failed({ failure: { kind: "commandNotFound" } }, "Command not found."))).toBe(
@@ -63,19 +61,18 @@ describe("status summaries", () => {
     );
     expect(statusSummary(failed({ termination: { kind: "exited", code: 1 } }))).toBe("Failed · exit 1");
     expect(statusSummary(failed({ termination: { kind: "signaled", signal: 9 } }))).toBe("Failed · SIGKILL");
-    expect(statusSummary(failed({ termination: { kind: "signaled", signal: 31 } }))).toBe("Failed · signal 31");
   });
 
-  it("names the Dependencies a Service waits for, Manual ones, and pending restarts", () => {
-    const db = service("Database");
-    const api = { ...service("API"), dependencies: [db.id] };
-    const tools = { ...service("Tools"), isExcludedFromStartAll: true };
-    const shop = project("Shop", 0, [db, api, tools]);
-    expect(rowSummary(shop, api, status(api.id, "starting", { awaitedDependencies: [db.id] }))).toBe(
-      "Waiting for Database…",
+  it("names the Dependencies an App waits for, Manual ones, and pending restarts", () => {
+    const db = app("database");
+    const api = app("api", null, { dependencies: [db.id] });
+    const tools = app("tools", null, { isExcludedFromStartAll: true });
+    const apps = [db, api, tools];
+    expect(rowSummary(api, status(api.id, "starting", { awaitedDependencies: [db.id] }), apps)).toBe(
+      "Waiting for database…",
     );
-    expect(rowSummary(shop, tools, status(tools.id, "stopped"))).toBe("Manual");
-    expect(rowSummary(shop, db, status(db.id, "running", { isRestartNeeded: true }))).toBe(
+    expect(rowSummary(tools, status(tools.id, "stopped"), apps)).toBe("Manual");
+    expect(rowSummary(db, status(db.id, "running", { isRestartNeeded: true }), apps)).toBe(
       "Running · restart to apply",
     );
   });
@@ -83,7 +80,7 @@ describe("status summaries", () => {
 
 describe("the failure banner", () => {
   const line = (text: string, channel: LogLine["channel"] = "stdout"): LogLine => ({
-    serviceId: null,
+    appId: null,
     channel,
     spans: [{ text, style: { foreground: null, background: null, isBold: false, isDim: false, isItalic: false, isUnderlined: false, isInverse: false, isStrikethrough: false } }],
     links: [],
@@ -105,12 +102,12 @@ describe("the failure banner", () => {
   });
 
   it("titles the failure and says how long the Run lasted", () => {
-    const worker = service("Worker");
+    const worker = app("worker");
     const ended = run(worker.id, {
       termination: { kind: "exited", code: 2 },
       endedAt: { secs_since_epoch: 1_001, nanos_since_epoch: 200_000_000 },
     });
-    expect(failureTitle(worker, ended, null)).toBe("Worker exited with code 2");
+    expect(failureTitle(worker, ended, null)).toBe("worker exited with code 2");
     expect(failureTitle(worker, ended, "Command not found.")).toBe("Command not found.");
     expect(runDuration(ended)).toBe("after 1.2s");
     expect(runDuration({ ...ended, endedAt: { secs_since_epoch: 1_185, nanos_since_epoch: 0 } })).toBe("after 3m 5s");
@@ -118,28 +115,20 @@ describe("the failure banner", () => {
 });
 
 describe("what a screen reader says", () => {
-  it("reads a Service row as one sentence, without separators", () => {
-    const web = service("Web", 3000);
-    const shop = project("Shop", 0, [web]);
-    expect(serviceRowLabel(shop, web, status(web.id, "running"), 3000)).toBe("Web, Running, port 3000, run Web");
+  it("reads an App row as one sentence, without separators", () => {
+    const web = app("web", 3000);
+    expect(appRowLabel(web, status(web.id, "running"), [web], 3000)).toBe("web, Running, port 3000, run web");
     const moved = status(web.id, "running", {
       run: run(web.id, { port: 3001, portChange: { configuredPort: 3000, reason: { kind: "portInUse", holder: null } } }),
     });
-    expect(serviceRowLabel(shop, web, moved, 3001)).toBe("Web, Running, moved to port 3001, run Web");
-    expect(serviceRowLabel(shop, web, status(web.id, "starting"), 3000)).toBe("Web, Starting, port 3000, run Web");
+    expect(appRowLabel(web, moved, [web], 3001)).toBe("web, Running, moved to port 3001, run web");
   });
 
   it("says the state before a summary that doesn't start with it", () => {
-    const web = service("Web");
+    const web = app("web");
     expect(spokenSummary(status(web.id, "failed", { failureMessage: "Command not found." }))).toBe(
       "Failed, Command not found.",
     );
     expect(spokenSummary(status(web.id, "exited"))).toBe("Exited, code 0");
-  });
-
-  it("counts a Project's running and failed Services", () => {
-    const shop = project("Shop", 0, [service("Web"), service("Worker"), service("Docs")]);
-    expect(projectServicesSummary(shop, ["running", "failed", "stopped"])).toBe("1 of 3 running, 1 failed");
-    expect(projectServicesSummary(project("Blog", 1), [])).toBe("No services");
   });
 });

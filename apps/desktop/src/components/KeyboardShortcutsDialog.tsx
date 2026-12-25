@@ -63,8 +63,12 @@ export function KeyboardShortcutsDialog({ onClose }: { onClose: () => void }) {
         </div>
         <footer className={styles.footer}>
           <p className="secondary">
-            Hold <kbd className="keyHint">{hold}</kbd> or <kbd className="keyHint">{holdMore}</kbd> to see each row’s
-            number.
+            Hold <kbd className="keyHint">{hold}</kbd> to see each row’s number{holdMore !== hold && (
+              <>
+                {" "}or <kbd className="keyHint">{holdMore}</kbd>
+              </>
+            )}
+            .
           </p>
           <button className="button accent" onClick={onClose} data-autofocus>
             Done

@@ -1,22 +1,22 @@
-//! Daily scheduled restarts: at each Service's local restart time, restart it
+//! Daily scheduled restarts: at each App's local restart time, restart it
 //! if it is Running. Runs inside the core, so it exists only while the core
-//! (and the Services) do.
+//! (and the Apps) do.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use super::{Inner, ServiceManager};
+use super::{AppManager, Inner};
+use crate::app_manager::{AppRunState, AppStatus};
 use crate::output::{OutputChannel, OutputLine};
 use crate::platform::{self, LocalTime};
-use crate::service_manager::{ServiceState, ServiceStatus};
 use crate::{AppdError, Id, Origin};
 
 /// A local minute (year, month, day, hour, minute): one occurrence of a
 /// daily restart time.
 type Tick = (i32, u32, u32, u32, u32);
 
-/// Runs the scheduler until the ServiceManager is dropped.
+/// Runs the scheduler until the AppManager is dropped.
 pub(super) async fn run(weak: Weak<Inner>) {
     let mut fired: HashMap<Id, Tick> = HashMap::new();
     loop {
@@ -42,67 +42,66 @@ impl Inner {
     fn run_scheduled_restarts(self: &Arc<Self>, now: LocalTime, fired: &mut HashMap<Id, Tick>) {
         let tick = (now.year, now.month, now.day, now.hour, now.minute);
         let scheduled_time = format!("{:02}:{:02}", now.hour, now.minute);
-        let projects = self.library.projects();
-        let service_ids: HashSet<Id> =
-            projects.iter().flat_map(|project| project.services.iter().map(|service| service.id)).collect();
-        fired.retain(|id, _| service_ids.contains(id));
-        for service in projects.iter().flat_map(|project| &project.services) {
-            if service.restart_time.as_deref() != Some(scheduled_time.as_str()) {
+        let apps = self.library.apps();
+        let app_ids: HashSet<Id> = apps.iter().map(|app| app.id).collect();
+        fired.retain(|id, _| app_ids.contains(id));
+        for app in &apps {
+            if app.restart_time.as_deref() != Some(scheduled_time.as_str()) {
                 continue;
             }
             // Each daily occurrence fires at most once, even if the local
             // clock repeats the minute (e.g. a DST change).
-            if fired.get(&service.id) == Some(&tick) {
+            if fired.get(&app.id) == Some(&tick) {
                 continue;
             }
-            fired.insert(service.id, tick);
-            if self.status(service.id).state != ServiceState::Running {
+            fired.insert(app.id, tick);
+            if self.status(app.id).state != AppRunState::Running {
                 continue;
             }
-            let service_id = service.id;
+            let app_id = app.id;
             let inner = self.clone();
             let time = scheduled_time.clone();
             tokio::spawn(async move {
-                let manager = ServiceManager { inner };
-                let _ = manager.scheduled_restart(service_id, &time, Origin::Schedule).await;
+                let manager = AppManager { inner };
+                let _ = manager.scheduled_restart(app_id, &time, Origin::Schedule).await;
             });
         }
     }
 }
 
-impl ServiceManager {
-    /// Restarts the Service in its place in the operation queue, only if it
-    /// is Running when its turn comes. A Service that stopped in the meantime
+impl AppManager {
+    /// Restarts the App in its place in the operation queue, only if it
+    /// is Running when its turn comes. An App that stopped in the meantime
     /// stays stopped; one waiting for a previous operation waits for it.
-    async fn scheduled_restart(&self, service_id: Id, time: &str, origin: Origin) -> Result<ServiceStatus, AppdError> {
+    async fn scheduled_restart(&self, app_id: Id, time: &str, origin: Origin) -> Result<AppStatus, AppdError> {
         let inner = self.inner.clone();
         let time = time.to_string();
         let operation = async move {
-            let Ok((project, service)) = inner.library.service(service_id) else {
-                return inner.status(service_id);
+            let Ok(app) = inner.library.app(app_id) else {
+                return inner.status(app_id);
             };
-            let status = inner.status(service_id);
-            if status.state != ServiceState::Running {
+            let status = inner.status(app_id);
+            if status.state != AppRunState::Running {
                 return status;
             }
             if let Some(run_id) = status.run.as_ref().map(|run| run.id) {
                 let note = OutputLine::new(OutputChannel::Appd, format!("Scheduled restart at {time}"));
                 inner.logs.append(&[note], run_id);
             }
-            inner.clone().perform_stop(service_id, origin).await;
-            if service.dependencies.is_empty() {
-                inner.perform_start(service_id, None, origin).await
+            inner.clone().perform_stop(app_id, origin).await;
+            if app.dependencies.is_empty() {
+                inner.perform_start(app_id, None, origin).await
             } else {
                 // Start its Dependencies and wait for them inside this queue
                 // slot; Stop can still cancel the pending start meanwhile.
-                let Some(token) = inner.lock_and(|inner, state| inner.begin_pending_start(state, service_id)) else {
-                    return inner.status(service_id);
+                let Some(token) = inner.lock_and(|inner, state| inner.begin_pending_start(state, app_id)) else {
+                    return inner.status(app_id);
                 };
-                inner.clone().complete_pending_start(service_id, token, project, None, origin, true).await;
-                inner.status(service_id)
+                inner.clone().complete_pending_start(app_id, token, None, origin, true).await;
+                inner.status(app_id)
             }
         };
-        Ok(self.inner.serialized(service_id, operation).await)
+        Ok(self.inner.serialized(app_id, operation).await)
     }
 }
 
@@ -113,7 +112,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::{LogStore, NewService, ProjectLibrary, RunRegistry, ServiceEvent, ServiceManagerOptions, StopPolicy};
+    use crate::{AppEvent, AppLibrary, AppManagerOptions, LogStore, NewApp, RunRegistry, StopPolicy};
 
     #[cfg(windows)]
     const SLEEPER: &str = r#"python -c "import time; time.sleep(1000)""#;
@@ -126,20 +125,18 @@ mod tests {
 
     struct Fixture {
         _root: tempfile::TempDir,
-        library: Arc<ProjectLibrary>,
+        library: Arc<AppLibrary>,
         logs: Arc<LogStore>,
-        manager: ServiceManager,
-        project_id: Id,
+        manager: AppManager,
     }
 
     impl Fixture {
         fn new() -> Fixture {
             let root = tempfile::tempdir().unwrap();
-            let folder = root.path().join("project");
+            let folder = root.path().join("work");
             std::fs::create_dir_all(&folder).unwrap();
-            let library = Arc::new(ProjectLibrary::open(root.path()).unwrap());
+            let library = Arc::new(AppLibrary::open(root.path()).unwrap());
             let logs = Arc::new(LogStore::new(root.path()));
-            let project = library.add_project(crate::Key::new("app").unwrap(), vec![], Origin::Cli).unwrap();
             let base_environment = if cfg!(windows) {
                 std::env::vars().collect::<BTreeMap<_, _>>()
             } else {
@@ -152,7 +149,7 @@ mod tests {
                 .map(|(name, value)| (name.to_string(), value.to_string()))
                 .collect()
             };
-            let options = ServiceManagerOptions {
+            let options = AppManagerOptions {
                 base_environment,
                 grace_period: Duration::from_millis(100),
                 port_timeout: Duration::from_secs(10),
@@ -163,14 +160,14 @@ mod tests {
                 },
             };
             let manager =
-                ServiceManager::new(library.clone(), logs.clone(), Arc::new(RunRegistry::new(root.path())), options);
-            Fixture { _root: root, library, logs, manager, project_id: project.id }
+                AppManager::new(library.clone(), logs.clone(), Arc::new(RunRegistry::new(root.path())), options);
+            Fixture { _root: root, library, logs, manager }
         }
 
         fn add(&self, key: &str, restart_time: Option<&str>) -> Id {
-            let mut new = NewService::new(crate::Key::new(key).unwrap(), SLEEPER);
+            let mut new = NewApp::new(crate::Key::new(key).unwrap(), SLEEPER);
             new.restart_time = restart_time.map(String::from);
-            self.library.add_service(self.project_id, new, vec![], vec![], Origin::Cli).unwrap().id
+            self.library.add_app(new, vec![], vec![], Origin::Cli).unwrap().id
         }
 
         fn trigger(&self, now: LocalTime, fired: &mut HashMap<Id, Tick>) {
@@ -196,12 +193,12 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn restarts_a_running_service_at_its_scheduled_time_once() {
+    async fn restarts_a_running_app_at_its_scheduled_time_once() {
         let fixture = Fixture::new();
-        let service_id = fixture.add("web", Some("03:00"));
-        fixture.manager.start(service_id, None, Origin::MainWindow).await.unwrap();
-        wait_for(|| fixture.manager.status(service_id).state == ServiceState::Running).await;
-        let first_run = fixture.manager.status(service_id).run.unwrap().id;
+        let app_id = fixture.add("web", Some("03:00"));
+        fixture.manager.start(app_id, None, Origin::MainWindow).await.unwrap();
+        wait_for(|| fixture.manager.status(app_id).state == AppRunState::Running).await;
+        let first_run = fixture.manager.status(app_id).run.unwrap().id;
         let (_, mut events) = fixture.manager.subscribe();
         let mut fired = HashMap::new();
 
@@ -209,8 +206,8 @@ mod tests {
         let mut new_run = None;
         tokio::time::timeout(Duration::from_secs(20), async {
             while let Some(event) = events.recv().await {
-                if let ServiceEvent::RunStarted(run) = event
-                    && run.service_id == service_id
+                if let AppEvent::RunStarted(run) = event
+                    && run.app_id == app_id
                     && run.id != first_run
                 {
                     new_run = Some(run);
@@ -222,8 +219,8 @@ mod tests {
         .expect("the scheduled restart did not start a new Run");
         let new_run = new_run.unwrap();
         assert_eq!(new_run.origin, Origin::Schedule);
-        wait_for(|| fixture.manager.status(service_id).state == ServiceState::Running).await;
-        assert_ne!(fixture.manager.status(service_id).run.unwrap().id, first_run);
+        wait_for(|| fixture.manager.status(app_id).state == AppRunState::Running).await;
+        assert_ne!(fixture.manager.status(app_id).run.unwrap().id, first_run);
 
         let old_log = std::fs::read_to_string(fixture.logs.log_file_path(first_run).unwrap()).unwrap();
         assert!(old_log.contains("Scheduled restart at 03:00"), "{old_log}");
@@ -231,59 +228,59 @@ mod tests {
         // The same local minute is already spent.
         fixture.trigger(at(3, 0, 0), &mut fired);
         tokio::time::sleep(Duration::from_millis(200)).await;
-        assert_eq!(fixture.manager.status(service_id).run.unwrap().id, new_run.id);
+        assert_eq!(fixture.manager.status(app_id).run.unwrap().id, new_run.id);
 
-        fixture.manager.stop(service_id, Origin::MainWindow).await.unwrap();
+        fixture.manager.stop(app_id, Origin::MainWindow).await.unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn does_not_start_a_service_that_is_not_running() {
+    async fn does_not_start_a_app_that_is_not_running() {
         let fixture = Fixture::new();
         let stopped = fixture.add("web", Some("03:00"));
         fixture.trigger(at(3, 0, 0), &mut HashMap::new());
         tokio::time::sleep(Duration::from_millis(200)).await;
-        assert_eq!(fixture.manager.status(stopped).state, ServiceState::Stopped);
+        assert_eq!(fixture.manager.status(stopped).state, AppRunState::Stopped);
         assert_eq!(fixture.manager.status(stopped).run, None);
 
         let running = fixture.add("worker", Some("04:00"));
-        // A different time does not touch it, and the first service at 03:00
+        // A different time does not touch it, and the first app at 03:00
         // is still never started.
         fixture.manager.start(running, None, Origin::MainWindow).await.unwrap();
-        wait_for(|| fixture.manager.status(running).state == ServiceState::Running).await;
+        wait_for(|| fixture.manager.status(running).state == AppRunState::Running).await;
         let run_id = fixture.manager.status(running).run.unwrap().id;
         fixture.trigger(at(3, 0, 0), &mut HashMap::new());
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert_eq!(fixture.manager.status(running).run.unwrap().id, run_id);
-        assert_eq!(fixture.manager.status(stopped).state, ServiceState::Stopped);
+        assert_eq!(fixture.manager.status(stopped).state, AppRunState::Stopped);
         fixture.manager.stop(running, Origin::MainWindow).await.unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn restarts_a_running_service_with_dependencies_in_place() {
+    async fn restarts_a_running_app_with_dependencies_in_place() {
         let fixture = Fixture::new();
         let dependency = fixture.add("database", None);
-        let service = fixture.add("api", Some("03:00"));
+        let app = fixture.add("api", Some("03:00"));
         fixture
             .library
-            .edit_service(
-                service,
-                crate::ServiceChanges { dependencies: Some(vec![dependency]), ..Default::default() },
+            .edit_app(
+                app,
+                crate::AppChanges { dependencies: Some(vec![dependency]), ..Default::default() },
                 Origin::Cli,
             )
             .unwrap();
-        fixture.manager.start(service, None, Origin::MainWindow).await.unwrap();
-        wait_for(|| fixture.manager.status(service).state == ServiceState::Running).await;
+        fixture.manager.start(app, None, Origin::MainWindow).await.unwrap();
+        wait_for(|| fixture.manager.status(app).state == AppRunState::Running).await;
         let dependency_run = fixture.manager.status(dependency).run.unwrap().id;
-        let first_run = fixture.manager.status(service).run.unwrap().id;
+        let first_run = fixture.manager.status(app).run.unwrap().id;
 
         fixture.trigger(at(3, 0, 0), &mut HashMap::new());
         wait_for(|| {
-            let status = fixture.manager.status(service);
-            status.state == ServiceState::Running && status.run.as_ref().is_some_and(|run| run.id != first_run)
+            let status = fixture.manager.status(app);
+            status.state == AppRunState::Running && status.run.as_ref().is_some_and(|run| run.id != first_run)
         })
         .await;
         assert_eq!(fixture.manager.status(dependency).run.unwrap().id, dependency_run);
 
-        fixture.manager.stop_all(fixture.project_id, Origin::MainWindow).await.unwrap();
+        fixture.manager.stop_all(Origin::MainWindow).await.unwrap();
     }
 }

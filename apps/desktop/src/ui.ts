@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { BlockedStart, Id, ImportPreview, ListenerDetails } from "./bindings";
+import type { BlockedStart, Id, ListenerDetails } from "./bindings";
 
 /** A question or report over the main window. They are asked one at a time, in order. */
 export type Alert =
@@ -9,19 +9,16 @@ export type Alert =
   | { kind: "blockedStart"; blocked: BlockedStart }
   /** Stopping a Listener appd didn't start. */
   | { kind: "stopListener"; details: ListenerDetails }
-  /** At launch: Project files that couldn't be loaded. */
+  /** At launch: config files that couldn't be loaded. */
   | { kind: "unreadableFiles"; files: string[] }
-  /** At launch: Services of an earlier session still running. */
+  /** At launch: Apps of an earlier session still running. */
   | { kind: "orphans"; orphans: string[] }
   /** Settings, on `section` if given. */
   | { kind: "settings"; section?: SettingsSection }
   /** Every shortcut, grouped (Ctrl+/). */
   | { kind: "keyboardShortcuts" }
-  /** Removing a Project or Service, which stops it first. */
-  | { kind: "removeProject"; projectId: Id }
-  | { kind: "removeService"; serviceId: Id; dependents: string[] }
-  /** A Project file that can't be imported, and why. */
-  | { kind: "importFailure"; fileName: string; message: string }
+  /** Removing an App, which stops it first. */
+  | { kind: "removeApp"; appId: Id; dependents: string[] }
   /** A yes/no question for a destructive or significant action. */
   | {
       kind: "confirm";
@@ -35,18 +32,12 @@ export type Alert =
 /** The sections of Settings, in the rail's order. */
 export type SettingsSection = "general" | "appearance" | "remote" | "storage";
 
-/**
- * An editor over the main window, one at a time.
- */
+/** An editor over the main window, one at a time. */
 export type Sheet =
-  | { kind: "addProject" }
-  | { kind: "editProject"; projectId: Id }
-  | { kind: "addService"; projectId: Id }
-  | { kind: "editService"; serviceId: Id }
-  | { kind: "detectServices"; projectId: Id }
-  | { kind: "environment"; projectId: Id }
-  /** The review step of an import, before anything is saved. */
-  | { kind: "importProject"; file: string; preview: ImportPreview }
+  | { kind: "addApp" }
+  | { kind: "editApp"; appId: Id }
+  | { kind: "detectApps" }
+  | { kind: "environment" }
   /** Another appd on the local network. */
   | { kind: "addServer" }
   /** A folder path typed for a remote server's editors. */
@@ -66,7 +57,7 @@ export type Sheet =
 /** The UI's own state, outside the core. */
 export type UiState = {
   alerts: readonly Alert[];
-  /** Something slow the window waits for, e.g. "Stopping services from the last session…". */
+  /** Something slow the window waits for, e.g. "Stopping apps from the last session…". */
   progress: string | null;
   /** Listeners being stopped, by `listenerKey`. */
   stoppingListeners: ReadonlySet<string>;

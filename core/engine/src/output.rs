@@ -49,11 +49,11 @@ impl OutputLine {
     }
 }
 
-/// A line of one Service's output, in a stream that combines several Services.
+/// A line of one App's output, in a stream that combines several Apps.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
-pub struct ServiceOutputLine {
-    pub service_id: Id,
+pub struct AppOutputLine {
+    pub app_id: Id,
     pub line: OutputLine,
 }

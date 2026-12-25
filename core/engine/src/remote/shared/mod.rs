@@ -1,5 +1,5 @@
-//! The shared core on this machine: one Service manager that every window
-//! of the app and the `appd` command drive, so a Service one of them
+//! The shared core on this machine: one App manager that every window
+//! of the app and the `appd` command drive, so an App one of them
 //! starts is Running in the others, and a stop from any of them stops the
 //! same Run.
 //!
@@ -34,7 +34,7 @@ use tokio::sync::Notify;
 
 use super::server::Core;
 use super::{Client, Remote};
-use crate::{AppdError, Link, ServiceManagerOptions};
+use crate::{AppManagerOptions, AppdError, Link};
 
 #[cfg(unix)]
 use self::unix as transport;
@@ -78,7 +78,7 @@ fn unavailable(reason: impl Into<String>) -> AppdError {
 
 // MARK: Clients
 
-/// How a client reaches this machine's Services: through the shared core of
+/// How a client reaches this machine's Apps: through the shared core of
 /// `storage_root`, started with `daemon` if none is running.
 pub fn link(storage_root: &Path, client: Client, daemon: std::process::Command) -> Link {
     let storage_root = storage_root.to_path_buf();
@@ -152,7 +152,7 @@ pub fn run(storage_root: &Path) -> Result<(), String> {
     runtime.block_on(async {
         let listener = bind(storage_root).map_err(|error| format!("Couldn't listen: {error}"))?;
         let shutdown = transport::told_to_end().map_err(|error| error.to_string())?;
-        serve(listener, storage_root, ServiceManagerOptions::default(), IDLE_TIMEOUT, shutdown).await;
+        serve(listener, storage_root, AppManagerOptions::default(), IDLE_TIMEOUT, shutdown).await;
         Ok::<(), String>(())
     })?;
     // Still under the lock: no newer core has taken its place.
@@ -172,14 +172,14 @@ pub fn lock(storage_root: &Path) -> io::Result<Option<File>> {
     }
 }
 
-/// Serves `listener`'s connections, all driving one Service manager whose
+/// Serves `listener`'s connections, all driving one App manager whose
 /// Runs keep their logs and records in `storage_root`, until no client has
 /// been connected for `idle_timeout` or `shutdown` completes. Then stops
 /// every Run.
 pub async fn serve(
     mut listener: Listener,
     storage_root: &Path,
-    options: ServiceManagerOptions,
+    options: AppManagerOptions,
     idle_timeout: Duration,
     shutdown: impl Future<Output = ()>,
 ) {

@@ -7,7 +7,7 @@ use tokio::time::Instant;
 use crate::platform::signal::{SIGINT, SIGKILL, SIGTERM};
 use crate::platform::{self, ProcessStartTime, process_group_exists};
 use crate::process::StopPolicy;
-use crate::{AppdError, Id, Project, ServiceStatus, service_label};
+use crate::{App, AppStatus, AppdError, Id, app_label};
 
 /// A process listening on one or more TCP ports on this machine, whoever
 /// started it.
@@ -29,8 +29,8 @@ pub struct Listener {
     pub working_directory: Option<String>,
     pub owner: ListenerOwner,
     /// The label of the launchd job it belongs to, if any (e.g. a Homebrew
-    /// service or an app). appd never stops those. On Windows, the
-    /// Windows services in its process, or the name of a process in session 0.
+    /// app or an app). appd never stops those. On Windows, the
+    /// Windows apps in its process, or the name of a process in session 0.
     pub launchd_label: Option<String>,
     pub kind: ListenerKind,
     pub(crate) start_time: ProcessStartTime,
@@ -42,31 +42,20 @@ impl Listener {
     }
 
     /// Why appd refuses to stop this Listener, or `None` if it can:
-    /// appd itself, launchd jobs and Docker's backend.
+    /// appd itself and launchd jobs.
     pub fn reason_not_stoppable(&self) -> Option<AppdError> {
         if self.pid == std::process::id() as i32 {
             Some(AppdError::ListenerIsAppd)
-        } else if let Some(label) = &self.launchd_label {
-            Some(AppdError::ListenerIsLaunchdJob { label: label.clone() })
-        } else if self.kind == ListenerKind::Docker {
-            Some(AppdError::ListenerIsDocker)
         } else {
-            None
+            self.launchd_label.as_ref().map(|label| AppdError::ListenerIsLaunchdJob { label: label.clone() })
         }
     }
 
-    /// Who it belongs to, e.g. "My SaaS › API", "In My SaaS", "Docker", "Unmanaged".
-    pub fn owner_description(&self, projects: &[Project]) -> String {
+    /// Who it belongs to, e.g. "My SaaS › API", "In My SaaS", "Unmanaged".
+    pub fn owner_description(&self, apps: &[App]) -> String {
         match self.owner {
-            ListenerOwner::Run { service_id, .. } => {
-                service_label(projects, service_id).unwrap_or_else(|| "A removed service".into())
-            }
-            ListenerOwner::Project { project_id } => {
-                let project = projects.iter().find(|project| project.id == project_id);
-                format!("In {}", project.map_or("a removed project", |project| project.name.as_str()))
-            }
+            ListenerOwner::Run { app_id, .. } => app_label(apps, app_id).unwrap_or_else(|| "A removed app".into()),
             ListenerOwner::Unmanaged => match self.kind {
-                ListenerKind::Docker => "Docker".into(),
                 ListenerKind::App => "App".into(),
                 ListenerKind::System if cfg!(target_os = "macos") => "macOS".into(),
                 ListenerKind::System => "System".into(),
@@ -76,32 +65,29 @@ impl Listener {
     }
 }
 
-/// A configured Port held by an Unmanaged Listener, so its Service can't
+/// A configured Port held by an Unmanaged Listener, so its App can't
 /// start on it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct PortWarning {
     pub port: u16,
-    pub service_id: Id,
+    pub app_id: Id,
     pub holder: Listener,
 }
 
-/// The Port warnings for `listeners`, in Project and Service order. An active
-/// Service is left out: its Run already says why it moved or failed.
-pub fn port_warnings(projects: &[Project], statuses: &[ServiceStatus], listeners: &[Listener]) -> Vec<PortWarning> {
-    let is_active =
-        |service_id: Id| statuses.iter().any(|status| status.service_id == service_id && status.state.is_active());
-    projects
-        .iter()
-        .flat_map(|project| &project.services)
-        .filter_map(|service| {
-            let port = service.port?;
-            if is_active(service.id) {
+/// The Port warnings for `listeners`, in App order. An active App is left
+/// out: its Run already says why it moved or failed.
+pub fn port_warnings(apps: &[App], statuses: &[AppStatus], listeners: &[Listener]) -> Vec<PortWarning> {
+    let is_active = |app_id: Id| statuses.iter().any(|status| status.app_id == app_id && status.state.is_active());
+    apps.iter()
+        .filter_map(|app| {
+            let port = app.port?;
+            if is_active(app.id) {
                 return None;
             }
             let holder = listeners.iter().find(|listener| listener.is_unmanaged() && listener.ports.contains(&port))?;
-            Some(PortWarning { port, service_id: service.id, holder: holder.clone() })
+            Some(PortWarning { port, app_id: app.id, holder: holder.clone() })
         })
         .collect()
 }
@@ -114,28 +100,21 @@ pub enum ListenerOwner {
     /// A process of a Run appd started.
     #[serde(rename_all = "camelCase")]
     Run {
-        service_id: Id,
+        app_id: Id,
         run_id: Id,
-    },
-    /// Not started by appd, but its working directory is inside the Project's folder.
-    #[serde(rename_all = "camelCase")]
-    Project {
-        project_id: Id,
     },
     Unmanaged,
 }
 
 /// What kind of program a Listener is, so development servers can be told
-/// apart from the apps and system services that also listen on ports.
+/// apart from the apps and system apps that also listen on ports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum ListenerKind {
     /// A development server or tool: anything not recognised as below, and
-    /// always a Listener of a Run or inside a Project.
+    /// always a Listener of a Run.
     Development,
-    /// Docker's backend, which listens on the ports of running containers.
-    Docker,
     /// A desktop app (or a helper inside one).
     App,
     /// Part of the operating system.
@@ -150,10 +129,7 @@ impl ListenerKind {
         let path = executable_path.unwrap_or_default();
         let file_name = path.rsplit(['/', '\\']).next().unwrap_or_default();
         if cfg!(windows) {
-            if file_name.to_lowercase().starts_with("com.docker.") {
-                return ListenerKind::Docker;
-            }
-            // Services and session 0, and Windows' own programs (WSL's port relay included).
+            // Apps and session 0, and Windows' own programs (WSL's port relay included).
             let windows_folder = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
             if launchd_label.is_some()
                 || path.to_lowercase().starts_with(&format!("{}\\", windows_folder.to_lowercase()))
@@ -162,9 +138,6 @@ impl ListenerKind {
                 return ListenerKind::System;
             }
         } else if cfg!(target_os = "macos") {
-            if path.contains("/Docker.app/") && file_name.starts_with("com.docker.") {
-                return ListenerKind::Docker;
-            }
             let system_folders = ["/System/", "/usr/libexec/", "/usr/sbin/", "/sbin/", "/Library/Apple/"];
             if system_folders.iter().any(|folder| path.starts_with(folder))
                 || launchd_label.is_some_and(|label| label.starts_with("com.apple."))
@@ -178,10 +151,6 @@ impl ListenerKind {
                 return ListenerKind::App;
             }
         } else {
-            // Docker Desktop's backend, or rootless Docker publishing a container's port.
-            if file_name.starts_with("com.docker.") || ["docker-proxy", "rootlesskit"].contains(&file_name) {
-                return ListenerKind::Docker;
-            }
             let system_folders = ["/usr/sbin/", "/sbin/", "/usr/libexec/", "/usr/lib/systemd/", "/lib/systemd/"];
             if system_folders.iter().any(|folder| path.starts_with(folder)) {
                 return ListenerKind::System;
@@ -408,7 +377,6 @@ mod tests {
                 Development,
             ),
             ("/usr/bin/nc", None, Development),
-            ("/Applications/Docker.app/Contents/MacOS/com.docker.backend", None, Docker),
             ("/Applications/Spotify.app/Contents/MacOS/Spotify", Some("application.com.spotify.client.1.2"), App),
             (
                 "/Applications/Cursor.app/Contents/Frameworks/Cursor Helper (Plugin).app/Contents/MacOS/Cursor Helper (Plugin)",
@@ -416,7 +384,7 @@ mod tests {
                 App,
             ),
             (
-                "/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+                "/System/Library/CoreApps/ControlCenter.app/Contents/MacOS/ControlCenter",
                 Some("com.apple.controlcenter"),
                 System,
             ),
@@ -433,8 +401,6 @@ mod tests {
         for (path, expected) in [
             ("/home/dev/.nvm/versions/node/v22.1.0/bin/node", Development),
             ("/usr/bin/python3.12", Development),
-            ("/opt/docker-desktop/bin/com.docker.backend", Docker),
-            ("/usr/bin/rootlesskit", Docker),
             ("/usr/sbin/cupsd", System),
             ("/usr/lib/systemd/systemd-resolved", System),
             ("/snap/spotify/80/usr/share/spotify/spotify", App),
@@ -445,12 +411,11 @@ mod tests {
 
     #[test]
     #[cfg(windows)]
-    fn tells_development_servers_from_docker_and_windows() {
+    fn tells_development_servers_from_apps_and_windows() {
         use ListenerKind::*;
         for (path, label, expected) in [
             (r"C:\Program Files\nodejs\node.exe", None, Development),
             (r"C:\Users\dev\AppData\Local\Programs\Python\Python313\python.exe", None, Development),
-            (r"C:\Program Files\Docker\Docker\resources\com.docker.backend.exe", None, Docker),
             (r"C:\Windows\System32\svchost.exe", Some("Dnscache"), System),
             (r"C:\WINDOWS\system32\lsass.exe", None, System),
             (r"C:\Program Files\WSL\wslrelay.exe", None, System),
@@ -461,11 +426,9 @@ mod tests {
     }
 
     #[test]
-    fn a_listener_of_a_run_or_a_project_is_always_development() {
+    fn a_listener_of_a_run_is_always_development() {
         let app = Some("/Applications/Some.app/Contents/MacOS/Some");
-        let project = ListenerOwner::Project { project_id: Id::new() };
-        let run = ListenerOwner::Run { service_id: Id::new(), run_id: Id::new() };
-        assert_eq!(ListenerKind::of(app, None, project), ListenerKind::Development);
+        let run = ListenerOwner::Run { app_id: Id::new(), run_id: Id::new() };
         assert_eq!(ListenerKind::of(app, None, run), ListenerKind::Development);
     }
 
@@ -495,28 +458,33 @@ mod tests {
         job.launchd_label = Some("homebrew.mxcl.postgresql".into());
         assert!(matches!(job.reason_not_stoppable(), Some(AppdError::ListenerIsLaunchdJob { .. })));
 
-        let docker = listener(ListenerOwner::Unmanaged, ListenerKind::Docker, &[1]);
-        assert_eq!(docker.reason_not_stoppable(), Some(AppdError::ListenerIsDocker));
-
         let server = listener(ListenerOwner::Unmanaged, ListenerKind::Development, &[1]);
         assert_eq!(server.reason_not_stoppable(), None);
     }
 
     #[test]
     fn describes_who_a_listener_belongs_to() {
-        let projects = [Project::with_services("My SaaS", &[("API", None)])];
-        let (project_id, service_id) = (projects[0].id, projects[0].services[0].id);
-        let describe = |owner, kind| listener(owner, kind, &[1]).owner_description(&projects);
+        let apps = [crate::App {
+            id: Id::new(),
+            key: crate::Key::new("api").unwrap(),
+            execution_target: Default::default(),
+            sort_order: 0,
+            working_directory: String::new(),
+            command_line: String::new(),
+            environment: Default::default(),
+            secret_names: Vec::new(),
+            dependencies: Vec::new(),
+            is_excluded_from_start_all: false,
+            port: None,
+            run_before: None,
+            restart_time: None,
+        }];
+        let app_id = apps[0].id;
+        let describe = |owner, kind| listener(owner, kind, &[1]).owner_description(&apps);
         use ListenerKind::*;
 
-        assert_eq!(describe(ListenerOwner::Run { service_id, run_id: Id::new() }, Development), "my-saas › api");
-        assert_eq!(
-            describe(ListenerOwner::Run { service_id: Id::new(), run_id: Id::new() }, Development),
-            "A removed service"
-        );
-        assert_eq!(describe(ListenerOwner::Project { project_id }, Development), "In my-saas");
-        assert_eq!(describe(ListenerOwner::Project { project_id: Id::new() }, Development), "In a removed project");
-        assert_eq!(describe(ListenerOwner::Unmanaged, Docker), "Docker");
+        assert_eq!(describe(ListenerOwner::Run { app_id, run_id: Id::new() }, Development), "api");
+        assert_eq!(describe(ListenerOwner::Run { app_id: Id::new(), run_id: Id::new() }, Development), "A removed app");
         assert_eq!(describe(ListenerOwner::Unmanaged, Development), "Unmanaged");
         let system = if cfg!(target_os = "macos") { "macOS" } else { "System" };
         assert_eq!(describe(ListenerOwner::Unmanaged, System), system);
@@ -524,26 +492,38 @@ mod tests {
 
     #[test]
     fn warns_about_ports_unmanaged_listeners_hold() {
-        let projects =
-            [Project::with_services("My SaaS", &[("API", Some(4000)), ("Web", Some(3000)), ("Worker", None)])];
-        let (api, web) = (projects[0].services[0].id, projects[0].services[1].id);
+        let new_app = |key: &str, port: Option<u16>| crate::App {
+            id: Id::new(),
+            key: crate::Key::new(key).unwrap(),
+            execution_target: Default::default(),
+            sort_order: 0,
+            working_directory: String::new(),
+            command_line: String::new(),
+            environment: Default::default(),
+            secret_names: Vec::new(),
+            dependencies: Vec::new(),
+            is_excluded_from_start_all: false,
+            port,
+            run_before: None,
+            restart_time: None,
+        };
+        let apps = [new_app("api", Some(4000)), new_app("web", Some(3000)), new_app("worker", None)];
+        let (api, web) = (apps[0].id, apps[1].id);
         let held = listener(ListenerOwner::Unmanaged, ListenerKind::Development, &[3000, 4000]);
-        let ours =
-            listener(ListenerOwner::Run { service_id: api, run_id: Id::new() }, ListenerKind::Development, &[4000]);
+        let ours = listener(ListenerOwner::Run { app_id: api, run_id: Id::new() }, ListenerKind::Development, &[4000]);
 
-        let warnings = port_warnings(&projects, &[], &[ours.clone(), held.clone()]);
-        let found: Vec<_> = warnings.iter().map(|warning| (warning.service_id, warning.port)).collect();
+        let warnings = port_warnings(&apps, &[], &[ours.clone(), held.clone()]);
+        let found: Vec<_> = warnings.iter().map(|warning| (warning.app_id, warning.port)).collect();
         assert_eq!(found, [(api, 4000), (web, 3000)]);
         assert!(warnings.iter().all(|warning| warning.holder == held));
 
-        // An active Service's own Run explains it.
-        let mut running = ServiceStatus::never_run(web);
-        running.state = crate::ServiceState::Running;
-        let warnings = port_warnings(&projects, &[running], &[held]);
-        assert_eq!(warnings.iter().map(|warning| warning.service_id).collect::<Vec<_>>(), [api]);
-        assert!(port_warnings(&projects, &[], &[ours]).is_empty());
+        // An active App's own Run explains it.
+        let mut running = AppStatus::never_run(web);
+        running.state = crate::AppRunState::Running;
+        let warnings = port_warnings(&apps, &[running], &[held]);
+        assert_eq!(warnings.iter().map(|warning| warning.app_id).collect::<Vec<_>>(), [api]);
+        assert!(port_warnings(&apps, &[], &[ours]).is_empty());
     }
-
     /// Real processes on Windows: Python scripts, as `tests/process_tree_windows.rs` uses.
     #[cfg(windows)]
     mod windows {
@@ -643,7 +623,7 @@ time.sleep(1000)
         }
 
         #[test]
-        fn knows_the_windows_services() {
+        fn knows_the_windows_apps() {
             let (_, jobs) = scan();
             // Every Windows has its RPC endpoint mapper running.
             assert!(jobs.values().any(|label| label.split(", ").any(|name| name == "RpcSs")), "{jobs:?}");

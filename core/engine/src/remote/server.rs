@@ -1,4 +1,4 @@
-//! The core's side: a Service manager, logs and Run records on this
+//! The core's side: an App manager, logs and Run records on this
 //! machine, driven by the requests of each connection to it: the one app
 //! on a pipe or socket, or every client of the shared core.
 
@@ -16,8 +16,7 @@ use tokio::task::JoinHandle;
 
 use super::{Call, Client, Hello, Message, Request};
 use crate::{
-    AppdError, Id, LogStore, ProjectLibrary, ProjectScanner, RunRegistry, ServiceEvent, ServiceManager,
-    ServiceManagerOptions, StopPolicy,
+    AppEvent, AppLibrary, AppManager, AppManagerOptions, AppScanner, AppdError, Id, LogStore, RunRegistry, StopPolicy,
 };
 
 /// How often log lines cross, at most: once per frame.
@@ -30,10 +29,10 @@ const LAST_MESSAGES_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// What every connection shares.
 pub(crate) struct Core {
-    library: Arc<ProjectLibrary>,
+    library: Arc<AppLibrary>,
     logs: Arc<LogStore>,
     runs: Arc<RunRegistry>,
-    manager: ServiceManager,
+    manager: AppManager,
     stop_policy: StopPolicy,
     connections: Mutex<Connections>,
     /// A client asked it to exit once none is connected (`Request::Retire`).
@@ -46,8 +45,8 @@ struct Connections {
     clients: HashMap<u64, Client>,
     /// How to tell each connection something, such as another client's save.
     outputs: HashMap<u64, mpsc::UnboundedSender<Message>>,
-    /// The connections that need each Service's Run: the one that started
-    /// it, and those that started a Service depending on it.
+    /// The connections that need each App's Run: the one that started
+    /// it, and those that started an App depending on it.
     holders: HashMap<Id, HashSet<u64>>,
 }
 
@@ -56,16 +55,16 @@ struct Connection {
     core: Arc<Core>,
     id: u64,
     output: mpsc::UnboundedSender<Message>,
-    /// The Service manager's events not sent yet. Every reply sends them
+    /// The App manager's events not sent yet. Every reply sends them
     /// first, so the client has a call's events by the time it has its reply.
-    events: Mutex<Option<mpsc::UnboundedReceiver<ServiceEvent>>>,
+    events: Mutex<Option<mpsc::UnboundedReceiver<AppEvent>>>,
     log_streams: Mutex<HashMap<u64, JoinHandle<()>>>,
 }
 
 /// Answers the requests on `input` until it closes, then stops every Run.
-/// Runs' logs and records are kept under `storage_root`; Projects only in
+/// Runs' logs and records are kept under `storage_root`; Apps only in
 /// memory. Needs a multi-threaded tokio runtime.
-pub async fn serve<R, W>(input: R, output: W, storage_root: &Path, options: ServiceManagerOptions)
+pub async fn serve<R, W>(input: R, output: W, storage_root: &Path, options: AppManagerOptions)
 where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
@@ -74,12 +73,12 @@ where
 }
 
 impl Core {
-    pub(crate) fn new(storage_root: &Path, options: ServiceManagerOptions) -> Arc<Core> {
-        let library = Arc::new(ProjectLibrary::mirror());
+    pub(crate) fn new(storage_root: &Path, options: AppManagerOptions) -> Arc<Core> {
+        let library = Arc::new(AppLibrary::mirror());
         let logs = Arc::new(LogStore::new(storage_root));
         let runs = Arc::new(RunRegistry::new(storage_root));
         let stop_policy = options.stop_policy;
-        let manager = ServiceManager::new(library.clone(), logs.clone(), runs.clone(), options);
+        let manager = AppManager::new(library.clone(), logs.clone(), runs.clone(), options);
         Arc::new(Core {
             library,
             logs,
@@ -187,27 +186,27 @@ impl Core {
         let (statuses, _) = self.manager.subscribe();
         let mut stops = tokio::task::JoinSet::new();
         for status in statuses.into_values() {
-            if status.state.is_active() && !held.contains(&status.service_id) {
+            if status.state.is_active() && !held.contains(&status.app_id) {
                 let manager = self.manager.clone();
                 stops.spawn(async move {
-                    let _ = manager.stop(status.service_id, origin).await;
+                    let _ = manager.stop(status.app_id, origin).await;
                 });
             }
         }
         stops.join_all().await;
     }
 
-    /// Records that `connection` needs `service_ids` and their Dependencies.
-    fn hold(&self, connection: u64, service_ids: Vec<Id>, is_new_run: bool) {
-        let service_ids = self.with_dependencies(service_ids);
+    /// Records that `connection` needs `app_ids` and their Dependencies.
+    fn hold(&self, connection: u64, app_ids: Vec<Id>, is_new_run: bool) {
+        let app_ids = self.with_dependencies(app_ids);
         let mut connections = self.connections();
         // A request still running when its connection closed holds nothing.
         if !connections.clients.contains_key(&connection) {
             return;
         }
-        for (index, service_id) in service_ids.into_iter().enumerate() {
-            let holders = connections.holders.entry(service_id).or_default();
-            // A restarted Service's new Run is its restarter's alone.
+        for (index, app_id) in app_ids.into_iter().enumerate() {
+            let holders = connections.holders.entry(app_id).or_default();
+            // A restarted App's new Run is its restarter's alone.
             if is_new_run && index == 0 {
                 holders.clear();
             }
@@ -216,27 +215,27 @@ impl Core {
     }
 
     /// Stopped Runs are needed by nobody; the next start says who needs it.
-    fn release_services(&self, service_ids: impl IntoIterator<Item = Id>) {
+    fn release_apps(&self, app_ids: impl IntoIterator<Item = Id>) {
         let mut connections = self.connections();
-        for service_id in service_ids {
-            connections.holders.remove(&service_id);
+        for app_id in app_ids {
+            connections.holders.remove(&app_id);
         }
     }
 
-    /// `service_ids`, first, then every Service they depend on, directly or not.
-    fn with_dependencies(&self, mut service_ids: Vec<Id>) -> Vec<Id> {
+    /// `app_ids`, first, then every App they depend on, directly or not.
+    fn with_dependencies(&self, mut app_ids: Vec<Id>) -> Vec<Id> {
         let mut index = 0;
-        while index < service_ids.len() {
-            if let Ok((_, service)) = self.library.service(service_ids[index]) {
-                for dependency in service.dependencies {
-                    if !service_ids.contains(&dependency) {
-                        service_ids.push(dependency);
+        while index < app_ids.len() {
+            if let Ok(app) = self.library.app(app_ids[index]) {
+                for dependency in app.dependencies {
+                    if !app_ids.contains(&dependency) {
+                        app_ids.push(dependency);
                     }
                 }
             }
             index += 1;
         }
-        service_ids
+        app_ids
     }
 }
 
@@ -273,43 +272,44 @@ impl Connection {
                 core.connections().clients.insert(self.id, client);
                 done()
             }
-            Request::SetProjects { projects } => {
-                core.library.replace_projects(projects, self.client().origin());
+            Request::SetLibrary { snapshot } => {
+                core.library.replace_library(snapshot, self.client().origin());
                 done()
             }
-            Request::ProjectsSaved { origin } => {
+            Request::LibrarySaved { origin } => {
                 let connections = core.connections();
                 for (id, output) in &connections.outputs {
                     if *id != self.id {
-                        let _ = output.send(Message::ProjectsSaved { origin });
+                        let _ = output.send(Message::LibrarySaved { origin });
                     }
                 }
                 done()
             }
-            Request::Start { service_id, on_port, origin } => {
+            Request::Start { app_id, on_port, origin } => {
                 // Held before it starts, so a disconnect meanwhile stops it.
-                core.hold(self.id, vec![service_id], false);
-                value(manager.start(service_id, on_port, origin).await?)
+                core.hold(self.id, vec![app_id], false);
+                value(manager.start(app_id, on_port, origin).await?)
             }
-            Request::Stop { service_id, origin } => {
-                let status = manager.stop(service_id, origin).await?;
-                core.release_services([service_id]);
+            Request::Stop { app_id, origin } => {
+                let status = manager.stop(app_id, origin).await?;
+                core.release_apps([app_id]);
                 value(status)
             }
-            Request::Restart { service_id, origin } => {
-                core.hold(self.id, vec![service_id], true);
-                value(manager.restart(service_id, origin).await?)
+            Request::Restart { app_id, origin } => {
+                core.hold(self.id, vec![app_id], true);
+                value(manager.restart(app_id, origin).await?)
             }
-            Request::StartAll { project_id, origin } => {
-                let project = core.library.project(project_id)?;
-                let included = project.services.iter().filter(|service| !service.is_excluded_from_start_all);
-                core.hold(self.id, included.map(|service| service.id).collect(), false);
-                value(manager.start_all(project_id, origin).await?)
+            Request::StartAll { origin } => {
+                let apps = core.library.apps();
+                let included: Vec<Id> =
+                    apps.iter().filter(|app| !app.is_excluded_from_start_all).map(|app| app.id).collect();
+                core.hold(self.id, included, false);
+                value(manager.start_all(origin).await?)
             }
-            Request::StopAll { project_id, origin } => {
-                let project = core.library.project(project_id)?;
-                manager.stop_all(project_id, origin).await?;
-                core.release_services(project.services.iter().map(|service| service.id));
+            Request::StopAll { origin } => {
+                let apps = core.library.apps();
+                manager.stop_all(origin).await?;
+                core.release_apps(apps.iter().map(|app| app.id));
                 done()
             }
             Request::StopEveryRun { origin } => {
@@ -327,8 +327,8 @@ impl Connection {
             }
             Request::Listeners => value(manager.listeners().await),
             Request::StopListener { listener, origin } => value(manager.stop_listener(&listener, origin).await?),
-            Request::RunStats { service_id, previous } => value(manager.run_stats(service_id, previous).await?),
-            Request::NextFreePort { service_id } => value(manager.next_free_port(service_id).await?),
+            Request::RunStats { app_id, previous } => value(manager.run_stats(app_id, previous).await?),
+            Request::NextFreePort { app_id } => value(manager.next_free_port(app_id).await?),
             Request::Orphans => value(core.runs.orphans()),
             Request::StopOrphans { orphans } => {
                 core.runs.stop_orphans(&orphans, core.stop_policy).await;
@@ -338,12 +338,12 @@ impl Connection {
                 core.runs.leave_orphans(&orphans);
                 done()
             }
-            Request::RemoveLogs { service_id } => {
-                core.logs.remove_logs(service_id);
+            Request::RemoveLogs { app_id } => {
+                core.logs.remove_logs(app_id);
                 done()
             }
-            Request::ClearBuffer { service_id } => {
-                core.logs.clear_buffer(service_id);
+            Request::ClearBuffer { app_id } => {
+                core.logs.clear_buffer(app_id);
                 done()
             }
             Request::OpenRunLog { stream, run_id } => {
@@ -357,14 +357,12 @@ impl Connection {
                 );
                 value(lines)
             }
-            Request::OpenServicesLog { stream, service_ids } => {
-                let (lines, receiver) = core.logs.subscribe_to_services(service_ids);
+            Request::OpenAppsLog { stream, app_ids } => {
+                let (lines, receiver) = core.logs.subscribe_to_apps(app_ids);
                 let output = self.output.clone();
                 self.open_stream(
                     stream,
-                    forward_batches(receiver, move |lines, _| {
-                        output.send(Message::ServicesLog { stream, lines }).is_ok()
-                    }),
+                    forward_batches(receiver, move |lines, _| output.send(Message::AppsLog { stream, lines }).is_ok()),
                 );
                 value(lines)
             }
@@ -375,11 +373,7 @@ impl Connection {
                 done()
             }
             Request::ScanFolder { path } => {
-                let scan = tokio::task::spawn_blocking(move || ProjectScanner::default().scan_folder(&path));
-                value(scan.await.unwrap_or_default())
-            }
-            Request::ScanProject { project } => {
-                let scan = tokio::task::spawn_blocking(move || ProjectScanner::default().scan_project(&project));
+                let scan = tokio::task::spawn_blocking(move || AppScanner::default().scan_folder(&path));
                 value(scan.await.unwrap_or_default())
             }
         }

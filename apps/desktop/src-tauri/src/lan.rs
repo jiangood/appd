@@ -25,7 +25,7 @@ use tokio::sync::{mpsc, oneshot};
 use crate::AppState;
 use crate::bridge::{CommandError, CommandResult, CoreEvent};
 use crate::desktop::{Folder, FolderApp};
-use crate::editors::{ImportChoice, ProfileEdit, ServiceEdit, SuggestionEdit, VariableEdit};
+use crate::editors::{AppEdit, ProfileEdit, SuggestionEdit, VariableEdit};
 use crate::logs::{LogBatch, LogSource};
 use crate::settings::{ServerConfig, Settings};
 
@@ -375,55 +375,43 @@ fn to_remote<T: Serialize>(result: CommandResult<T>) -> RemoteResult {
 async fn handle_call(app: &AppHandle, connection_id: u64, command: &str, args: Value) -> RemoteResult {
     let state = app.state::<AppState>();
     match command {
-        "start_service" => {
-            let a: ServiceStartArgs = match parse(args) {
+        "start_app" => {
+            let a: AppStartArgs = match parse(args) {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            to_remote(crate::services::start_service(state, a.service_id, a.port).await)
+            to_remote(crate::apps::start_app(state, a.app_id, a.port).await)
         }
-        "stop_service" => {
-            let a: ServiceIdArgs = match parse(args) {
+        "stop_app" => {
+            let a: AppIdArgs = match parse(args) {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            let result = crate::services::stop_service(state, a.service_id).await;
+            let result = crate::apps::stop_app(state, a.app_id).await;
             to_remote(result)
         }
-        "restart_service" => {
-            let a: ServiceIdArgs = match parse(args) {
+        "restart_app" => {
+            let a: AppIdArgs = match parse(args) {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            to_remote(crate::services::restart_service(state, a.service_id).await)
+            to_remote(crate::apps::restart_app(state, a.app_id).await)
         }
         "stop_holder_and_start" => {
             let a: StopHolderArgs = match parse(args) {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            to_remote(crate::services::stop_holder_and_start(state, a.service_id, a.holder).await)
+            to_remote(crate::apps::stop_holder_and_start(state, a.app_id, a.holder).await)
         }
-        "start_all" => {
-            let a: ProjectIdArgs = match parse(args) {
-                Ok(a) => a,
-                Err(e) => return e,
-            };
-            to_remote(crate::services::start_all(state, a.project_id).await)
-        }
-        "stop_all" => {
-            let a: ProjectIdArgs = match parse(args) {
-                Ok(a) => a,
-                Err(e) => return e,
-            };
-            to_remote(crate::services::stop_all(state, a.project_id).await)
-        }
+        "start_all" => to_remote(crate::apps::start_all(state).await),
+        "stop_all" => to_remote(crate::apps::stop_all(state).await),
         "run_stats" => {
             let a: RunStatsArgs = match parse(args) {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            to_remote(crate::services::run_stats(state, a.service_id, a.previous).await)
+            to_remote(crate::apps::run_stats(state, a.app_id, a.previous).await)
         }
         "listeners" => to_remote(crate::listeners::listeners(state).await),
         "stop_listener" => {
@@ -440,75 +428,47 @@ async fn handle_call(app: &AppHandle, connection_id: u64, command: &str, args: V
             };
             to_remote(crate::desktop::open_folder(state, a.folder, a.app).await)
         }
-        "suggested_project_key" => {
-            let a: SuggestedProjectArgs = match parse(args) {
+        "suggested_app_key" => {
+            let a: SuggestedAppArgs = match parse(args) {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            to_remote(crate::editors::suggested_project_key(state, a.name, a.excluding).await)
+            to_remote(crate::editors::suggested_app_key(state, a.name, a.excluding).await)
         }
-        "suggested_service_key" => {
-            let a: SuggestedServiceArgs = match parse(args) {
+        "add_app" => {
+            let a: AddAppArgs = match parse(args) {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            to_remote(crate::editors::suggested_service_key(state, a.project_id, a.name, a.excluding).await)
+            to_remote(crate::editors::add_app(state, a.app).await)
         }
-        "add_project" => {
-            let a: AddProjectArgs = match parse(args) {
+        "edit_app" => {
+            let a: EditAppArgs = match parse(args) {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            to_remote(crate::editors::add_project(state, a.name, a.services).await)
+            to_remote(crate::editors::edit_app(state, a.app_id, a.app).await)
         }
-        "edit_project" => {
-            let a: EditProjectArgs = match parse(args) {
+        "add_apps" => {
+            let a: AddAppsArgs = match parse(args) {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            to_remote(crate::editors::edit_project(state, a.project_id, a.name).await)
+            to_remote(crate::editors::add_apps(state, a.apps).await)
         }
-        "remove_project" => {
-            let a: ProjectIdArgs = match parse(args) {
+        "remove_app" => {
+            let a: AppIdArgs = match parse(args) {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            to_remote(crate::editors::remove_project(state, a.project_id).await)
+            to_remote(crate::editors::remove_app(state, a.app_id).await)
         }
-        "add_service" => {
-            let a: AddServiceArgs = match parse(args) {
+        "app_relations" => {
+            let a: AppIdArgs = match parse(args) {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            to_remote(crate::editors::add_service(state, a.project_id, a.service).await)
-        }
-        "edit_service" => {
-            let a: EditServiceArgs = match parse(args) {
-                Ok(a) => a,
-                Err(e) => return e,
-            };
-            to_remote(crate::editors::edit_service(state, a.service_id, a.service).await)
-        }
-        "add_services" => {
-            let a: AddServicesArgs = match parse(args) {
-                Ok(a) => a,
-                Err(e) => return e,
-            };
-            to_remote(crate::editors::add_services(state, a.project_id, a.services).await)
-        }
-        "remove_service" => {
-            let a: ServiceIdArgs = match parse(args) {
-                Ok(a) => a,
-                Err(e) => return e,
-            };
-            to_remote(crate::editors::remove_service(state, a.service_id).await)
-        }
-        "service_relations" => {
-            let a: ServiceIdArgs = match parse(args) {
-                Ok(a) => a,
-                Err(e) => return e,
-            };
-            to_remote(crate::editors::service_relations(state, a.service_id).await)
+            to_remote(crate::editors::app_relations(state, a.app_id).await)
         }
         "scan_folder" => {
             let a: ScanFolderArgs = match parse(args) {
@@ -517,71 +477,30 @@ async fn handle_call(app: &AppHandle, connection_id: u64, command: &str, args: V
             };
             to_remote(crate::editors::scan_folder(state, a.path).await)
         }
-        "scan_project" => {
-            let a: ProjectIdArgs = match parse(args) {
-                Ok(a) => a,
-                Err(e) => return e,
-            };
-            to_remote(crate::editors::scan_project(state, a.project_id).await)
-        }
         "save_environment" => {
             let a: SaveEnvironmentArgs = match parse(args) {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            to_remote(crate::editors::save_environment(state, a.project_id, a.variables, a.profiles, a.active).await)
+            to_remote(crate::editors::save_environment(state, a.variables, a.profiles, a.active).await)
         }
         "set_active_profile" => {
             let a: SetActiveProfileArgs = match parse(args) {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            to_remote(crate::editors::set_active_profile(state, a.project_id, a.profile_id).await)
+            to_remote(crate::editors::set_active_profile(state, a.profile_id).await)
         }
-        "read_project_file_text" => {
-            let a: ReadProjectFileTextArgs = match parse(args) {
+        "export_config" => {
+            let result = engine::export_config_text(&state.storage_root).map_err(CommandError::from);
+            to_remote(result)
+        }
+        "import_config_text" => {
+            let a: ImportConfigArgs = match parse(args) {
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            let result = match state.core() {
-                Ok(core) => crate::editors::preview_text(core, &a.text, a.file_name),
-                Err(error) => Err(CommandError::from(error)),
-            };
-            to_remote(result)
-        }
-        "import_project_text" => {
-            let a: ImportProjectTextArgs = match parse(args) {
-                Ok(a) => a,
-                Err(e) => return e,
-            };
-            let result = match state.core() {
-                Ok(core) => crate::editors::import_text(core, &a.text, a.file_name, a.choice).await,
-                Err(error) => Err(CommandError::from(error)),
-            };
-            to_remote(result)
-        }
-        "export_project" => {
-            let a: ProjectIdArgs = match parse(args) {
-                Ok(a) => a,
-                Err(e) => return e,
-            };
-            let result = match state.core() {
-                Ok(core) => crate::editors::export_text(core, a.project_id),
-                Err(error) => Err(CommandError::from(error)),
-            };
-            to_remote(result)
-        }
-        "project_name" => {
-            let a: ProjectIdArgs = match parse(args) {
-                Ok(a) => a,
-                Err(e) => return e,
-            };
-            let result = state
-                .core()
-                .and_then(|core| core.library.project(a.project_id))
-                .map(|project| project.name.to_string())
-                .map_err(CommandError::from);
-            to_remote(result)
+            to_remote(crate::editors::import_config_local(&state, &a.text).await)
         }
         "launch_checks" => to_remote(crate::launch::launch_checks(state).await),
         "dismiss_unreadable_files" => {
@@ -598,7 +517,7 @@ async fn handle_call(app: &AppHandle, connection_id: u64, command: &str, args: V
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            to_remote(crate::logs::clear_logs(state, a.service_ids).await)
+            to_remote(crate::logs::clear_logs(state, a.app_ids).await)
         }
         "fs_places" => to_remote::<Vec<crate::files::FilePlace>>(Ok(crate::files::places(&state))),
         "fs_list" => {
@@ -672,26 +591,22 @@ async fn handle_call(app: &AppHandle, connection_id: u64, command: &str, args: V
 }
 
 #[derive(Deserialize)]
-struct ServiceStartArgs {
-    service_id: Id,
+struct AppStartArgs {
+    app_id: Id,
     port: Option<u16>,
 }
 #[derive(Deserialize)]
-struct ServiceIdArgs {
-    service_id: Id,
-}
-#[derive(Deserialize)]
-struct ProjectIdArgs {
-    project_id: Id,
+struct AppIdArgs {
+    app_id: Id,
 }
 #[derive(Deserialize)]
 struct StopHolderArgs {
-    service_id: Id,
+    app_id: Id,
     holder: Listener,
 }
 #[derive(Deserialize)]
 struct RunStatsArgs {
-    service_id: Id,
+    app_id: Id,
     previous: Option<RunStats>,
 }
 #[derive(Deserialize)]
@@ -705,40 +620,22 @@ struct OpenFolderArgs {
     app: FolderApp,
 }
 #[derive(Deserialize)]
-struct SuggestedProjectArgs {
+struct SuggestedAppArgs {
     name: String,
     excluding: Option<Id>,
 }
 #[derive(Deserialize)]
-struct SuggestedServiceArgs {
-    project_id: Id,
-    name: String,
-    excluding: Option<Id>,
+struct AddAppArgs {
+    app: AppEdit,
 }
 #[derive(Deserialize)]
-struct AddProjectArgs {
-    name: String,
-    services: Vec<SuggestionEdit>,
+struct EditAppArgs {
+    app_id: Id,
+    app: AppEdit,
 }
 #[derive(Deserialize)]
-struct EditProjectArgs {
-    project_id: Id,
-    name: String,
-}
-#[derive(Deserialize)]
-struct AddServiceArgs {
-    project_id: Id,
-    service: ServiceEdit,
-}
-#[derive(Deserialize)]
-struct EditServiceArgs {
-    service_id: Id,
-    service: ServiceEdit,
-}
-#[derive(Deserialize)]
-struct AddServicesArgs {
-    project_id: Id,
-    services: Vec<SuggestionEdit>,
+struct AddAppsArgs {
+    apps: Vec<SuggestionEdit>,
 }
 #[derive(Deserialize)]
 struct ScanFolderArgs {
@@ -746,26 +643,17 @@ struct ScanFolderArgs {
 }
 #[derive(Deserialize)]
 struct SaveEnvironmentArgs {
-    project_id: Id,
     variables: Vec<VariableEdit>,
     profiles: Vec<ProfileEdit>,
     active: Option<u32>,
 }
 #[derive(Deserialize)]
 struct SetActiveProfileArgs {
-    project_id: Id,
     profile_id: Option<Id>,
 }
 #[derive(Deserialize)]
-struct ReadProjectFileTextArgs {
-    file_name: String,
+struct ImportConfigArgs {
     text: String,
-}
-#[derive(Deserialize)]
-struct ImportProjectTextArgs {
-    file_name: String,
-    text: String,
-    choice: Option<ImportChoice>,
 }
 #[derive(Deserialize)]
 struct RevealArgs {
@@ -773,7 +661,7 @@ struct RevealArgs {
 }
 #[derive(Deserialize)]
 struct ClearLogsArgs {
-    service_ids: Vec<Id>,
+    app_ids: Vec<Id>,
 }
 #[derive(Deserialize)]
 struct FsPathArgs {

@@ -1,4 +1,4 @@
-//! Run output: a bounded in-memory buffer of each Service's latest Run for
+//! Run output: a bounded in-memory buffer of each App's latest Run for
 //! the viewer, and a file per Run at `<root>/logs/<SERVICE-ID>/<RUN-ID>.log`.
 //!
 //! Each file line is `<ISO 8601 timestamp> <stdout|stderr|localhost> <text>`,
@@ -14,7 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 
 use crate::Id;
-use crate::output::{OutputChannel, OutputLine, ServiceOutputLine};
+use crate::output::{AppOutputLine, OutputChannel, OutputLine};
 
 /// A bounded, in-memory buffer of a Run's most recent output lines.
 #[derive(Clone, Debug)]
@@ -69,31 +69,31 @@ impl LogBuffer {
     }
 }
 
-/// Keeps Run output. The last `retained_runs_per_service` files are kept per
-/// Service; a file rotates into a `.log.1` backup so the pair stays within
+/// Keeps Run output. The last `retained_runs_per_app` files are kept per
+/// App; a file rotates into a `.log.1` backup so the pair stays within
 /// `max_file_size`.
 pub struct LogStore {
     logs_directory: PathBuf,
     max_lines_per_run: usize,
     max_file_size: usize,
-    retained_runs_per_service: usize,
+    retained_runs_per_app: usize,
     state: Mutex<State>,
 }
 
 #[derive(Default)]
 struct State {
     buffers: HashMap<Id, LogBuffer>,
-    latest_run_of_service: HashMap<Id, Id>,
+    latest_run_of_app: HashMap<Id, Id>,
     files: HashMap<Id, LogFile>,
     file_paths: HashMap<Id, PathBuf>,
-    service_of_run: HashMap<Id, Id>,
+    app_of_run: HashMap<Id, Id>,
     run_subscribers: HashMap<Id, Vec<mpsc::UnboundedSender<OutputLine>>>,
-    service_subscribers: Vec<ServiceSubscriber>,
+    app_subscribers: Vec<AppSubscriber>,
 }
 
-struct ServiceSubscriber {
-    service_ids: HashSet<Id>,
-    sender: mpsc::UnboundedSender<ServiceOutputLine>,
+struct AppSubscriber {
+    app_ids: HashSet<Id>,
+    sender: mpsc::UnboundedSender<AppOutputLine>,
 }
 
 impl LogStore {
@@ -114,13 +114,13 @@ impl LogStore {
         root: &Path,
         max_lines_per_run: usize,
         max_file_size: usize,
-        retained_runs_per_service: usize,
+        retained_runs_per_app: usize,
     ) -> LogStore {
         LogStore {
             logs_directory: root.join("logs"),
             max_lines_per_run,
             max_file_size,
-            retained_runs_per_service,
+            retained_runs_per_app,
             state: Mutex::new(State::default()),
         }
     }
@@ -132,7 +132,7 @@ impl LogStore {
     // MARK: Reading
 
     /// The buffered lines of a Run, oldest first. Empty unless it is its
-    /// Service's latest Run.
+    /// App's latest Run.
     pub fn lines(&self, run_id: Id) -> Vec<OutputLine> {
         self.state().buffers.get(&run_id).map(LogBuffer::lines).unwrap_or_default()
     }
@@ -142,15 +142,15 @@ impl LogStore {
     }
 
     /// The last `limit` buffered stdout and stderr lines of a Run, leaving
-    /// out what appd wrote, e.g. for a Failed Service's summary.
+    /// out what appd wrote, e.g. for a Failed App's summary.
     pub fn recent_output(&self, run_id: Id, limit: usize) -> Vec<OutputLine> {
         let lines: Vec<OutputLine> =
             self.lines(run_id).into_iter().filter(|line| line.channel != OutputChannel::Appd).collect();
         lines[lines.len().saturating_sub(limit)..].to_vec()
     }
 
-    pub fn latest_run_id(&self, service_id: Id) -> Option<Id> {
-        self.state().latest_run_of_service.get(&service_id).copied()
+    pub fn latest_run_id(&self, app_id: Id) -> Option<Id> {
+        self.state().latest_run_of_app.get(&app_id).copied()
     }
 
     /// The buffered lines of a Run plus a stream of every line appended after
@@ -166,33 +166,33 @@ impl LogStore {
         (lines, receiver)
     }
 
-    /// The combined stream of several Services: the buffered lines of each
+    /// The combined stream of several Apps: the buffered lines of each
     /// one's latest Run merged by time, plus a stream of every line appended
     /// to any of their Runs after that, including Runs that begin later. The
     /// stream ends when the subscriber drops it.
-    pub fn subscribe_to_services(
+    pub fn subscribe_to_apps(
         &self,
-        service_ids: HashSet<Id>,
-    ) -> (Vec<ServiceOutputLine>, mpsc::UnboundedReceiver<ServiceOutputLine>) {
+        app_ids: HashSet<Id>,
+    ) -> (Vec<AppOutputLine>, mpsc::UnboundedReceiver<AppOutputLine>) {
         let mut state = self.state();
         let (sender, receiver) = mpsc::unbounded_channel();
-        let mut lines: Vec<ServiceOutputLine> = Vec::new();
-        for &service_id in &service_ids {
-            let Some(run_id) = state.latest_run_of_service.get(&service_id) else { continue };
+        let mut lines: Vec<AppOutputLine> = Vec::new();
+        for &app_id in &app_ids {
+            let Some(run_id) = state.latest_run_of_app.get(&app_id) else { continue };
             let buffered = state.buffers.get(run_id).map(LogBuffer::lines).unwrap_or_default();
-            lines.extend(buffered.into_iter().map(|line| ServiceOutputLine { service_id, line }));
+            lines.extend(buffered.into_iter().map(|line| AppOutputLine { app_id, line }));
         }
-        // Stable, so each Service's lines keep their order.
+        // Stable, so each App's lines keep their order.
         lines.sort_by_key(|line| line.line.timestamp);
-        state.service_subscribers.push(ServiceSubscriber { service_ids, sender });
+        state.app_subscribers.push(AppSubscriber { app_ids, sender });
         (lines, receiver)
     }
 
-    /// Empties the in-memory buffer of the Service's latest Run, so viewers
+    /// Empties the in-memory buffer of the App's latest Run, so viewers
     /// start from new output. Its log file is untouched.
-    pub fn clear_buffer(&self, service_id: Id) {
+    pub fn clear_buffer(&self, app_id: Id) {
         let mut state = self.state();
-        if let Some(run_id) = state.latest_run_of_service.get(&service_id).copied()
+        if let Some(run_id) = state.latest_run_of_app.get(&app_id).copied()
             && let Some(buffer) = state.buffers.get_mut(&run_id)
         {
             buffer.clear();
@@ -203,23 +203,23 @@ impl LogStore {
         self.state().file_paths.get(&run_id).cloned()
     }
 
-    /// Deletes a removed Service's log files and buffer. Its Run must have
-    /// ended (removing a Service stops it first).
-    pub fn remove_logs(&self, service_id: Id) {
+    /// Deletes a removed App's log files and buffer. Its Run must have
+    /// ended (removing an App stops it first).
+    pub fn remove_logs(&self, app_id: Id) {
         let mut state = self.state();
-        if let Some(run_id) = state.latest_run_of_service.remove(&service_id) {
+        if let Some(run_id) = state.latest_run_of_app.remove(&app_id) {
             state.buffers.remove(&run_id);
             state.file_paths.remove(&run_id);
         }
-        let _ = fs::remove_dir_all(self.logs_directory.join(service_id.to_string()));
+        let _ = fs::remove_dir_all(self.logs_directory.join(app_id.to_string()));
     }
 
-    /// The lines of the Service's latest Run file, oldest first, read back
+    /// The lines of the App's latest Run file, oldest first, read back
     /// from disk with its rotated backup: what any session, this one or
     /// another (the app, the CLI), last logged for it. Lines that don't parse,
     /// such as one cut by the size cap, are skipped.
-    pub fn stored_lines(&self, service_id: Id) -> Vec<OutputLine> {
-        let directory = self.logs_directory.join(service_id.to_string());
+    pub fn stored_lines(&self, app_id: Id) -> Vec<OutputLine> {
+        let directory = self.logs_directory.join(app_id.to_string());
         let Some(latest) = run_files_newest_first(&directory).into_iter().next() else { return Vec::new() };
         [backup_path(&latest), latest]
             .iter()
@@ -229,20 +229,20 @@ impl LogStore {
     }
 }
 
-// Writing, by the ServiceManager.
+// Writing, by the AppManager.
 impl LogStore {
-    pub(crate) fn begin_run(&self, run_id: Id, service_id: Id) {
+    pub(crate) fn begin_run(&self, run_id: Id, app_id: Id) {
         let mut state = self.state();
-        if let Some(previous) = state.latest_run_of_service.get(&service_id).copied()
+        if let Some(previous) = state.latest_run_of_app.get(&app_id).copied()
             && !state.files.contains_key(&previous)
         {
             state.buffers.remove(&previous);
         }
-        state.latest_run_of_service.insert(service_id, run_id);
-        state.service_of_run.insert(run_id, service_id);
+        state.latest_run_of_app.insert(app_id, run_id);
+        state.app_of_run.insert(run_id, app_id);
         state.buffers.insert(run_id, LogBuffer::new(self.max_lines_per_run));
 
-        let directory = self.logs_directory.join(service_id.to_string());
+        let directory = self.logs_directory.join(app_id.to_string());
         let path = directory.join(format!("{run_id}.log"));
         state.file_paths.insert(run_id, path.clone());
         state.files.insert(run_id, LogFile::open(path, self.max_file_size));
@@ -251,8 +251,8 @@ impl LogStore {
 
     pub(crate) fn append(&self, lines: &[OutputLine], run_id: Id) {
         let mut state = self.state();
-        let State { buffers, files, service_of_run, run_subscribers, service_subscribers, .. } = &mut *state;
-        let (Some(file), Some(&service_id)) = (files.get_mut(&run_id), service_of_run.get(&run_id)) else { return };
+        let State { buffers, files, app_of_run, run_subscribers, app_subscribers, .. } = &mut *state;
+        let (Some(file), Some(&app_id)) = (files.get_mut(&run_id), app_of_run.get(&run_id)) else { return };
         let mut buffer = buffers.get_mut(&run_id);
         for line in lines {
             if let Some(buffer) = buffer.as_deref_mut() {
@@ -262,9 +262,9 @@ impl LogStore {
             if let Some(subscribers) = run_subscribers.get_mut(&run_id) {
                 subscribers.retain(|subscriber| subscriber.send(line.clone()).is_ok());
             }
-            service_subscribers.retain(|subscriber| {
-                !subscriber.service_ids.contains(&service_id)
-                    || subscriber.sender.send(ServiceOutputLine { service_id, line: line.clone() }).is_ok()
+            app_subscribers.retain(|subscriber| {
+                !subscriber.app_ids.contains(&app_id)
+                    || subscriber.sender.send(AppOutputLine { app_id, line: line.clone() }).is_ok()
             });
         }
     }
@@ -274,19 +274,19 @@ impl LogStore {
         state.files.remove(&run_id);
         // Dropping the senders ends the Run's streams.
         state.run_subscribers.remove(&run_id);
-        state.service_of_run.remove(&run_id);
+        state.app_of_run.remove(&run_id);
     }
 
-    /// Deletes all but the newest `retained_runs_per_service` Run files.
+    /// Deletes all but the newest `retained_runs_per_app` Run files.
     fn remove_old_runs(&self, directory: &Path) {
-        for path in run_files_newest_first(directory).into_iter().skip(self.retained_runs_per_service) {
+        for path in run_files_newest_first(directory).into_iter().skip(self.retained_runs_per_app) {
             let _ = fs::remove_file(&path);
             let _ = fs::remove_file(backup_path(&path));
         }
     }
 }
 
-/// A Service's Run files (not their backups), the newest first.
+/// An App's Run files (not their backups), the newest first.
 fn run_files_newest_first(directory: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(directory) else { return Vec::new() };
     let mut runs: Vec<(PathBuf, SystemTime)> = entries
@@ -466,16 +466,16 @@ mod tests {
             LogStore::new(self.root.path())
         }
 
-        fn log_directory(&self, service_id: Id) -> PathBuf {
-            self.root.path().join("logs").join(service_id.to_string())
+        fn log_directory(&self, app_id: Id) -> PathBuf {
+            self.root.path().join("logs").join(app_id.to_string())
         }
     }
 
-    /// Begins a Run of a new Service (or of `service_id`), returning (run, service).
-    fn begin(store: &LogStore, service_id: Option<Id>) -> (Id, Id) {
-        let (run_id, service_id) = (Id::new(), service_id.unwrap_or_default());
-        store.begin_run(run_id, service_id);
-        (run_id, service_id)
+    /// Begins a Run of a new App (or of `app_id`), returning (run, app).
+    fn begin(store: &LogStore, app_id: Option<Id>) -> (Id, Id) {
+        let (run_id, app_id) = (Id::new(), app_id.unwrap_or_default());
+        store.begin_run(run_id, app_id);
+        (run_id, app_id)
     }
 
     // MARK: LogBuffer
@@ -512,16 +512,16 @@ mod tests {
     // MARK: LogStore
 
     #[test]
-    fn writes_each_run_to_logs_service_run_id_dot_log() {
+    fn writes_each_run_to_logs_app_run_id_dot_log() {
         let setup = Setup::new();
         let store = setup.store();
-        let (run, service) = begin(&store, None);
+        let (run, app) = begin(&store, None);
         store.append(&[line("hello")], run);
         store.append(&[on(OutputChannel::Stderr, "oops")], run);
         store.append(&[on(OutputChannel::Appd, "Exited with code 0")], run);
         store.end_run(run);
 
-        let file = setup.log_directory(service).join(format!("{run}.log"));
+        let file = setup.log_directory(app).join(format!("{run}.log"));
         assert_eq!(store.log_file_path(run), Some(file.clone()));
         assert_eq!(
             fs::read_to_string(file).unwrap(),
@@ -556,28 +556,28 @@ mod tests {
     }
 
     #[test]
-    fn keeps_only_the_latest_run_of_each_service_in_memory() {
+    fn keeps_only_the_latest_run_of_each_app_in_memory() {
         let setup = Setup::new();
         let store = setup.store();
-        let (first, service) = begin(&store, None);
+        let (first, app) = begin(&store, None);
         store.append(&[line("first")], first);
         store.end_run(first);
 
-        let (second, _) = begin(&store, Some(service));
+        let (second, _) = begin(&store, Some(app));
 
         assert!(store.lines(first).is_empty());
         assert!(store.lines(second).is_empty());
-        assert_eq!(store.latest_run_id(service), Some(second));
+        assert_eq!(store.latest_run_id(app), Some(second));
     }
 
     #[test]
-    fn keeps_the_files_of_the_last_5_runs_per_service() {
+    fn keeps_the_files_of_the_last_5_runs_per_app() {
         let setup = Setup::new();
         let store = setup.store();
-        let service = Id::new();
+        let app = Id::new();
         let mut runs = Vec::new();
         for index in 0..7 {
-            let (run, _) = begin(&store, Some(service));
+            let (run, _) = begin(&store, Some(app));
             runs.push(run);
             store.append(&[line(&format!("run {index}"))], run);
             store.end_run(run);
@@ -585,7 +585,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
 
-        let mut remaining: Vec<String> = fs::read_dir(setup.log_directory(service))
+        let mut remaining: Vec<String> = fs::read_dir(setup.log_directory(app))
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
@@ -596,22 +596,22 @@ mod tests {
     }
 
     #[test]
-    fn removing_a_services_logs_deletes_its_files_and_buffer_and_no_other_services() {
+    fn removing_a_apps_logs_deletes_its_files_and_buffer_and_no_other_apps() {
         let setup = Setup::new();
         let store = setup.store();
-        let (removed, removed_service) = begin(&store, None);
-        let (kept, kept_service) = begin(&store, None);
+        let (removed, removed_app) = begin(&store, None);
+        let (kept, kept_app) = begin(&store, None);
         for run in [removed, kept] {
             store.append(&[line("output")], run);
             store.end_run(run);
         }
 
-        store.remove_logs(removed_service);
+        store.remove_logs(removed_app);
 
-        assert!(!setup.log_directory(removed_service).exists());
+        assert!(!setup.log_directory(removed_app).exists());
         assert!(store.lines(removed).is_empty());
-        assert_eq!(store.latest_run_id(removed_service), None);
-        assert!(setup.log_directory(kept_service).exists());
+        assert_eq!(store.latest_run_id(removed_app), None);
+        assert!(setup.log_directory(kept_app).exists());
         assert_eq!(texts(&store.lines(kept)), ["output"]);
     }
 
@@ -653,7 +653,7 @@ mod tests {
     }
 
     #[test]
-    fn the_combined_stream_merges_services_by_time_and_follows_their_next_runs() {
+    fn the_combined_stream_merges_apps_by_time_and_follows_their_next_runs() {
         let setup = Setup::new();
         let store = setup.store();
         let (web_run, web) = begin(&store, None);
@@ -663,9 +663,9 @@ mod tests {
         store.append(&[at(2, OutputChannel::Stderr, "api 2")], api_run);
         store.append(&[at(2, OutputChannel::Stdout, "other")], other_run);
 
-        let (lines, mut updates) = store.subscribe_to_services(HashSet::from([web, api]));
+        let (lines, mut updates) = store.subscribe_to_apps(HashSet::from([web, api]));
         assert_eq!(lines.iter().map(|l| l.line.text.as_str()).collect::<Vec<_>>(), ["web 1", "api 2", "web 3"]);
-        assert_eq!(lines.iter().map(|l| l.service_id).collect::<Vec<_>>(), [web, api, web]);
+        assert_eq!(lines.iter().map(|l| l.app_id).collect::<Vec<_>>(), [web, api, web]);
 
         store.append(&[line("api live")], api_run);
         store.append(&[line("other live")], other_run);
@@ -673,18 +673,18 @@ mod tests {
         let (next_web_run, _) = begin(&store, Some(web));
         store.append(&[line("web again")], next_web_run);
 
-        let live: Vec<ServiceOutputLine> = std::iter::from_fn(|| updates.try_recv().ok()).collect();
+        let live: Vec<AppOutputLine> = std::iter::from_fn(|| updates.try_recv().ok()).collect();
         assert_eq!(live.iter().map(|l| l.line.text.as_str()).collect::<Vec<_>>(), ["api live", "web again"]);
-        assert_eq!(live.iter().map(|l| l.service_id).collect::<Vec<_>>(), [api, web]);
+        assert_eq!(live.iter().map(|l| l.app_id).collect::<Vec<_>>(), [api, web]);
     }
 
     #[test]
-    fn clearing_a_services_buffer_keeps_its_log_file_and_new_output() {
+    fn clearing_a_apps_buffer_keeps_its_log_file_and_new_output() {
         let setup = Setup::new();
         let store = setup.store();
-        let (run, service) = begin(&store, None);
+        let (run, app) = begin(&store, None);
         store.append(&[line("old")], run);
-        store.clear_buffer(service);
+        store.clear_buffer(app);
         store.append(&[line("new")], run);
 
         assert_eq!(texts(&store.lines(run)), ["new"]);
@@ -722,21 +722,21 @@ mod tests {
     fn a_dropped_combined_subscriber_is_forgotten() {
         let setup = Setup::new();
         let store = setup.store();
-        let (run, service) = begin(&store, None);
-        drop(store.subscribe_to_services(HashSet::from([service])));
+        let (run, app) = begin(&store, None);
+        drop(store.subscribe_to_apps(HashSet::from([app])));
         store.append(&[line("a")], run);
-        assert!(store.state().service_subscribers.is_empty());
+        assert!(store.state().app_subscribers.is_empty());
     }
 
     #[test]
     fn stored_lines_read_back_the_latest_run_from_disk() {
         let setup = Setup::new();
         let store = setup.store();
-        let (first, service) = begin(&store, None);
+        let (first, app) = begin(&store, None);
         store.append(&[line("first run")], first);
         store.end_run(first);
         std::thread::sleep(Duration::from_millis(10));
-        let (second, _) = begin(&store, Some(service));
+        let (second, _) = begin(&store, Some(app));
         let written = [
             at(1, OutputChannel::Stdout, "with  two spaces"),
             at(2, OutputChannel::Stderr, ""),
@@ -744,22 +744,22 @@ mod tests {
         ];
         store.append(&written, second);
 
-        // Another session, which never ran the Service, reads what this one wrote.
-        assert_eq!(setup.store().stored_lines(service), written);
+        // Another session, which never ran the App, reads what this one wrote.
+        assert_eq!(setup.store().stored_lines(app), written);
     }
 
     #[test]
     fn stored_lines_include_the_rotated_backup_first() {
         let setup = Setup::new();
         let store = LogStore::with_limits(setup.root.path(), 10_000, 1_000, 5);
-        let (run, service) = begin(&store, None);
+        let (run, app) = begin(&store, None);
         for index in 0..100 {
             store.append(&[line(&format!("line {index} {}", "x".repeat(20)))], run);
         }
         store.end_run(run);
 
         let in_file = fs::read_to_string(store.log_file_path(run).unwrap()).unwrap().lines().count();
-        let stored = setup.store().stored_lines(service);
+        let stored = setup.store().stored_lines(app);
         let indexes: Vec<usize> =
             stored.iter().map(|line| line.text.split(' ').nth(1).unwrap().parse().unwrap()).collect();
         assert!(indexes.len() > in_file, "the backup's lines are read too");
@@ -770,10 +770,10 @@ mod tests {
     #[test]
     fn stored_lines_skip_what_does_not_parse() {
         let setup = Setup::new();
-        let service = Id::new();
-        fs::create_dir_all(setup.log_directory(service)).unwrap();
+        let app = Id::new();
+        fs::create_dir_all(setup.log_directory(app)).unwrap();
         fs::write(
-            setup.log_directory(service).join(format!("{}.log", Id::new())),
+            setup.log_directory(app).join(format!("{}.log", Id::new())),
             "x truncated by the size cap\n\
              2027-01-15T08:00:00.250Z stdout kept\n\
              2027-01-15T08:00:00.250Z elsewhere unknown channel\n\
@@ -781,11 +781,11 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(setup.store().stored_lines(service), [line("kept")]);
+        assert_eq!(setup.store().stored_lines(app), [line("kept")]);
     }
 
     #[test]
-    fn a_service_that_never_ran_has_no_stored_lines() {
+    fn a_app_that_never_ran_has_no_stored_lines() {
         assert!(Setup::new().store().stored_lines(Id::new()).is_empty());
     }
 

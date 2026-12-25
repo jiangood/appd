@@ -1,6 +1,6 @@
 # appd core (Rust)
 
-The core every appd client shares: Projects, Services, Runs, logs, environment and Secrets. The desktop app and the `appd` command run on it. How it is organised and the rules it keeps are in [AGENTS.md](../AGENTS.md#architecture).
+The core every appd client shares: Apps, Runs, logs, environment and Secrets. The desktop app and the `appd` command run on it. How it is organised and the rules it keeps are in [AGENTS.md](../AGENTS.md#architecture).
 
 ```sh
 cd core
@@ -14,22 +14,28 @@ cargo fmt
 `cli` builds an `appd` binary on the same core and the same storage as the app:
 
 ```sh
-cargo run -p cli -- projects           # every Project
-cargo run -p cli -- ps [project] [-a]  # running Services
-cargo run -p cli -- status acme        # which Services are running
-cargo run -p cli -- stats --no-stream acme [web]
-cargo run -p cli -- logs acme [web]    # the latest Run's output
-cargo run -p cli -- start acme [web …] # in the background
-cargo run -p cli -- stop acme [web …]
-cargo run -p cli -- restart acme [web …]
-cargo run -p cli -- up acme [web …]    # in the foreground; Ctrl-C stops everything
-cargo run -p cli -- down [acme]
-cargo install --path cli               # put `appd` in ~/.cargo/bin
+cargo run -p cli -- apps                    # every App
+cargo run -p cli -- ps [app] [-a]           # running Apps
+cargo run -p cli -- status [app]            # which Apps are running
+cargo run -p cli -- stats [app…] [--no-stream]
+cargo run -p cli -- logs web                # the latest Run's output
+cargo run -p cli -- start [app…]            # in the background
+cargo run -p cli -- stop [app…]
+cargo run -p cli -- restart [app…]
+cargo run -p cli -- up [app…]               # in the foreground; Ctrl-C stops everything
+cargo run -p cli -- down [app]
+cargo install --path cli                    # put `appd` in ~/.cargo/bin
 ```
 
-Projects and Services are matched by their names (keys), or by letters in order (`FuzzyMatch`). The app bundles the command: `/usr/bin/appd` in the Linux `.deb` and `.rpm`, and `appd.exe` beside the app on Windows. Set `APPD_VERSION` when building it to stamp the app's release version into `--version`.
+Apps are matched by their keys globally, or by letters in order (`FuzzyMatch`). With no App names, `start` and `up` act on every App not excluded from Start All, while `stop`, `restart` and `down` act on every App. The app bundles the command: `/usr/bin/appd` in the Linux `.deb` and `.rpm`, and `appd.exe` beside the app on Windows. Set `APPD_VERSION` when building it to stamp the app's release version into `--version`.
 
-`up` runs its own `ServiceManager` in the foreground; the Runs of such a session are read from the Run records, never started twice or stopped. `daemon` runs the shared core the app drives. `start` launches a background `hold` session that drives that shared core and keeps its Runs alive until they are stopped; `stop`, `restart` and `down` drive the same core (or a foreground Run's records). `stats` samples them from their Run records, like `docker stats`.
+`up` runs its own `AppManager` in the foreground; the Runs of such a session are read from the Run records, never started twice or stopped. `daemon` runs the shared core the app drives. `start` launches a background `hold` session that drives that shared core and keeps its Runs alive until they are stopped; `stop`, `restart` and `down` drive the same core (or a foreground Run's records). `stats` samples them from their Run records.
+
+## Storage
+
+The storage root holds one `config.json` (schema version 2) with every App, the shared `variables`, Environment Profiles, the active Profile and the desktop app's `settings` block. `storage.rs` validates it, writes it atomically under a lock, and handles Export/Import Configuration. Logs, active Run records and `appd.log` sit beside it.
+
+Earlier versions kept one `projects/<PROJECT-ID>.json` per Project (schema version 1) and the desktop app kept a separate `settings.json`. Those files are read once on the first launch and migrated into `config.json`; the old files are left untouched. Once `config.json` exists it is the only configuration read or written.
 
 ## The shared core
 
@@ -42,4 +48,4 @@ The app's windows and the `appd` command drive one core in the background, so wh
 
 ## Compatibility fixtures
 
-`engine/tests/fixtures/swift-schema-1/` holds storage files written by earlier versions; the core must keep reading them.
+`engine/tests/fixtures/swift-schema-1/` holds storage files written by earlier versions; `engine/tests/swift_compatibility.rs` checks that they migrate into `config.json` without losing an App. The current `config.json` schema must keep reading existing files.

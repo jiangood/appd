@@ -93,7 +93,7 @@ impl LaunchConfiguration {
     }
 }
 
-/// What the shell prints on stderr when a Service's Run before fails,
+/// What the shell prints on stderr when an App's Run before fails,
 /// followed by the exit code. The log shows a note instead of the line.
 pub const RUN_BEFORE_FAILED: &str = "__appd_run_before_failed__";
 

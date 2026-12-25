@@ -1,5 +1,4 @@
 import { type CSSProperties, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { Project } from "../bindings";
 import type { CoreView } from "../core";
 import { focusColumn } from "../keyboard";
 import {
@@ -10,49 +9,32 @@ import {
   paletteItems,
   rankItems,
 } from "../palette";
-import type { ServiceSelection } from "../selection";
+import type { AppSelection } from "../selection";
 import { setPaletteOpen } from "../ui";
-import {
-  FolderIcon,
-  GlobeIcon,
-  HelpIcon,
-  KeyboardIcon,
-  PlayIcon,
-  PlusIcon,
-  SearchIcon,
-  StopIcon,
-  TerminalIcon,
-} from "./Icons";
-import { serviceColor } from "./ServicesColumn";
+import { GlobeIcon, HelpIcon, KeyboardIcon, PlayIcon, PlusIcon, SearchIcon, StopIcon, TerminalIcon } from "./Icons";
+import { appColor } from "./AppsColumn";
 import { StateGlyph } from "./StateGlyph";
 import styles from "./CommandPalette.module.css";
 
 type Props = {
   view: CoreView;
-  /** The selected Project. */
-  selected: Project | undefined;
-  selection: ServiceSelection;
+  selection: AppSelection;
   navigator: Navigator;
 };
 
 /**
- * The command palette (Ctrl+K): a search field over every Project, Service
- * and action. ↑/↓ (or Ctrl+P/Ctrl+N) move, ↩ runs, Escape or a click outside
- * closes, and focus goes back where it was.
+ * The command palette (Ctrl+K): a search field over every App and action.
+ * ↑/↓ (or Ctrl+P/Ctrl+N) move, Enter runs, Escape or a click outside closes.
  */
-export function CommandPalette({ view, selected, selection, navigator }: Props) {
+export function CommandPalette({ view, selection, navigator }: Props) {
   const [query, setQuery] = useState("");
-  const items = useMemo(
-    () => paletteItems(view, selected, selection, navigator),
-    [view, selected, selection, navigator],
-  );
+  const items = useMemo(() => paletteItems(view, selection, navigator), [view, selection, navigator]);
   const [results, setResults] = useState(() => emptyQueryResults(items));
   const [selectedId, setSelectedId] = useState<string | null>(() => results[0]?.id ?? null);
   const listId = useId();
   const optionId = (item: PaletteItem) => `${listId}-${item.id}`;
   const previousFocus = useRef(document.activeElement as HTMLElement | null);
 
-  // The latest query's results only, however the requests return.
   const request = useRef(0);
   useEffect(() => {
     const current = ++request.current;
@@ -63,16 +45,10 @@ export function CommandPalette({ view, selected, selection, navigator }: Props) 
     });
   }, [query, items]);
 
-  // A new query starts at its best match.
   useEffect(() => setSelectedId(null), [query]);
-  const selectedIndex = Math.max(
-    results.findIndex((item) => item.id === selectedId),
-    0,
-  );
+  const selectedIndex = Math.max(results.findIndex((item) => item.id === selectedId), 0);
   const current = results[selectedIndex];
 
-  // Only a keyboard move scrolls: scrolling under a resting pointer would
-  // hover another row, select it, and scroll again.
   const scrollsToSelection = useRef(false);
   useEffect(() => {
     if (!scrollsToSelection.current || !current) return;
@@ -82,7 +58,6 @@ export function CommandPalette({ view, selected, selection, navigator }: Props) 
 
   const close = () => {
     setPaletteOpen(false);
-    // After the window shows what the item chose, e.g. another Project.
     requestAnimationFrame(() => {
       const previous = previousFocus.current;
       if (previous?.isConnected && previous !== document.body) previous.focus();
@@ -123,8 +98,8 @@ export function CommandPalette({ view, selected, selection, navigator }: Props) 
             aria-expanded="true"
             aria-controls={listId}
             aria-activedescendant={current ? optionId(current) : undefined}
-            aria-label="Jump to a project or service, or run an action"
-            placeholder="Jump to a project or service, or run an action…"
+            aria-label="Jump to an app, or run an action"
+            placeholder="Jump to an app, or run an action…"
             value={query}
             spellCheck={false}
             autoComplete="off"
@@ -149,7 +124,6 @@ export function CommandPalette({ view, selected, selection, navigator }: Props) 
                 role="option"
                 aria-selected={item === current}
                 onMouseMove={(event) => {
-                  // A real move of the pointer, not the list scrolling under it.
                   if (item !== current && (event.movementX !== 0 || event.movementY !== 0)) setSelectedId(item.id);
                 }}
                 onMouseDown={(event) => event.preventDefault()}
@@ -173,17 +147,15 @@ export function CommandPalette({ view, selected, selection, navigator }: Props) 
 }
 
 function ItemIcon({ icon }: { icon: PaletteIcon }) {
-  if (icon.kind === "service") {
+  if (icon.kind === "app") {
     return (
-      <span className={styles.service} style={{ "--service": serviceColor(icon.index) } as CSSProperties}>
+      <span className={styles.appSwatch} style={{ "--app": appColor(icon.index) } as CSSProperties}>
         <span className={styles.rail} aria-hidden="true" />
         <StateGlyph state={icon.state} />
       </span>
     );
   }
   switch (icon.name) {
-    case "folder":
-      return <FolderIcon size={13} />;
     case "ports":
       return <GlobeIcon size={13} />;
     case "new":
@@ -198,8 +170,7 @@ function ItemIcon({ icon }: { icon: PaletteIcon }) {
     case "stop":
       return <StopIcon size={11} />;
     case "terminal":
-      return <TerminalIcon size={13} />;
-    case "service":
+    case "app":
       return <TerminalIcon size={13} />;
   }
 }

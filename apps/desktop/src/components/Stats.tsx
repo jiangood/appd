@@ -1,20 +1,16 @@
 import { type CSSProperties, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { commands, type Id, type Project, type RunStats, type Service } from "../bindings";
-import { type CoreView, serviceStatus } from "../core";
+import { commands, type App, type Id, type RunStats } from "../bindings";
+import { type CoreView, appStatus } from "../core";
 import { isActive } from "../status";
+import { appColor } from "./AppsColumn";
 import { GaugeIcon } from "./Icons";
-import { serviceColor } from "./ServicesColumn";
 import styles from "./Stats.module.css";
 
-/** Stats are sampled only while a stats popover is open, this often. */
 export const STATS_INTERVAL = 1_500;
-/** How many samples the sparklines keep: the last minute. */
 export const HISTORY_LENGTH = 40;
 
-/** One Run's samples since its stats were opened. */
 export type StatsHistory = { samples: RunStats[]; peakMemory: number };
 
-/** Adds a sample; a sample of another Run starts over, `null` (no active Run) drops the history. */
 export function appendSample(history: StatsHistory | undefined, stats: RunStats | null): StatsHistory | undefined {
   if (!stats) return undefined;
   const previous = history?.samples.at(-1)?.runId === stats.runId ? history : undefined;
@@ -24,8 +20,6 @@ export function appendSample(history: StatsHistory | undefined, stats: RunStats 
   };
 }
 
-// One sampler per window, shared by the popovers. Each caller registers
-// the Services it wants; sampling runs while any are wanted.
 const listeners = new Set<() => void>();
 const wanted = new Map<symbol, Id[]>();
 let histories = new Map<Id, StatsHistory>();
@@ -109,10 +103,10 @@ async function sample() {
   }
 }
 
-function register(token: symbol, serviceIds: Id[]) {
+function register(token: symbol, appIds: Id[]) {
   const before = new Set(wantedIds());
-  if (serviceIds.length === 0) wanted.delete(token);
-  else wanted.set(token, serviceIds);
+  if (appIds.length === 0) wanted.delete(token);
+  else wanted.set(token, appIds);
   const afterList = wantedIds();
   const after = new Set(afterList);
   let changed = false;
@@ -137,17 +131,12 @@ function register(token: symbol, serviceIds: Id[]) {
   }
 }
 
-/**
- * Samples the given Services every `STATS_INTERVAL` while mounted and returns
- * their recent history. Sampling is shared with every other mounted caller.
- */
-export function useRunStats(serviceIds: Id[]): Map<Id, StatsHistory> {
+export function useRunStats(appIds: Id[]): Map<Id, StatsHistory> {
   const token = useRef<symbol | null>(null);
   if (token.current === null) token.current = Symbol();
-  const key = serviceIds.join(",");
+  const key = appIds.join(",");
   useEffect(() => {
-    register(token.current!, serviceIds);
-    // The ids are in `key`.
+    register(token.current!, appIds);
   }, [key]);
   useEffect(() => {
     const current = token.current!;
@@ -155,23 +144,20 @@ export function useRunStats(serviceIds: Id[]): Map<Id, StatsHistory> {
   }, []);
   const snapshot = useSyncExternalStore(subscribe, () => version);
   return useMemo(() => {
-    const wantedNow = new Set(serviceIds);
+    const wantedNow = new Set(appIds);
     const result = new Map<Id, StatsHistory>();
     for (const [id, history] of histories) {
       if (wantedNow.has(id)) result.set(id, history);
     }
     return result;
-    // `snapshot` changes when histories do; `key` when the wanted ids do.
   }, [snapshot, key]);
 }
 
-/** CPU use where 100% is one core; "–" until there are two samples. */
 export function formatCpu(percent: number | null | undefined): string {
-  if (percent == null) return "–";
+  if (percent == null) return "—";
   return `${percent.toFixed(percent < 10 ? 1 : 0)}%`;
 }
 
-/** "512 KB", "84.2 MB", "1.3 GB", in units of 1024 as system monitors show memory. */
 export function formatMemory(bytes: number): string {
   const units = ["bytes", "KB", "MB", "GB", "TB"];
   let value = bytes;
@@ -183,8 +169,7 @@ export function formatMemory(bytes: number): string {
   return unit === 0 ? `${value} bytes` : `${value.toFixed(value < 10 || unit >= 2 ? 1 : 0)} ${units[unit]}`;
 }
 
-/** The gauge button in a running Service's log header: its CPU and memory in a popover. */
-export function ServiceStatsButton({ service, index }: { service: Service; index: number }) {
+export function AppStatsButton({ app, index }: { app: App; index: number }) {
   const [isOpen, setIsOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   return (
@@ -192,8 +177,8 @@ export function ServiceStatsButton({ service, index }: { service: Service; index
       <button
         ref={button}
         className="iconButton"
-        title={`CPU and memory of ${service.key}`}
-        aria-label={`Show CPU and Memory of ${service.key}`}
+        title={`CPU and memory of ${app.key}`}
+        aria-label={`Show CPU and Memory of ${app.key}`}
         aria-expanded={isOpen}
         onClick={(event) => {
           event.stopPropagation();
@@ -204,32 +189,32 @@ export function ServiceStatsButton({ service, index }: { service: Service; index
       </button>
       {isOpen && (
         <Popover
-          label={`CPU and memory of ${service.key}`}
+          label={`CPU and memory of ${app.key}`}
           anchor={button}
           onClose={(returnFocus) => {
             setIsOpen(false);
             if (returnFocus) button.current?.focus();
           }}
         >
-          <ServiceStats service={service} index={index} />
+          <AppStats app={app} index={index} />
         </Popover>
       )}
     </span>
   );
 }
 
-function ServiceStats({ service, index }: { service: Service; index: number }) {
-  const history = useRunStats([service.id]).get(service.id);
+function AppStats({ app, index }: { app: App; index: number }) {
+  const history = useRunStats([app.id]).get(app.id);
   const [hasSampled, setHasSampled] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setHasSampled(true), STATS_INTERVAL);
     return () => clearTimeout(timer);
   }, []);
   const latest = history?.samples.at(-1);
-  const color = serviceColor(index);
+  const color = appColor(index);
   return (
-    <div className={styles.content} style={{ "--service": color } as CSSProperties}>
-      <div className={styles.title}>{service.key}</div>
+    <div className={styles.content} style={{ "--app": color } as CSSProperties}>
+      <div className={styles.title}>{app.key}</div>
       {latest && history ? (
         <>
           <StatRow
@@ -260,7 +245,6 @@ function ServiceStats({ service, index }: { service: Service; index: number }) {
   );
 }
 
-/** A label, its current value, and a sparkline of its recent values. */
 function StatRow(props: { title: string; value: string; help: string; values: number[]; floor: number }) {
   const { title, value, help, values, floor } = props;
   return (
@@ -274,7 +258,6 @@ function StatRow(props: { title: string; value: string; help: string; values: nu
   );
 }
 
-/** Recent values as a line, the newest at the right edge, filling leftwards. */
 export function Sparkline({ values, top }: { values: number[]; top: number }) {
   const [width, height] = [100, 28];
   const step = width / (HISTORY_LENGTH - 1);
@@ -296,41 +279,41 @@ export function Sparkline({ values, top }: { values: number[]; top: number }) {
   );
 }
 
-/** "Stats…" in a Project's `⋯` menu: each running Service's CPU and memory, and the total. */
-export function ProjectStats({ project, view, onClose }: { project: Project; view: CoreView; onClose: () => void }) {
-  const active = project.services.filter((service) => isActive(serviceStatus(view, service.id).state));
-  const histories = useRunStats(active.map((service) => service.id));
-  const measured = project.services.flatMap((service, index) => {
-    const latest = histories.get(service.id)?.samples.at(-1);
-    return latest ? [{ service, index, stats: latest }] : [];
+/** "Stats" in the toolbar: each running App's CPU and memory, and the total. */
+export function AppsStats({ view, onClose }: { view: CoreView; onClose: () => void }) {
+  const active = view.apps.filter((app) => isActive(appStatus(view, app.id).state));
+  const histories = useRunStats(active.map((app) => app.id));
+  const measured = view.apps.flatMap((app, index) => {
+    const latest = histories.get(app.id)?.samples.at(-1);
+    return latest ? [{ app, index, stats: latest }] : [];
   });
   const cpus = measured.map(({ stats }) => stats.cpuPercent);
   const totalCpu = cpus.some((cpu) => cpu == null) ? null : cpus.reduce<number>((sum, cpu) => sum + (cpu ?? 0), 0);
   return (
-    <Popover label={`Stats of ${project.name}`} onClose={onClose}>
+    <Popover label="Stats of all apps" onClose={() => onClose()}>
       <div className={styles.content}>
-        <div className={styles.title}>{project.name}</div>
+        <div className={styles.title}>All apps</div>
         {measured.length === 0 ? (
-          <div className="secondary">No services running.</div>
+          <div className="secondary">No apps running.</div>
         ) : (
           <table className={styles.table}>
             <thead>
               <tr className="secondary">
-                <th scope="col">Service</th>
+                <th scope="col">App</th>
                 <th scope="col">CPU</th>
                 <th scope="col">Memory</th>
               </tr>
             </thead>
             <tbody>
-              {measured.map(({ service, index, stats }) => (
-                <tr key={service.id}>
+              {measured.map(({ app, index, stats }) => (
+                <tr key={app.id}>
                   <th scope="row">
                     <span
                       className={styles.swatch}
-                      style={{ "--service": serviceColor(index) } as CSSProperties}
+                      style={{ "--app": appColor(index) } as CSSProperties}
                       aria-hidden="true"
                     />
-                    {service.key}
+                    {app.key}
                   </th>
                   <td>{formatCpu(stats.cpuPercent)}</td>
                   <td>{formatMemory(stats.memoryBytes)}</td>
@@ -351,7 +334,6 @@ export function ProjectStats({ project, view, onClose }: { project: Project; vie
   );
 }
 
-/** A panel below its anchor. Escape closes it (giving focus back), as does a click elsewhere. */
 function Popover({
   label,
   anchor,
@@ -359,9 +341,7 @@ function Popover({
   children,
 }: {
   label: string;
-  /** The button that toggles it, whose clicks it leaves alone. */
   anchor?: RefObject<HTMLElement | null>;
-  /** `true` when closed from the keyboard, so focus can go back. */
   onClose: (returnFocus: boolean) => void;
   children: ReactNode;
 }) {
@@ -396,3 +376,6 @@ function Popover({
     </div>
   );
 }
+
+// Stats are sampled through `sample` at most once per interval.
+void sample;

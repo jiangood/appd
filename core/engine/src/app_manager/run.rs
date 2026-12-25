@@ -5,14 +5,14 @@ use serde::{Deserialize, Serialize};
 use crate::process::Termination;
 use crate::{AppdError, Id, Listener, Origin};
 
-/// The single, unambiguous status of a Service.
+/// The single, unambiguous status of an App.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
-pub enum ServiceState {
+pub enum AppRunState {
     /// Never started, or deliberately stopped, whatever exit code the stop produced.
     Stopped,
-    /// A Run has been launched but the Service is not yet considered up.
+    /// A Run has been launched but the App is not yet considered up.
     Starting,
     /// A Run is alive and has passed Starting.
     Running,
@@ -24,31 +24,31 @@ pub enum ServiceState {
     Failed,
 }
 
-impl ServiceState {
+impl AppRunState {
     /// Whether a Run is active (its process tree may be alive).
     pub fn is_active(&self) -> bool {
-        matches!(self, ServiceState::Starting | ServiceState::Running | ServiceState::Stopping)
+        matches!(self, AppRunState::Starting | AppRunState::Running | AppRunState::Stopping)
     }
 
-    /// The state that says most about a group of Services, e.g. a Project's
-    /// in the sidebar: Failed, then Stopping, Starting, Running, Exited,
+    /// The state that says most about a set of Apps, e.g. the sidebar's
+    /// summary: Failed, then Stopping, Starting, Running, Exited,
     /// Stopped. `None` for no states.
-    pub fn most_significant(states: impl IntoIterator<Item = ServiceState>) -> Option<ServiceState> {
-        use ServiceState::*;
-        let rank = |state: &ServiceState| {
+    pub fn most_significant(states: impl IntoIterator<Item = AppRunState>) -> Option<AppRunState> {
+        use AppRunState::*;
+        let rank = |state: &AppRunState| {
             [Failed, Stopping, Starting, Running, Exited, Stopped].iter().position(|s| s == state)
         };
         states.into_iter().min_by_key(rank)
     }
 }
 
-/// One execution of a Service, from launch until its process tree has fully ended.
+/// One execution of an App, from launch until its process tree has fully ended.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Run {
     pub id: Id,
-    pub service_id: Id,
+    pub app_id: Id,
     pub origin: Origin,
     #[cfg_attr(feature = "specta", specta(type = crate::SerdeSystemTime))]
     pub started_at: SystemTime,
@@ -62,9 +62,9 @@ pub struct Run {
     pub stop_origin: Option<Origin>,
     /// Whether the process group had to be killed with SIGKILL.
     pub was_force_killed: bool,
-    /// The TCP port the Run was given as `PORT`, if its Service has a Port.
+    /// The TCP port the Run was given as `PORT`, if its App has a Port.
     pub port: Option<u16>,
-    /// Why `port` is not the Service's Port, if it isn't.
+    /// Why `port` is not the App's Port, if it isn't.
     pub port_change: Option<PortChange>,
     /// Whether the Run became Running because its Port did not accept
     /// connections in time; cleared once it does.
@@ -72,10 +72,10 @@ pub struct Run {
 }
 
 impl Run {
-    pub(crate) fn new(service_id: Id, origin: Origin) -> Run {
+    pub(crate) fn new(app_id: Id, origin: Origin) -> Run {
         Run {
             id: Id::new(),
-            service_id,
+            app_id,
             origin,
             started_at: SystemTime::now(),
             ended_at: None,
@@ -90,8 +90,8 @@ impl Run {
     }
 }
 
-/// A Run started on another port than its Service's Port. The Project
-/// Configuration keeps the Port; the change lasts for that Run.
+/// A Run started on another port than its App's Port. The
+/// configuration keeps the Port; the change lasts for that Run.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -111,15 +111,15 @@ pub enum PortChangeReason {
     Requested,
 }
 
-/// A Service's state together with its active Run, or its most recent one.
+/// An App's state together with its active Run, or its most recent one.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
-pub struct ServiceStatus {
-    pub service_id: Id,
-    pub state: ServiceState,
+pub struct AppStatus {
+    pub app_id: Id,
+    pub state: AppRunState,
     pub run: Option<Run>,
-    /// While Starting: the Dependencies the Service is still waiting for
+    /// While Starting: the Dependencies the App is still waiting for
     /// before its Run is launched. `run` is then the previous Run, if any.
     pub awaited_dependencies: Vec<Id>,
     /// While the Run is Starting or Running: its launch configuration
@@ -128,11 +128,11 @@ pub struct ServiceStatus {
     pub is_restart_needed: bool,
 }
 
-impl ServiceStatus {
-    pub fn never_run(service_id: Id) -> ServiceStatus {
-        ServiceStatus {
-            service_id,
-            state: ServiceState::Stopped,
+impl AppStatus {
+    pub fn never_run(app_id: Id) -> AppStatus {
+        AppStatus {
+            app_id,
+            state: AppRunState::Stopped,
             run: None,
             awaited_dependencies: Vec::new(),
             is_restart_needed: false,
@@ -140,21 +140,21 @@ impl ServiceStatus {
     }
 }
 
-/// A change in a Service's lifecycle.
+/// A change in an App's lifecycle.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "camelCase")]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
-pub enum ServiceEvent {
-    ServiceStateChanged(ServiceStatus),
+pub enum AppEvent {
+    AppStateChanged(AppStatus),
     RunStarted(Run),
     RunEnded(Run),
 }
 
-impl ServiceEvent {
-    pub fn service_id(&self) -> Id {
+impl AppEvent {
+    pub fn app_id(&self) -> Id {
         match self {
-            ServiceEvent::ServiceStateChanged(status) => status.service_id,
-            ServiceEvent::RunStarted(run) | ServiceEvent::RunEnded(run) => run.service_id,
+            AppEvent::AppStateChanged(status) => status.app_id,
+            AppEvent::RunStarted(run) | AppEvent::RunEnded(run) => run.app_id,
         }
     }
 }
@@ -165,10 +165,10 @@ mod tests {
 
     #[test]
     fn the_most_significant_state_puts_failures_first() {
-        use ServiceState::*;
-        assert_eq!(ServiceState::most_significant([Running, Failed, Stopped]), Some(Failed));
-        assert_eq!(ServiceState::most_significant([Stopped, Running, Starting]), Some(Starting));
-        assert_eq!(ServiceState::most_significant([Exited, Stopped]), Some(Exited));
-        assert_eq!(ServiceState::most_significant([]), None);
+        use AppRunState::*;
+        assert_eq!(AppRunState::most_significant([Running, Failed, Stopped]), Some(Failed));
+        assert_eq!(AppRunState::most_significant([Stopped, Running, Starting]), Some(Starting));
+        assert_eq!(AppRunState::most_significant([Exited, Stopped]), Some(Exited));
+        assert_eq!(AppRunState::most_significant([]), None);
     }
 }

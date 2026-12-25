@@ -7,8 +7,8 @@ import {
   stopOrphans,
 } from "../actions";
 import type { BlockedStart } from "../bindings";
-import { removeProject, removeService } from "../editors";
-import { type CoreView, findService } from "../core";
+import { type CoreView, findApp } from "../core";
+import { removeApp } from "../editors";
 import { processDescription } from "../listeners";
 import { formatList } from "../status";
 import { isNativeWindows } from "../targets";
@@ -35,7 +35,6 @@ export function Alerts({ view }: { view: CoreView }) {
 
 function AlertDialog({ alert, view }: { alert: Alert; view: CoreView }) {
   const close = () => dismissAlert(alert);
-  /** Closes the alert, then does `action`. */
   const then = (action: () => unknown) => () => {
     close();
     void action();
@@ -59,8 +58,7 @@ function AlertDialog({ alert, view }: { alert: Alert; view: CoreView }) {
 
     case "blockedStart": {
       const { blocked } = alert;
-      const found = findService(view, blocked.serviceId);
-      const name = found?.project.services[found.index].key ?? "The service";
+      const name = findApp(view, blocked.appId)?.app.key ?? "The app";
       const holder = blocked.holder;
       const canStopHolder = holder !== null && holder.reasonNotStoppable === null;
       return (
@@ -73,7 +71,7 @@ function AlertDialog({ alert, view }: { alert: Alert; view: CoreView }) {
                 Cancel
               </button>
               {blocked.nextFreePort !== null && (
-                <button className="button" onClick={then(() => start(blocked.serviceId, blocked.nextFreePort))}>
+                <button className="button" onClick={then(() => start(blocked.appId, blocked.nextFreePort))}>
                   Start on {blocked.nextFreePort}
                 </button>
               )}
@@ -123,7 +121,7 @@ function AlertDialog({ alert, view }: { alert: Alert; view: CoreView }) {
       const count = alert.files.length;
       return (
         <Dialog
-          title={count === 1 ? "1 project couldn’t be loaded" : `${count} projects couldn’t be loaded`}
+          title={count === 1 ? "1 configuration file couldn’t be loaded" : `${count} configuration files couldn’t be loaded`}
           onCancel={then(() => dismissUnreadableFiles(false))}
           actions={
             <>
@@ -148,9 +146,7 @@ function AlertDialog({ alert, view }: { alert: Alert; view: CoreView }) {
       return (
         <Dialog
           title={
-            count === 1
-              ? "1 service from the last session is still running"
-              : `${count} services from the last session are still running`
+            count === 1 ? "1 app from the last session is still running" : `${count} apps from the last session are still running`
           }
           onCancel={then(leaveOrphans)}
           actions={
@@ -169,27 +165,18 @@ function AlertDialog({ alert, view }: { alert: Alert; view: CoreView }) {
       );
     }
 
-    case "removeProject":
-    case "removeService": {
-      const name =
-        alert.kind === "removeProject"
-          ? view.projects.find((project) => project.id === alert.projectId)?.name
-          : (() => {
-              const found = findService(view, alert.serviceId);
-              return found?.project.services[found.index].key;
-            })();
-      const remove =
-        alert.kind === "removeProject" ? () => removeProject(alert.projectId) : () => removeService(alert.serviceId);
+    case "removeApp": {
+      const name = findApp(view, alert.appId)?.app.key;
       return (
         <Dialog
-          title={`Remove “${name ?? (alert.kind === "removeProject" ? "project" : "service")}”?`}
+          title={`Remove “${name ?? "app"}”?`}
           onCancel={close}
           actions={
             <>
               <button className="button" onClick={close} data-autofocus>
                 Cancel
               </button>
-              <button className="button destructive" onClick={then(remove)}>
+              <button className="button destructive" onClick={then(() => removeApp(alert.appId))}>
                 Remove
               </button>
             </>
@@ -201,21 +188,6 @@ function AlertDialog({ alert, view }: { alert: Alert; view: CoreView }) {
         </Dialog>
       );
     }
-
-    case "importFailure":
-      return (
-        <Dialog
-          title={`“${alert.fileName}” can’t be imported`}
-          onCancel={close}
-          actions={
-            <button className="button accent" onClick={close} data-autofocus>
-              OK
-            </button>
-          }
-        >
-          <p>{alert.message}</p>
-        </Dialog>
-      );
 
     case "confirm":
       return (
@@ -248,12 +220,12 @@ function AlertDialog({ alert, view }: { alert: Alert; view: CoreView }) {
   }
 }
 
-/** What removing deletes, and which Services stop depending on a removed one. */
-export function removalMessage(alert: Extract<Alert, { kind: "removeProject" | "removeService" }>): string[] {
+/** What removing deletes, and which Apps stop depending on a removed one. */
+export function removalMessage(alert: Extract<Alert, { kind: "removeApp" }>): string[] {
   const paragraphs = [
-    "Running services are stopped first. Their configuration is deleted; the project folder is not touched.",
+    "If it is running it is stopped first. Its configuration is deleted; its folder is not touched.",
   ];
-  if (alert.kind === "removeService" && alert.dependents.length > 0) {
+  if (alert.dependents.length > 0) {
     paragraphs.push(`${formatList(alert.dependents.map((name) => `“${name}”`))} will no longer depend on it.`);
   }
   return paragraphs;

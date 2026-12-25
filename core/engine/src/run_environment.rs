@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 /// Builds the environment of a Run. Later layers override earlier ones:
-/// base (the app's environment) → variables (Project → Service → active
+/// base (the app's environment) → variables (shared → App → active
 /// Environment Profile) → `PORT`, plus output hints that keep colour and
 /// unbuffered output when writing to pipes.
 ///
@@ -40,7 +40,7 @@ impl RunEnvironment {
     }
 
     /// What a Run's environment starts from, given the configured base (see
-    /// `ServiceManagerOptions`). On Windows: the user's environment as a new
+    /// `AppManagerOptions`). On Windows: the user's environment as a new
     /// logon would see it, read now, with `configured` on top. Elsewhere,
     /// `configured` itself.
     pub fn base(configured: &BTreeMap<String, String>) -> BTreeMap<String, String> {
@@ -196,29 +196,23 @@ fn with_identity_variables(
     process: &BTreeMap<String, String>,
 ) -> BTreeMap<String, String> {
     for name in ["USERNAME", "USERDOMAIN"] {
-        if value(&environment, name).is_none() {
-            if let Some(found) = value(process, name).map(str::to_owned) {
-                set(&mut environment, name, found);
-            }
+        if value(&environment, name).is_none()
+            && let Some(found) = value(process, name).map(str::to_owned)
+        {
+            set(&mut environment, name, found);
         }
     }
     if value(&environment, "USERNAME").is_none() {
-        let folder = value(&environment, "USERPROFILE").map(|profile| {
-            profile
-                .trim_end_matches(|c: char| c == '\\' || c == '/')
-                .rsplit(|c: char| c == '\\' || c == '/')
-                .next()
-                .unwrap_or("")
-                .to_string()
-        });
+        let folder = value(&environment, "USERPROFILE")
+            .map(|profile| profile.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or("").to_string());
         if let Some(name) = folder.filter(|name| !name.is_empty()) {
             set(&mut environment, "USERNAME", name);
         }
     }
-    if value(&environment, "USERDOMAIN").is_none() {
-        if let Some(computer) = value(&environment, "COMPUTERNAME").map(str::to_owned) {
-            set(&mut environment, "USERDOMAIN", computer);
-        }
+    if value(&environment, "USERDOMAIN").is_none()
+        && let Some(computer) = value(&environment, "COMPUTERNAME").map(str::to_owned)
+    {
+        set(&mut environment, "USERDOMAIN", computer);
     }
     environment
 }

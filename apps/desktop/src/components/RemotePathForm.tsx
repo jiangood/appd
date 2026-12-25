@@ -31,7 +31,7 @@ export function RemotePathForm({
             id={id}
             value={path}
             onChange={setPath}
-            placeholder="C:\projects\my-app"
+            placeholder="C:\work\my-app"
             isMonospaced
             autoFocus
           />

@@ -1,5 +1,5 @@
 //! What a Run's process tree uses: its CPU, memory and processes, for a
-//! quick look at which Service is busy.
+//! quick look at which App is busy.
 
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -10,7 +10,7 @@ use crate::Id;
 use crate::process::TreeUsage;
 
 /// What a Run's process tree used at one moment. CPU use needs two samples,
-/// so each call to `ServiceManager::run_stats` (or
+/// so each call to `AppManager::run_stats` (or
 /// [`sample_process_group`]) is given the previous one.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

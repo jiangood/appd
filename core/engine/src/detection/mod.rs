@@ -1,4 +1,4 @@
-//! Scans a Project's folder for common project files and suggests Services.
+//! Scans a folder for common project files and suggests Apps.
 //!
 //! Scanning only reads: it never writes into the folder and makes no network
 //! calls. It looks at the root, every folder up to two levels deep (skipping
@@ -7,7 +7,6 @@
 //! off their UI thread.
 
 mod cargo;
-mod compose;
 mod grouping;
 mod manifest;
 mod node;
@@ -21,46 +20,40 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 pub use cargo::CargoDetector;
-pub use compose::ComposeDetector;
 pub use grouping::merge_suggestions;
 pub use node::NodeDetector;
 pub use python::PythonDetector;
 pub use syntax::CommandSyntax;
 
 use crate::paths::{expand_tilde, standardize};
-use crate::{Key, NewService, Project};
+use crate::{Key, NewApp};
 
-/// A Service that scanning a Project's folder suggests. It is only a
+/// An App that scanning a folder suggests. It is only a
 /// proposal: the user reviews and edits it before anything is saved, and an
 /// unchecked suggestion is never added.
 ///
-/// Suggestions are plain command lines like any Service. Detectors only shape
-/// them, so a suggested Service is never inherently "a Node service".
+/// Suggestions are plain command lines like any App. Detectors only shape
+/// them, so a suggested App is never inherently "a Node app".
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
-pub struct ServiceSuggestion {
+pub struct AppSuggestion {
     pub name: String,
     pub key: Key,
-    /// Relative to the Project's path; `.` is the Project root.
+    /// Relative to the scanned folder; `.` is its root.
     pub working_directory: String,
     pub command_line: String,
     pub port: Option<u16>,
     /// Whether the review step checks it by default.
     pub is_recommended: bool,
-    /// The file the suggestion comes from, relative to the Project's path,
+    /// The file the suggestion comes from, relative to the scanned folder,
     /// e.g. `apps/web/package.json`.
     pub found_in: String,
     /// What in that file it comes from, e.g. `"dev": vite`.
     pub detail: String,
-    /// The Compose services it runs, when it runs some of a Compose file
-    /// (`docker compose up …`); empty otherwise. The review step uses it to
-    /// offer one Service per Compose service instead of the whole file.
-    #[serde(default)]
-    pub compose_services: Vec<String>,
 }
 
-impl ServiceSuggestion {
+impl AppSuggestion {
     fn new(
         name: impl Into<String>,
         working_directory: &str,
@@ -68,9 +61,9 @@ impl ServiceSuggestion {
         is_recommended: bool,
         found_in: String,
         detail: impl Into<String>,
-    ) -> ServiceSuggestion {
+    ) -> AppSuggestion {
         let name = name.into();
-        ServiceSuggestion {
+        AppSuggestion {
             key: suggestion_key(&name),
             name,
             working_directory: working_directory.to_string(),
@@ -79,14 +72,13 @@ impl ServiceSuggestion {
             is_recommended,
             found_in,
             detail: detail.into(),
-            compose_services: Vec::new(),
         }
     }
 }
 
-impl From<ServiceSuggestion> for NewService {
-    fn from(suggestion: ServiceSuggestion) -> NewService {
-        NewService {
+impl From<AppSuggestion> for NewApp {
+    fn from(suggestion: AppSuggestion) -> NewApp {
+        NewApp {
             key: suggestion.key,
             working_directory: suggestion.working_directory,
             command_line: suggestion.command_line,
@@ -99,29 +91,29 @@ impl From<ServiceSuggestion> for NewService {
     }
 }
 
-/// A Key for a suggestion's name, `service` when the name has no usable characters.
+/// A Key for a suggestion's name, `app` when the name has no usable characters.
 fn suggestion_key(name: &str) -> Key {
-    Key::suggested_from(name).unwrap_or_else(|| Key::new("service").expect("a valid key"))
+    Key::suggested_from(name).unwrap_or_else(|| Key::new("app").expect("a valid key"))
 }
 
-/// Recognises one kind of project file and suggests Services for it.
+/// Recognises one kind of project file and suggests Apps for it.
 ///
 /// Detectors are small and independent: each looks at one folder at a time
-/// and returns plain command lines. None of them makes a Service
+/// and returns plain command lines. None of them makes an App
 /// runtime-specific.
-pub trait ServiceDetector: Send + Sync {
+pub trait AppDetector: Send + Sync {
     /// Suggestions for the files directly inside `directory`.
-    fn suggestions(&self, directory: &ScannedDirectory) -> Vec<ServiceSuggestion>;
+    fn suggestions(&self, directory: &ScannedDirectory) -> Vec<AppSuggestion>;
 
-    /// Folders (relative to the Project) this detector knows belong to the
-    /// Project beyond the ones the scanner finds itself, e.g. workspace
-    /// packages declared at the Project root.
+    /// Folders (relative to the scanned folder) this detector knows belong to
+    /// it beyond the ones the scanner finds itself, e.g. workspace packages
+    /// declared at its root.
     fn declared_directories(&self, _root: &ScannedDirectory) -> Vec<String> {
         Vec::new()
     }
 }
 
-/// Folders that hold dependencies, build output or tooling, never Services.
+/// Folders that hold dependencies, build output or tooling, never Apps.
 const IGNORED_FOLDER_NAMES: [&str; 15] = [
     "node_modules",
     "bower_components",
@@ -142,61 +134,36 @@ const IGNORED_FOLDER_NAMES: [&str; 15] = [
 
 const MAXIMUM_DIRECTORY_COUNT: usize = 400;
 
-pub struct ProjectScanner {
-    detectors: Vec<Box<dyn ServiceDetector>>,
+pub struct AppScanner {
+    detectors: Vec<Box<dyn AppDetector>>,
     syntax: CommandSyntax,
 }
 
-impl Default for ProjectScanner {
+impl Default for AppScanner {
     fn default() -> Self {
-        ProjectScanner::new(vec![
-            Box::new(ComposeDetector),
-            Box::new(NodeDetector),
-            Box::new(PythonDetector),
-            Box::new(CargoDetector),
-        ])
+        AppScanner::new(vec![Box::new(NodeDetector), Box::new(PythonDetector), Box::new(CargoDetector)])
     }
 }
 
-impl ProjectScanner {
-    pub fn new(detectors: Vec<Box<dyn ServiceDetector>>) -> ProjectScanner {
-        ProjectScanner { detectors, syntax: CommandSyntax::HERE }
+impl AppScanner {
+    pub fn new(detectors: Vec<Box<dyn AppDetector>>) -> AppScanner {
+        AppScanner { detectors, syntax: CommandSyntax::HERE }
     }
 
     /// Suggests command lines for another shell than this machine's.
-    pub fn with_syntax(mut self, syntax: CommandSyntax) -> ProjectScanner {
+    pub fn with_syntax(mut self, syntax: CommandSyntax) -> AppScanner {
         self.syntax = syntax;
         self
     }
 
-    /// Suggestions for the Project folder at `path`, folder by folder (root
+    /// Suggestions for the folder at `path`, folder by folder (root
     /// first), with Keys made unique. A folder with nothing recognisable
     /// yields none.
-    pub fn scan_folder(&self, path: &str) -> Vec<ServiceSuggestion> {
+    pub fn scan_folder(&self, path: &str) -> Vec<AppSuggestion> {
         making_keys_unique(self.suggestions_for_folder(path), HashSet::new())
     }
 
-    /// Suggestions for an existing Project's folders, leaving out those its
-    /// Services already cover (see `grouping::is_covered_by`: the same
-    /// command line, or a `docker compose up` running those Compose
-    /// services) and avoiding the Keys they use. The Services themselves are
-    /// never changed: only what is new is offered.
-    pub fn scan_project(&self, project: &Project) -> Vec<ServiceSuggestion> {
-        let mut roots: Vec<String> = Vec::new();
-        let mut new: Vec<ServiceSuggestion> = Vec::new();
-        for service in &project.services {
-            if !roots.contains(&service.working_directory) {
-                roots.push(service.working_directory.clone());
-                new.extend(self.suggestions_for_folder(&service.working_directory).into_iter().filter(|suggestion| {
-                    !project.services.iter().any(|service| grouping::is_covered_by(suggestion, service))
-                }));
-            }
-        }
-        let taken = project.services.iter().map(|service| service.key.to_string()).collect();
-        making_keys_unique(new, taken)
-    }
-
-    fn suggestions_for_folder(&self, path: &str) -> Vec<ServiceSuggestion> {
+    fn suggestions_for_folder(&self, path: &str) -> Vec<AppSuggestion> {
         let root = ScannedDirectory {
             root: standardize(Path::new(&expand_tilde(path))),
             path: ".".into(),
@@ -251,7 +218,7 @@ fn is_scannable(name: &str) -> bool {
 }
 
 /// Later suggestions whose Key is already taken get `-2`, `-3`, ….
-fn making_keys_unique(suggestions: Vec<ServiceSuggestion>, mut taken: HashSet<String>) -> Vec<ServiceSuggestion> {
+fn making_keys_unique(suggestions: Vec<AppSuggestion>, mut taken: HashSet<String>) -> Vec<AppSuggestion> {
     suggestions
         .into_iter()
         .map(|mut suggestion| {
@@ -272,7 +239,7 @@ fn making_keys_unique(suggestions: Vec<ServiceSuggestion>, mut taken: HashSet<St
         .collect()
 }
 
-/// A relative folder path without `.` components, `None` if it leaves the Project.
+/// A relative folder path without `.` components, `None` if it leaves the scanned folder.
 fn normalized(path: &str) -> Option<String> {
     let components: Vec<&str> = path.split('/').filter(|c| !c.is_empty() && *c != ".").collect();
     if components.contains(&"..") || path.starts_with('/') || components.is_empty() {
@@ -281,7 +248,7 @@ fn normalized(path: &str) -> Option<String> {
     Some(components.join("/"))
 }
 
-/// One folder of a Project being scanned, with read-only access to its files.
+/// One folder being scanned, with read-only access to its files.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScannedDirectory {
     pub root: PathBuf,
@@ -303,7 +270,7 @@ impl ScannedDirectory {
         self.path == "."
     }
 
-    /// The folder's own name; the Project folder's name for the root.
+    /// The folder's own name; the root folder's name for the root.
     pub fn name(&self) -> String {
         self.full_path().file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
     }
@@ -312,7 +279,7 @@ impl ScannedDirectory {
         self.full_path().is_dir()
     }
 
-    /// `name` relative to the Project root, e.g. `apps/web/package.json`.
+    /// `name` relative to the scanned folder, e.g. `apps/web/package.json`.
     pub fn relative_path(&self, name: &str) -> String {
         if self.is_root() { name.to_string() } else { format!("{}/{name}", self.path) }
     }
@@ -376,7 +343,7 @@ impl ScannedDirectory {
 
     /// Expands workspace-style globs (`apps/*`, `packages/**`, `tools/cli`,
     /// with `!` excludes) relative to this folder into folder paths relative
-    /// to the Project root. `**` reaches at most four levels down.
+    /// to the scanned folder root. `**` reaches at most four levels down.
     pub fn expanding_globs(&self, patterns: &[String]) -> Vec<String> {
         let mut included: Vec<String> = Vec::new();
         let mut excluded: Vec<String> = Vec::new();
@@ -498,7 +465,7 @@ mod tests {
 
     #[test]
     fn later_duplicate_keys_get_a_number() {
-        let suggestion = |name: &str| ServiceSuggestion::new(name, ".", "x", true, "f".into(), "d");
+        let suggestion = |name: &str| AppSuggestion::new(name, ".", "x", true, "f".into(), "d");
         let unique = making_keys_unique(
             vec![suggestion("web"), suggestion("Web"), suggestion("web")],
             HashSet::from(["web-2".into()]),

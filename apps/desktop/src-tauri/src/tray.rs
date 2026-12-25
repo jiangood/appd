@@ -1,25 +1,20 @@
-//! The tray icon and its menu: the macOS menu bar companion's content as a
-//! native menu, since an AppIndicator can
-//! only show a menu. Projects with any active or Failed Service;
-//! Start / Stop / Restart per Service, Start All / Stop All per
-//! Project; warnings about Unmanaged Listeners holding a configured Port; a
-//! red dot on the icon while any Service is Failed.
+//! The tray icon and its menu: Apps with any active or Failed state;
+//! Start / Stop / Restart per App, Start All / Stop All; warnings about
+//! Unmanaged Listeners holding a configured Port; a red dot on the icon
+//! while any App is Failed.
 //!
 //! It reads the core directly, not the window, so it stays current while the
 //! window is closed. Its actions carry `Origin::MenuBar`.
-//!
-//! In Windows' notification area, as there, a left click opens the window and
-//! a right click the menu, and the icon is dark on a light taskbar.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use engine::{AppdError, Id, Origin, PortWarning, Project, ServiceState, ServiceStatus, port_warnings};
+use engine::{App, AppRunState, AppStatus, AppdError, Id, Origin, PortWarning, app_label, port_warnings};
 use tauri::image::Image;
 use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use tauri::{App, AppHandle, Manager, Wry};
+use tauri::{App as TauriApp, AppHandle, Manager, Wry};
 
 use crate::lifecycle::{self, Reveal};
 use crate::{AppState, Core};
@@ -39,8 +34,8 @@ pub enum Action {
     Start(Id),
     Stop(Id),
     Restart(Id),
-    StartAll(Id),
-    StopAll(Id),
+    StartAll,
+    StopAll,
     OpenWindow,
     Quit,
 }
@@ -50,110 +45,85 @@ pub enum Action {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TrayMenu {
     warnings: Vec<String>,
-    projects: Vec<ProjectSection>,
+    actions: Vec<(&'static str, Action)>,
+    apps: Vec<AppRow>,
     has_failure: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-struct ProjectSection {
-    id: Id,
-    /// e.g. "My SaaS ★".
-    label: String,
-    actions: Vec<(&'static str, Action)>,
-    services: Vec<ServiceRow>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct ServiceRow {
-    /// e.g. "● Web — Running · :3000".
+struct AppRow {
+    /// e.g. "● web · Running · :3000".
     label: String,
     actions: Vec<(&'static str, Action)>,
 }
 
 impl TrayMenu {
-    pub fn new(projects: &[Project], statuses: &HashMap<Id, ServiceStatus>, warnings: &[PortWarning]) -> TrayMenu {
-        let state = |id: Id| statuses.get(&id).map_or(ServiceState::Stopped, |status| status.state);
-        let shown = projects.iter().filter(|project| {
-            project.services.iter().any(|service| {
-                let state = state(service.id);
-                state.is_active() || state == ServiceState::Failed
-            })
+    pub fn new(apps: &[App], statuses: &HashMap<Id, AppStatus>, warnings: &[PortWarning]) -> TrayMenu {
+        let state = |id: Id| statuses.get(&id).map_or(AppRunState::Stopped, |status| status.state);
+        let is_any_stoppable = apps.iter().any(|app| {
+            statuses.get(&app.id).is_some_and(|status| status.state.is_active() || status.state == AppRunState::Failed)
         });
-        TrayMenu {
-            warnings: warnings.iter().map(|warning| warning_text(warning, projects)).collect(),
-            projects: shown.map(|project| ProjectSection::new(project, statuses)).collect(),
-            has_failure: projects
-                .iter()
-                .flat_map(|project| &project.services)
-                .any(|service| state(service.id) == ServiceState::Failed),
-        }
-    }
-}
-
-impl ProjectSection {
-    fn new(project: &Project, statuses: &HashMap<Id, ServiceStatus>) -> ProjectSection {
-        // Stop All also dismisses Failed Services.
-        let is_any_stoppable = project.services.iter().any(|service| {
-            statuses
-                .get(&service.id)
-                .is_some_and(|status| status.state.is_active() || status.state == ServiceState::Failed)
-        });
-        let mut actions =
-            vec![("Show in appd", Action::Show(Reveal::Project { project_id: project.id, service_id: None }))];
-        if !project.services.is_empty() {
-            actions.push(("Start All", Action::StartAll(project.id)));
+        let mut actions = Vec::new();
+        if apps.iter().any(|app| !app.is_excluded_from_start_all) {
+            actions.push(("Start All", Action::StartAll));
         }
         if is_any_stoppable {
-            actions.push(("Stop All", Action::StopAll(project.id)));
+            actions.push(("Stop All", Action::StopAll));
         }
-        let services = project
-            .services
+        let rows = apps
             .iter()
-            .map(|service| {
-                let status = statuses.get(&service.id);
-                let state = status.map_or(ServiceState::Stopped, |status| status.state);
-                let is_live = matches!(state, ServiceState::Starting | ServiceState::Running);
-                let reveal = Reveal::Project { project_id: project.id, service_id: Some(service.id) };
-                let mut actions = vec![("Show in appd", Action::Show(reveal))];
+            .filter(|app| {
+                let state = state(app.id);
+                state.is_active() || state == AppRunState::Failed
+            })
+            .map(|app| {
+                let status = statuses.get(&app.id);
+                let state = status.map_or(AppRunState::Stopped, |status| status.state);
+                let is_live = matches!(state, AppRunState::Starting | AppRunState::Running);
+                let mut actions = vec![("Show in appd", Action::Show(Reveal::App { app_id: app.id }))];
                 if is_live {
-                    actions.push(("Restart", Action::Restart(service.id)));
-                    actions.push(("Stop", Action::Stop(service.id)));
-                } else if state != ServiceState::Stopping {
-                    actions.push(("Start", Action::Start(service.id)));
+                    actions.push(("Restart", Action::Restart(app.id)));
+                    actions.push(("Stop", Action::Stop(app.id)));
+                } else if state != AppRunState::Stopping {
+                    actions.push(("Start", Action::Start(app.id)));
                 }
-                ServiceRow { label: format!("{} {} — {}", glyph(state), service.key, summary(status)), actions }
+                AppRow { label: format!("{} {} · {}", glyph(state), app.key, summary(status)), actions }
             })
             .collect();
-        let label = project.name.to_string();
-        ProjectSection { id: project.id, label, actions, services }
+        TrayMenu {
+            warnings: warnings.iter().map(|warning| warning_text(warning, apps)).collect(),
+            actions,
+            apps: rows,
+            has_failure: apps.iter().any(|app| state(app.id) == AppRunState::Failed),
+        }
     }
 }
 
 /// The state glyphs' shapes in text: a dot (Running), a dotted ring
 /// (Starting, Stopping), a diamond (Failed), a ring (Stopped, Exited).
-fn glyph(state: ServiceState) -> &'static str {
+fn glyph(state: AppRunState) -> &'static str {
     match state {
-        ServiceState::Running => "●",
-        ServiceState::Starting | ServiceState::Stopping => "◌",
-        ServiceState::Failed => "◆",
-        ServiceState::Stopped | ServiceState::Exited => "○",
+        AppRunState::Running => "●",
+        AppRunState::Starting | AppRunState::Stopping => "◌",
+        AppRunState::Failed => "◆",
+        AppRunState::Stopped | AppRunState::Exited => "○",
     }
 }
 
 /// A short status, e.g. "Running · :3000" or "Failed · Command not found."
-fn summary(status: Option<&ServiceStatus>) -> String {
+fn summary(status: Option<&AppStatus>) -> String {
     let Some(status) = status else { return "Stopped".into() };
     let run = status.run.as_ref();
     let text = match status.state {
-        ServiceState::Stopped => "Stopped".into(),
-        ServiceState::Starting => "Starting…".into(),
-        ServiceState::Running => match run.and_then(|run| run.port) {
+        AppRunState::Stopped => "Stopped".into(),
+        AppRunState::Starting => "Starting…".into(),
+        AppRunState::Running => match run.and_then(|run| run.port) {
             Some(port) => format!("Running · :{port}"),
             None => "Running".into(),
         },
-        ServiceState::Stopping => "Stopping…".into(),
-        ServiceState::Exited => "Exited".into(),
-        ServiceState::Failed => match run.and_then(|run| run.failure.as_ref()) {
+        AppRunState::Stopping => "Stopping…".into(),
+        AppRunState::Exited => "Exited".into(),
+        AppRunState::Failed => match run.and_then(|run| run.failure.as_ref()) {
             Some(failure) => format!("Failed · {}", AppdError::message(failure)),
             None => "Failed".into(),
         },
@@ -165,14 +135,9 @@ fn summary(status: Option<&ServiceStatus>) -> String {
     format!("{}…", cut.trim_end())
 }
 
-/// e.g. "Port 3000 (my-saas › web) is held by python3 (PID 123)."
-fn warning_text(warning: &PortWarning, projects: &[Project]) -> String {
-    let owner = projects
-        .iter()
-        .find_map(|project| {
-            project.service(warning.service_id).map(|service| format!("{} › {}", project.name, service.key))
-        })
-        .unwrap_or_else(|| "a service".into());
+/// e.g. "Port 3000 (web) is held by python3 (PID 123)."
+fn warning_text(warning: &PortWarning, apps: &[App]) -> String {
+    let owner = app_label(apps, warning.app_id).unwrap_or_else(|| "a removed app".into());
     let holder = &warning.holder;
     format!("Port {} ({owner}) is held by {} (PID {}).", warning.port, holder.name, holder.pid)
 }
@@ -181,7 +146,7 @@ fn warning_text(warning: &PortWarning, projects: &[Project]) -> String {
 type Actions = Arc<Mutex<HashMap<String, Action>>>;
 
 /// Adds the tray icon, then keeps its menu current.
-pub fn install(app: &App) -> tauri::Result<()> {
+pub fn install(app: &TauriApp) -> tauri::Result<()> {
     let actions = Actions::default();
     let handler_actions = actions.clone();
     let mut look = Look { has_failure: false, is_taskbar_light: is_taskbar_light() };
@@ -196,7 +161,6 @@ pub fn install(app: &App) -> tauri::Result<()> {
                 perform(app, action);
             }
         })
-        // Windows only: AppIndicators and the macOS menu bar always show the menu.
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
                 lifecycle::show_window(tray.app_handle(), None);
@@ -211,7 +175,7 @@ pub fn install(app: &App) -> tauri::Result<()> {
         let state = handle.state::<AppState>();
         let Ok(core) = state.core() else { return };
         let (_, mut library_events) = core.library.subscribe();
-        let (_, mut service_events) = core.targets.subscribe();
+        let (_, mut app_events) = core.targets.subscribe();
         let mut scan = tokio::time::interval(LISTENER_SCAN);
         let mut warnings = Vec::new();
         let mut shown = menu;
@@ -219,21 +183,20 @@ pub fn install(app: &App) -> tauri::Result<()> {
         loop {
             tokio::select! {
                 Some(_) = library_events.recv() => {}
-                Some(_) = service_events.recv() => {}
+                Some(_) = app_events.recv() => {}
                 _ = scan.tick() => {
                     look.is_taskbar_light = is_taskbar_light();
                     let listeners: Vec<_> = core.targets.listeners().await.into_iter().map(|(_, listener)| listener).collect();
-                    let (projects, statuses) = current(core);
-                    let statuses: Vec<ServiceStatus> = statuses.into_values().collect();
-                    warnings = port_warnings(&projects, &statuses, &listeners);
+                    let (apps, statuses) = current(core);
+                    let statuses: Vec<AppStatus> = statuses.into_values().collect();
+                    warnings = port_warnings(&apps, &statuses, &listeners);
                 }
                 else => return,
             }
-            // Let a burst (Start All, a Run's state changes) settle first.
             tokio::time::sleep(SETTLE).await;
-            while library_events.try_recv().is_ok() || service_events.try_recv().is_ok() {}
-            let (projects, statuses) = current(core);
-            let menu = TrayMenu::new(&projects, &statuses, &warnings);
+            while library_events.try_recv().is_ok() || app_events.try_recv().is_ok() {}
+            let (apps, statuses) = current(core);
+            let menu = TrayMenu::new(&apps, &statuses, &warnings);
             let new_look = Look { has_failure: menu.has_failure, ..look };
             if new_look != shown_look {
                 let _ = tray.set_icon(Some(icon(new_look)));
@@ -249,15 +212,11 @@ pub fn install(app: &App) -> tauri::Result<()> {
     Ok(())
 }
 
-/// The Projects and the statuses of their Services, now.
-fn current(core: &Core) -> (Vec<Project>, HashMap<Id, ServiceStatus>) {
-    let projects = core.library.projects();
-    let statuses = projects
-        .iter()
-        .flat_map(|project| &project.services)
-        .map(|service| (service.id, core.targets.status(service.id)))
-        .collect();
-    (projects, statuses)
+/// The Apps and their statuses, now.
+fn current(core: &Core) -> (Vec<App>, HashMap<Id, AppStatus>) {
+    let apps = core.library.apps();
+    let statuses = apps.iter().map(|app| (app.id, core.targets.status(app.id))).collect();
+    (apps, statuses)
 }
 
 /// Builds the native menu for `menu`, replacing the items' actions.
@@ -275,25 +234,21 @@ fn render(app: &AppHandle, tray: &TrayIcon, actions: &Actions, menu: &TrayMenu) 
     if !menu.warnings.is_empty() {
         items.push(Box::new(PredefinedMenuItem::separator(app)?));
     }
-    if menu.projects.is_empty() {
-        items.push(Box::new(MenuItem::new(app, "No services running", false, None::<&str>)?));
+    for (label, action) in &menu.actions {
+        items.push(Box::new(item(label, action.clone())?));
     }
-    for (index, project) in menu.projects.iter().enumerate() {
-        if index > 0 {
-            items.push(Box::new(PredefinedMenuItem::separator(app)?));
-        }
-        let submenu = Submenu::new(app, escaped(&project.label), true)?;
-        for (label, action) in &project.actions {
+    if !menu.actions.is_empty() {
+        items.push(Box::new(PredefinedMenuItem::separator(app)?));
+    }
+    if menu.apps.is_empty() {
+        items.push(Box::new(MenuItem::new(app, "No apps running", false, None::<&str>)?));
+    }
+    for row in &menu.apps {
+        let submenu = Submenu::new(app, escaped(&row.label), true)?;
+        for (label, action) in &row.actions {
             submenu.append(&item(label, action.clone())?)?;
         }
         items.push(Box::new(submenu));
-        for service in &project.services {
-            let submenu = Submenu::new(app, escaped(&service.label), true)?;
-            for (label, action) in &service.actions {
-                submenu.append(&item(label, action.clone())?)?;
-            }
-            items.push(Box::new(submenu));
-        }
     }
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
     items.push(Box::new(item("Open appd", Action::OpenWindow)?));
@@ -305,7 +260,7 @@ fn render(app: &AppHandle, tray: &TrayIcon, actions: &Actions, menu: &TrayMenu) 
     tray.set_menu(Some(native))
 }
 
-/// `&` marks a mnemonic in menu labels; a Project named "R&D" keeps its `&`.
+/// `&` marks a mnemonic in menu labels; an App named "R&D" keeps its `&`.
 fn escaped(label: &str) -> String {
     label.replace('&', "&&")
 }
@@ -321,14 +276,12 @@ fn perform(app: &AppHandle, action: Action) {
             tauri::async_runtime::spawn(async move {
                 let state = app.state::<AppState>();
                 let Ok(core) = state.core() else { return };
-                // A failure shows in the Service's status (a port conflict
-                // Fails the start); there is nowhere else to say it here.
                 let _ = match action {
                     Action::Start(id) => core.targets.start(id, None, origin).await.map(drop),
                     Action::Stop(id) => core.targets.stop(id, origin).await.map(drop),
                     Action::Restart(id) => core.targets.restart(id, origin).await.map(drop),
-                    Action::StartAll(id) => core.targets.start_all(id, origin).await,
-                    Action::StopAll(id) => core.targets.stop_all(id, origin).await,
+                    Action::StartAll => core.targets.start_all(origin).await,
+                    Action::StopAll => core.targets.stop_all(origin).await,
                     Action::Show(_) | Action::OpenWindow | Action::Quit => Ok(()),
                 };
             });
@@ -339,21 +292,18 @@ fn perform(app: &AppHandle, action: Action) {
 /// How the tray icon looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Look {
-    /// A red dot, while any Service is Failed.
+    /// A red dot, while any App is Failed.
     has_failure: bool,
     /// Dark on a light Windows taskbar, white elsewhere.
     is_taskbar_light: bool,
 }
 
-/// Whether Windows' taskbar is light (Settings › Personalization › Colors).
-/// Read again at every Listener scan, so a change shows within seconds.
 #[cfg(windows)]
 fn is_taskbar_light() -> bool {
     use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
     use windows::core::w;
     let mut value = 0u32;
     let mut size = size_of::<u32>() as u32;
-    // SAFETY: `value` and `size` describe a DWORD that outlives the call.
     let result = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
@@ -365,7 +315,6 @@ fn is_taskbar_light() -> bool {
             Some(&raw mut size),
         )
     };
-    // Missing before Windows 10 1903, whose taskbar is dark.
     result.is_ok() && value == 1
 }
 
@@ -374,14 +323,10 @@ fn is_taskbar_light() -> bool {
     false
 }
 
-/// The app icon's colon as a tray icon: white for the dark panels of GNOME
-/// and most desktops (a template on macOS), near-black on a light Windows
-/// taskbar, with a red dot while a Service is Failed.
 fn icon(Look { has_failure, is_taskbar_light }: Look) -> Image<'static> {
     let ink: u32 = if is_taskbar_light { 0x1C } else { 255 };
     const SIZE: usize = 32;
     const SAMPLES: usize = 4;
-    // Two rounded squares, as in icon.svg, filling the height.
     let squares = [(10.5, 3.0), (10.5, 18.0)];
     let (side, radius) = (11.0, 3.4);
     let dot = (26.0, 6.0, 5.0);
@@ -411,7 +356,6 @@ fn icon(Look { has_failure, is_taskbar_light }: Look) -> Image<'static> {
             let (white, red) = (white as u32, red as u32);
             let pixel = &mut rgba[(py * SIZE + px) * 4..][..4];
             if white + red > 0 {
-                // Premultiplied mix, then back to straight alpha.
                 let alpha = (white + red) * 255 / total;
                 let channel =
                     |white_value: u32, red_value: u32| ((white * white_value + red * red_value) / (white + red)) as u8;
@@ -426,13 +370,12 @@ fn icon(Look { has_failure, is_taskbar_light }: Look) -> Image<'static> {
 mod tests {
     use std::time::SystemTime;
 
-    use engine::{Key, NewService, ProjectLibrary, Run};
+    use engine::{AppLibrary, Key, NewApp, Run};
 
     use super::*;
 
-    /// Projects as the library makes them, in a throwaway folder.
     struct Library {
-        library: ProjectLibrary,
+        library: AppLibrary,
         root: std::path::PathBuf,
     }
 
@@ -440,22 +383,21 @@ mod tests {
         fn new() -> Library {
             let root = std::env::temp_dir().join(format!("appd-tray-{}-{}", std::process::id(), Id::new()));
             std::fs::create_dir_all(&root).unwrap();
-            let library = ProjectLibrary::open(&root).unwrap();
+            let library = AppLibrary::open(&root).unwrap();
             Library { library, root }
         }
 
-        fn add(&self, name: &str, services: &[&str]) -> Project {
-            let key = |name: &str| Key::new(name.to_lowercase()).unwrap();
+        fn add(&self, keys: &[&str]) -> Vec<App> {
             let working_directory = self.root.to_string_lossy().into_owned();
-            let services = services
+            let apps = keys
                 .iter()
-                .map(|service| {
-                    let mut service = NewService::new(key(service), "sleep 1");
-                    service.working_directory = working_directory.clone();
-                    service
+                .map(|key| {
+                    let mut app = NewApp::new(Key::new(key.to_lowercase()).unwrap(), "sleep 1");
+                    app.working_directory = working_directory.clone();
+                    app
                 })
                 .collect();
-            self.library.add_project(key(name), services, Origin::Cli).unwrap()
+            self.library.add_apps(apps, Origin::Cli).unwrap()
         }
     }
 
@@ -465,10 +407,10 @@ mod tests {
         }
     }
 
-    fn status(service_id: Id, state: ServiceState, failure: Option<AppdError>) -> (Id, ServiceStatus) {
+    fn status(app_id: Id, state: AppRunState, failure: Option<AppdError>) -> (Id, AppStatus) {
         let run = Run {
             id: Id::new(),
-            service_id,
+            app_id,
             origin: Origin::MainWindow,
             started_at: SystemTime::now(),
             ended_at: None,
@@ -480,14 +422,9 @@ mod tests {
             port_change: None,
             is_port_unresponsive: false,
         };
-        let status = ServiceStatus {
-            service_id,
-            state,
-            run: Some(run),
-            awaited_dependencies: Vec::new(),
-            is_restart_needed: false,
-        };
-        (service_id, status)
+        let status =
+            AppStatus { app_id, state, run: Some(run), awaited_dependencies: Vec::new(), is_restart_needed: false };
+        (app_id, status)
     }
 
     fn titles(actions: &[(&'static str, Action)]) -> Vec<&'static str> {
@@ -495,45 +432,33 @@ mod tests {
     }
 
     #[test]
-    fn shows_projects_with_an_active_or_failed_service() {
+    fn shows_apps_with_an_active_or_failed_state() {
         let library = Library::new();
-        let shop = library.add("Shop", &["Web", "API"]);
-        let game = library.add("Game", &["Server"]);
-        let docs = library.add("Docs", &["Site"]);
-        let statuses = HashMap::from([status(shop.services[0].id, ServiceState::Running, None)]);
-
-        let menu = TrayMenu::new(&[shop.clone(), game, docs], &statuses, &[]);
-
-        let labels: Vec<&str> = menu.projects.iter().map(|project| project.label.as_str()).collect();
-        assert_eq!(labels, ["shop"]);
+        let apps = library.add(&["web", "api", "site"]);
+        let statuses = HashMap::from([status(apps[0].id, AppRunState::Running, None)]);
+        let menu = TrayMenu::new(&apps, &statuses, &[]);
+        assert_eq!(menu.apps.len(), 1);
         assert!(!menu.has_failure);
-        assert_eq!(titles(&menu.projects[0].actions), ["Show in appd", "Start All", "Stop All"]);
-        let web = &menu.projects[0].services[0];
-        assert_eq!(web.label, "● web — Running");
+        assert_eq!(titles(&menu.actions), ["Start All", "Stop All"]);
+        let web = &menu.apps[0];
+        assert_eq!(web.label, "● web · Running");
         assert_eq!(titles(&web.actions), ["Show in appd", "Restart", "Stop"]);
-        let api = &menu.projects[0].services[1];
-        assert_eq!(api.label, "○ api — Stopped");
-        assert_eq!(api.actions[1], ("Start", Action::Start(shop.services[1].id)));
     }
 
     #[test]
-    fn a_failed_service_says_why_and_marks_the_icon() {
+    fn a_failed_app_says_why_and_marks_the_icon() {
         let library = Library::new();
-        let shop = library.add("Shop", &["Web"]);
-        let web = shop.services[0].id;
-        let statuses = HashMap::from([status(web, ServiceState::Failed, Some(AppdError::CommandNotFound))]);
-
-        let menu = TrayMenu::new(&[shop], &statuses, &[]);
-
+        let apps = library.add(&["web"]);
+        let statuses = HashMap::from([status(apps[0].id, AppRunState::Failed, Some(AppdError::CommandNotFound))]);
+        let menu = TrayMenu::new(&apps, &statuses, &[]);
         assert!(menu.has_failure);
-        let label = &menu.projects[0].services[0].label;
-        assert_eq!(*label, format!("◆ web — Failed · {}", AppdError::CommandNotFound.message()));
+        assert_eq!(menu.apps[0].label, format!("◆ web · Failed · {}", AppdError::CommandNotFound.message()));
     }
 
     #[test]
     fn long_summaries_are_cut() {
         let failure = AppdError::ShellNotFound("x".repeat(200));
-        let (_, failed) = status(Id::new(), ServiceState::Failed, Some(failure));
+        let (_, failed) = status(Id::new(), AppRunState::Failed, Some(failure));
         let text = summary(Some(&failed));
         assert_eq!(text.chars().count(), MAX_SUMMARY);
         assert!(text.ends_with('…'));

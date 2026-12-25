@@ -15,7 +15,7 @@ const plain: TextStyle = {
 const cyan: TextStyle = { ...plain, foreground: { kind: "indexed", index: 6 } };
 
 const line: LogLine = {
-  serviceId: null,
+  appId: null,
   channel: "stdout",
   spans: [
     { text: "Local: ", style: plain },
@@ -35,7 +35,7 @@ describe("log segments", () => {
     expect(segments(line, "")[1].style).toBe(cyan);
   });
 
-  it("matches the text or the Service's prefix, ignoring case", () => {
+  it("matches the text or the App's prefix, ignoring case", () => {
     expect(lineMatches(line, "LOCAL")).toBe(true);
     expect(lineMatches(line, "api")).toBe(false);
     expect(lineMatches(line, "api", "api   ")).toBe(true);

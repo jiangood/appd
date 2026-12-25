@@ -1,7 +1,7 @@
 import { type CSSProperties, Fragment, useEffect, useId, useState } from "react";
 import { requestStopListener } from "../actions";
 import { commands, type ExecutionTarget, type ListenerDetails } from "../bindings";
-import { type CoreView, findService } from "../core";
+import { type CoreView, findApp } from "../core";
 import { SHORTCUTS, shortcutLabel } from "../keyboard";
 import { listenerKey, listenerSubtitle, portsText } from "../listeners";
 import { spoken } from "../status";
@@ -9,13 +9,13 @@ import { distroOf, isNativeWindows, targetId } from "../targets";
 import { useUi } from "../ui";
 import { EmptyState, KeyTip } from "./EmptyState";
 import { ChevronIcon, NetworkIcon } from "./Icons";
-import { serviceColor } from "./ServicesColumn";
+import { appColor } from "./AppsColumn";
 import styles from "./PortsView.module.css";
 
 /** How often Listeners are rescanned while the Ports view is open. */
 const REFRESH_INTERVAL = 2_000;
 
-/** The Listeners of one Execution Target: development servers and Docker, then apps and system services. */
+/** The Listeners of one Execution Target: development servers, then apps and system processes. */
 type Group = { target: ExecutionTarget; development: ListenerDetails[]; others: ListenerDetails[] };
 
 /**
@@ -28,7 +28,7 @@ function grouped(all: ListenerDetails[]): Group[] {
     const id = targetId(details.target);
     const group = groups.get(id) ?? { target: details.target, development: [], others: [] };
     groups.set(id, group);
-    const isDevelopment = details.listener.kind === "development" || details.listener.kind === "docker";
+    const isDevelopment = details.listener.kind === "development";
     (isDevelopment ? group.development : group.others).push(details);
   }
   const [here, ...distros] = groups.values();
@@ -38,9 +38,8 @@ function grouped(all: ListenerDetails[]): Group[] {
 }
 
 /**
- * Every Listener on this machine, rescanned
- * every 2 seconds while visible: development servers and Docker first,
- * apps and system services folded below.
+ * Every Listener on this machine, rescanned every 2 seconds while visible:
+ * development servers first, apps and system processes folded below.
  * The selected one's process is shown in full on the right.
  */
 export function PortsView({ view }: { view: CoreView }) {
@@ -103,7 +102,7 @@ export function PortsView({ view }: { view: CoreView }) {
           <EmptyState
             icon={<NetworkIcon size={40} />}
             title="No Listeners"
-            description="Nothing of yours is listening on a TCP port. Services you start show up here with their ports, and so does anything else that listens."
+            description="Nothing of yours is listening on a TCP port. Apps you start show up here with their ports, and so does anything else that listens."
             tip={<KeyTip before="Come back with" keys={shortcutLabel(SHORTCUTS.ports)} after="from anywhere." />}
           />
         ) : (
@@ -174,16 +173,17 @@ type RowProps = {
 
 function ListenerRow({ id, details, view, isSelected, isStopping, onSelect }: RowProps) {
   const { listener, owner } = details;
-  const service = listener.owner.kind === "run" ? findService(view, listener.owner.serviceId) : null;
-  const color = service ? serviceColor(service.index) : undefined;
-  // A Service's Listener is named by its Service; others by their process.
-  const showsOwner = listener.owner.kind === "project" || listener.kind === "docker";
+  const found = listener.owner.kind === "run" ? findApp(view, listener.owner.appId) : null;
+  const foundApp = found;
+  const color = foundApp ? appColor(foundApp.index) : undefined;
+  // An App's Listener is named by its App; others by their process.
+  const showsOwner = listener.owner.kind === "unmanaged" && listener.kind !== "development";
   // As one sentence: who, then ports, process, and owner and state.
   const label = [
-    service ? spoken(owner) : listener.name,
+    foundApp ? spoken(owner) : listener.name,
     portsText(listener),
     listenerSubtitle(listener),
-    ...(!service && showsOwner ? [spoken(owner)] : []),
+    ...(!foundApp && showsOwner ? [spoken(owner)] : []),
     ...(isStopping ? ["stopping"] : []),
   ];
   return (
@@ -194,19 +194,19 @@ function ListenerRow({ id, details, view, isSelected, isStopping, onSelect }: Ro
       aria-selected={isSelected}
       aria-label={label.join(", ")}
       onClick={onSelect}
-      style={color ? ({ "--service": color } as CSSProperties) : undefined}
+      style={color ? ({ "--app": color } as CSSProperties) : undefined}
     >
       <span className={styles.ports}>
         {listener.ports.map((port) => (
-          <span key={port} className={service ? "portPill" : "mono secondary"}>
+          <span key={port} className={foundApp ? "portPill" : "mono secondary"}>
             :{port}
           </span>
         ))}
       </span>
       <span className={styles.what}>
         <span className={styles.title}>
-          {service ? (
-            <span className={styles.serviceLabel}>{owner}</span>
+          {foundApp ? (
+            <span className={styles.appLabel}>{owner}</span>
           ) : (
             <>
               <span className={styles.name}>{listener.name}</span>
@@ -221,7 +221,7 @@ function ListenerRow({ id, details, view, isSelected, isStopping, onSelect }: Ro
   );
 }
 
-/** Stop for a Listener: its Service for a Run's, otherwise after confirming. Disabled, with why, when refused. */
+/** Stop for a Listener: its App for a Run's, otherwise after confirming. Disabled, with why, when refused. */
 function StopButton({ details, isStopping }: { details: ListenerDetails; isStopping: boolean }) {
   if (isStopping) return <span className="secondary">Stopping…</span>;
   const isRun = details.listener.owner.kind === "run";
@@ -230,7 +230,7 @@ function StopButton({ details, isStopping }: { details: ListenerDetails; isStopp
     <button
       className="button compact"
       disabled={reason !== null}
-      title={reason ?? (isRun ? "Stop the service" : "Stop this process")}
+      title={reason ?? (isRun ? "Stop the app" : "Stop this process")}
       aria-label={`Stop ${isRun ? spoken(details.owner) : details.listener.name}`}
       onClick={(event) => {
         event.stopPropagation();
@@ -269,7 +269,7 @@ function ListenerDetail({ details, isStopping }: { details: ListenerDetails; isS
         )}
       </dl>
       {listener.owner.kind === "unmanaged" && listener.kind === "development" && (
-        <p className={styles.footnote}>appd didn’t start this process and it isn’t inside a project folder.</p>
+        <p className={styles.footnote}>appd didn’t start this process.</p>
       )}
       {details.target.kind === "wsl" && (
         <p className={styles.footnote}>

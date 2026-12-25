@@ -1,27 +1,27 @@
 use std::collections::{BTreeSet, HashMap};
 
-use super::{CommandSyntax, ScannedDirectory, ServiceDetector, ServiceSuggestion};
+use super::{AppDetector, AppSuggestion, CommandSyntax, ScannedDirectory};
 use crate::yaml::YamlLines;
 
-/// Suggests a Service for each `package.json` script, run with the package
+/// Suggests an App for each `package.json` script, run with the package
 /// manager the lockfiles point to.
 ///
 /// Every script is suggested; one long-running script per package (`dev`,
 /// else `develop`, `start`, `serve`, `watch`) is checked by default. In a
 /// workspace monorepo the packages are checked rather than the root's
 /// orchestrating scripts (`turbo dev`), since appd runs each package as
-/// its own Service. When the script runs a known dev server, its default port
+/// its own App. When the script runs a known dev server, its default port
 /// is suggested and, if the tool takes a port flag, `$PORT` (`%PORT%` on
 /// Windows) is passed to it. On Windows cmd finds the package
 /// managers' `.cmd` shims, so the command lines are otherwise the same.
 pub struct NodeDetector;
 
-impl ServiceDetector for NodeDetector {
+impl AppDetector for NodeDetector {
     fn declared_directories(&self, root: &ScannedDirectory) -> Vec<String> {
         NodeWorkspaces::new(root).package_paths
     }
 
-    fn suggestions(&self, directory: &ScannedDirectory) -> Vec<ServiceSuggestion> {
+    fn suggestions(&self, directory: &ScannedDirectory) -> Vec<AppSuggestion> {
         let Some(manifest) = directory.read("package.json").and_then(|text| PackageManifest::parse(&text)) else {
             return Vec::new();
         };
@@ -42,7 +42,7 @@ impl ServiceDetector for NodeDetector {
         let primary = primary_script(&names);
         let base_name = manifest.unscoped_name().or_else(|| (!directory.is_root()).then(|| directory.name()));
 
-        let suggestions: Vec<ServiceSuggestion> = scripts
+        let suggestions: Vec<AppSuggestion> = scripts
             .iter()
             .map(|script| {
                 let is_primary = Some(script.name.as_str()) == primary;
@@ -57,7 +57,7 @@ impl ServiceDetector for NodeDetector {
                     command_line +=
                         &format!("{} {flag} {}", package_manager.forwarding_arguments(), directory.syntax.port());
                 }
-                let mut suggestion = ServiceSuggestion::new(
+                let mut suggestion = AppSuggestion::new(
                     name,
                     &directory.path,
                     command_line,
@@ -75,7 +75,7 @@ impl ServiceDetector for NodeDetector {
 }
 
 /// Scripts npm runs around installing and publishing, and `pre`/`post` hooks
-/// of other scripts; never Services.
+/// of other scripts; never Apps.
 fn is_lifecycle_script(name: &str, scripts: &[Script]) -> bool {
     const LIFECYCLE: [&str; 13] = [
         "preinstall",
@@ -254,7 +254,7 @@ impl PackageManager {
     }
 
     /// The `packageManager` field of the nearest `package.json` that has one
-    /// wins; otherwise the nearest lockfile, walking up to the Project root;
+    /// wins; otherwise the nearest lockfile, walking up to the scanned folder root;
     /// npm when there is none.
     fn detect(directory: &ScannedDirectory) -> PackageManager {
         const LOCKFILES: [(&str, PackageManager); 6] = [

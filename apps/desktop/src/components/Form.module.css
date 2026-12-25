@@ -180,7 +180,7 @@
   font: inherit;
 }
 
-/* The distro a WSL Project's folder is in. */
+/* The distro a WSL App's folder is in. */
 .distro {
   flex: none;
   padding: 1px 6px;

@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
 use super::manifest::TomlDocument;
-use super::{CommandSyntax, ScannedDirectory, ServiceDetector, ServiceSuggestion};
+use super::{AppDetector, AppSuggestion, CommandSyntax, ScannedDirectory};
 
-/// Suggests Services for a Python project (a folder with `pyproject.toml`,
+/// Suggests Apps for a Python project (a folder with `pyproject.toml`,
 /// `requirements.txt`, `setup.py`, `Pipfile` or `manage.py`): a Django
 /// `runserver`, a FastAPI app under uvicorn, a Flask app, and the scripts
 /// `pyproject.toml` declares. Commands run through the project's tool (uv,
@@ -13,8 +13,8 @@ pub struct PythonDetector;
 
 const MARKERS: [&str; 5] = ["pyproject.toml", "requirements.txt", "setup.py", "Pipfile", "manage.py"];
 
-impl ServiceDetector for PythonDetector {
-    fn suggestions(&self, directory: &ScannedDirectory) -> Vec<ServiceSuggestion> {
+impl AppDetector for PythonDetector {
+    fn suggestions(&self, directory: &ScannedDirectory) -> Vec<AppSuggestion> {
         if !MARKERS.iter().any(|marker| directory.contains(marker)) {
             return Vec::new();
         }
@@ -29,7 +29,7 @@ impl ServiceDetector for PythonDetector {
                            recommended: bool,
                            found_in: &str,
                            detail: String| {
-            let mut suggestion = ServiceSuggestion::new(
+            let mut suggestion = AppSuggestion::new(
                 name,
                 &directory.path,
                 command_line,
@@ -240,7 +240,7 @@ enum PythonRunner {
 }
 
 impl PythonRunner {
-    /// uv or Poetry from a lockfile (walking up to the Project root, for
+    /// uv or Poetry from a lockfile (walking up to the scanned folder root, for
     /// workspaces) or `pyproject.toml`; Pipenv from a `Pipfile`; else a
     /// `.venv`/`venv` with a Python in it (in `Scripts\` on Windows); else
     /// the system Python.

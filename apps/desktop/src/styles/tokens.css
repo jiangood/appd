@@ -1,5 +1,5 @@
 /* "Graded glass" tokens (AGENTS.md, Design).
- * Green, orange and red are for Service State only; the accent marks primary
+ * Green, orange and red are for App State only; the accent marks primary
  * actions. Text colours reach WCAG AA (4.5:1) on the surfaces below, glyphs 3:1,
  * also on a selected row and on field fills. To reach it on these solid
  * surfaces, secondary and tertiary text, the quiet selection and the text on
@@ -27,15 +27,15 @@
   --state-failed: #cf222e;
   --state-stopped: #737b84;
 
-  /* By position in the Project, so a Service keeps its colour everywhere. */
-  --service-0: #075cbf;
-  --service-1: #6f44bf;
-  --service-2: #815600;
-  --service-3: #a14100;
-  --service-4: #176a70;
-  --service-5: #a43175;
-  --service-6: #4455bf;
-  --service-7: #59660f;
+  /* By position in the list, so an App keeps its colour everywhere. */
+  --app-0: #075cbf;
+  --app-1: #6f44bf;
+  --app-2: #815600;
+  --app-3: #a14100;
+  --app-4: #176a70;
+  --app-5: #a43175;
+  --app-6: #4455bf;
+  --app-7: #59660f;
 
   /* Glass steps down from left to right: sidebar, column, opaque log.
    * Translucency is off in the webview, so these are the solid variants. */
@@ -85,14 +85,14 @@
   --state-failed: #ff5a4e;
   --state-stopped: #7d8590;
 
-  --service-0: #79c0ff;
-  --service-1: #b392f0;
-  --service-2: #e5c07b;
-  --service-3: #f78c6c;
-  --service-4: #56d4dd;
-  --service-5: #f2a8d0;
-  --service-6: #a8b4ff;
-  --service-7: #c9d18a;
+  --app-0: #79c0ff;
+  --app-1: #b392f0;
+  --app-2: #e5c07b;
+  --app-3: #f78c6c;
+  --app-4: #56d4dd;
+  --app-5: #f2a8d0;
+  --app-6: #a8b4ff;
+  --app-7: #c9d18a;
 
   --surface-sidebar: #232329;
   --surface-column: #1c1c21;

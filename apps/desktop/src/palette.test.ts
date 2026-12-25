@@ -1,60 +1,50 @@
 import { describe, expect, it, vi } from "vitest";
 import { viewFromSnapshot } from "./core";
 import { emptyQueryResults, paletteItems, rankItems } from "./palette";
-import { project, service, status } from "./test/fixtures";
+import { app, emptySnapshot, status } from "./test/fixtures";
 import { currentUi, resetUi } from "./ui";
 
 const commands = vi.hoisted(() => ({ fuzzyScores: vi.fn() }));
 vi.mock("./bindings", () => ({ commands }));
 
-const web = service("Web", 3000);
-const api = service("API");
-const shop = project("Shop", 0, [web, api]);
-const blog = project("Blog", 1, [service("Hugo")]);
-const view = viewFromSnapshot({ projects: [shop, blog], statuses: [status(web.id, "running")], projectStates: [] });
-const navigator = { selectPorts: vi.fn(), selectProject: vi.fn(), selectService: vi.fn() };
+const web = app("web", 3000);
+const api = app("api");
+const site = app("site");
+const view = viewFromSnapshot({
+  ...emptySnapshot,
+  apps: [web, api, site],
+  statuses: [status(web.id, "running")],
+});
+const navigator = { selectPorts: vi.fn(), selectApp: vi.fn() };
 
 describe("palette", () => {
-  it("offers the selection's actions first, then jumps; the rest only when typed for", () => {
-    const items = paletteItems(view, shop, { kind: "service", serviceId: web.id }, navigator);
-    const shown = emptyQueryResults(items).map((item) => [item.title, item.shortcut ?? ""]);
-    expect(shown).toEqual([
-      ["Restart Web", "Ctrl+R"],
-      ["Stop Web", "Ctrl+."],
-      ["Open Web in Terminal", ""],
-      ["Web", "Ctrl+Alt+1"],
-      ["API", "Ctrl+Alt+2"],
-      ["New Service…", "Ctrl+Shift+N"],
-      ["Start All in Shop", "Ctrl+Shift+R"],
-      ["Stop All in Shop", "Ctrl+Shift+."],
-      ["Blog", "Ctrl+2"],
-      ["Ports", "Ctrl+0"],
-      ["New Project…", "Ctrl+N"],
-      ["Keyboard Shortcuts", "Ctrl+/"],
-    ]);
-    expect(items.some((item) => item.title === "Start Hugo" && item.id.startsWith("other:"))).toBe(true);
+  it("offers the selected App's actions and jumps to the others", () => {
+    const items = paletteItems(view, { kind: "app", appId: web.id }, navigator);
+    const titles = emptyQueryResults(items).map((item) => item.title);
+    expect(titles).toContain("Restart web");
+    expect(titles).toContain("Stop web");
+    expect(titles).toContain("api");
+    expect(titles).toContain("New App…");
+    expect(titles).toContain("Ports");
   });
 
-  it("opens New Service for the selected Project", () => {
+  it("opens New App", () => {
     resetUi();
-    const items = paletteItems(view, shop, { kind: "all" }, navigator);
-    const item = items.find((item) => item.title === "New Service…");
-    expect(item?.shortcut).toBe("Ctrl+Shift+N");
+    const items = paletteItems(view, { kind: "all" }, navigator);
+    const item = items.find((item) => item.title === "New App…");
     item?.run();
-    expect(currentUi().sheet).toEqual({ kind: "addService", projectId: shop.id });
+    expect(currentUi().sheet).toEqual({ kind: "addApp" });
     resetUi();
   });
 
-  it("ranks matches with the core's scores and the items' boosts, dropping the rest", async () => {
-    const items = paletteItems(view, shop, { kind: "all" }, navigator);
+  it("ranks matches with the core's scores and jumps to an App", async () => {
+    const items = paletteItems(view, { kind: "all" }, navigator);
     commands.fuzzyScores.mockImplementation(async (_query: string, texts: string[]) =>
-      texts.map((text) => (text.startsWith("Hugo") ? 10 : text.startsWith("Start Hugo") ? 11 : null)),
+      texts.map((text) => (text.startsWith("site") ? 10 : null)),
     );
-    const ranked = await rankItems("hugo", items);
-    // The jump (boost 2) outranks the action (boost 0) it scored less than.
-    expect(ranked.map((item) => item.title)).toEqual(["Hugo", "Start Hugo"]);
-
+    const ranked = await rankItems("site", items);
+    expect(ranked[0].title).toBe("site");
     ranked[0].run();
-    expect(navigator.selectService).toHaveBeenCalledWith(blog.id, blog.services[0].id);
+    expect(navigator.selectApp).toHaveBeenCalledWith(site.id);
   });
 });

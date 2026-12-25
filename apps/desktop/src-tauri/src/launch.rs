@@ -1,4 +1,4 @@
-//! What the user must hear about at launch: Project files that couldn't be
+//! What the user must hear about at launch: configuration files that couldn't be
 //! loaded, then Orphans of an earlier session.
 //! This machine's Orphans are looked for once, before anything is started.
 //! The questions stay pending until answered, so reloading the window asks
@@ -58,7 +58,7 @@ pub fn watch_found_orphans(app: &AppHandle) {
 #[derive(Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchChecks {
-    /// One line per Project file that couldn't be loaded: its name, why, and
+    /// One line per configuration file that couldn't be loaded: its name, why, and
     /// where it is now.
     unreadable_files: Vec<String>,
     /// One line per Orphan, e.g. "My SaaS › API".
@@ -78,8 +78,8 @@ pub async fn launch_checks(state: tauri::State<'_, AppState>) -> CommandResult<L
     } else {
         core.library.unreadable_files().iter().map(|file| file.description()).collect()
     };
-    let projects = core.library.projects();
-    let orphans = launch.orphans.iter().map(|(_, orphan)| orphan.description(&projects)).collect();
+    let apps = core.library.apps();
+    let orphans = launch.orphans.iter().map(|(_, orphan)| orphan.description(&apps)).collect();
     Ok(LaunchChecks { unreadable_files, orphans })
 }
 
