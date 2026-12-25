@@ -16,7 +16,6 @@ pub enum AppdError {
     InvalidPath(String),
     /// No folder exists at the path on this machine.
     FolderMissing(String),
-    InvalidDistroName(String),
     InvalidWorkingDirectory(String),
     EmptyCommandLine,
     InvalidEnvironmentVariableName(String),
@@ -51,9 +50,8 @@ pub enum AppdError {
     DependencyFailed(Key),
     /// A Secret of the Run's environment has no value.
     SecretMissing(String),
-    /// The core on the App's Execution Target can't be reached, or the
-    /// connection to it was lost.
-    TargetUnavailable(String),
+    /// Another appd server can't be reached, or the connection to it was lost.
+    RemoteUnavailable(String),
     /// The shared core on this machine (`remote::shared`) can't be started
     /// or reached, or the connection to it was lost.
     CoreUnavailable(String),
@@ -105,7 +103,6 @@ impl AppdError {
             InvalidName => "Enter a name.".into(),
             InvalidPath(_) => "The folder path must be absolute.".into(),
             FolderMissing(path) => format!("There is no folder at {path}. Use an existing folder."),
-            InvalidDistroName(name) => format!("“{name}” is not the name of a WSL distro."),
             InvalidWorkingDirectory(_) => "The working directory must be an absolute path.".into(),
             EmptyCommandLine => "Enter a command line.".into(),
             InvalidEnvironmentVariableName(name) => format!("“{name}” is not a valid environment variable name."),
@@ -133,7 +130,7 @@ impl AppdError {
             CommandNotExecutable => "The command is not executable.".into(),
             DependencyFailed(key) => format!("Not started: its dependency “{key}” failed."),
             SecretMissing(name) => format!("The secret “{name}” has no value. Set it again."),
-            TargetUnavailable(reason) => format!("appd can’t reach the WSL distro: {reason}."),
+            RemoteUnavailable(reason) => format!("appd can’t reach the server: {reason}."),
             CoreUnavailable(reason) => {
                 format!("appd’s background core isn’t running: {reason}. Quit appd and open it again.")
             }
@@ -171,8 +168,8 @@ fn describe_errno(errno: i32) -> String {
     }
 }
 
-/// The description of a Linux errno value: on Windows, a launch fails in a
-/// WSL distro, so its errno is Linux's, not a Windows error code.
+/// The description of a Linux errno value, e.g. one a shell reports for a
+/// failed launch on an unsupported platform path.
 #[cfg(not(unix))]
 fn describe_errno(errno: i32) -> String {
     match errno {

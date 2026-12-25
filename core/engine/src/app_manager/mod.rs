@@ -246,7 +246,7 @@ impl AppManager {
     /// Failed, or cancelled).
     pub async fn start_all(&self, origin: Origin) -> Result<(), AppdError> {
         let apps = self.inner.library.apps();
-        let app_ids: Vec<Id> = apps.iter().filter(|app| !app.is_excluded_from_start_all).map(|app| app.id).collect();
+        let app_ids: Vec<Id> = apps.iter().filter(|app| !app.manual).map(|app| app.id).collect();
         // Mark every App Starting before any of them checks its
         // Dependencies, so none mistakes an earlier Run's Exited for this one.
         let begun: Vec<(Id, Id)> = self.inner.lock_and(|inner, state| {
@@ -725,7 +725,7 @@ impl Inner {
         let mut launch_notes: Vec<String> = Vec::new();
         let launched: Result<(ProcessTree, String), AppdError> = async {
             let app = self.library.app(app_id)?;
-            let variables = self.library.resolved_variables(app_id)?;
+            let variables = self.library.resolved_environment(app_id)?;
             let fingerprint = launch_fingerprint(&app, &variables);
             self.lock().launch_fingerprints.insert(app_id, fingerprint);
             if let Some(port) = app.port {
@@ -929,7 +929,8 @@ impl Inner {
         });
         let Some((launched, run_id)) = launched else { return };
         // A Secret that can't be read any more is a change, too.
-        let current = self.library.resolved_variables(app.id).ok().map(|variables| launch_fingerprint(app, &variables));
+        let current =
+            self.library.resolved_environment(app.id).ok().map(|variables| launch_fingerprint(app, &variables));
         self.lock_and(|_, state| {
             let mut status = status_in(state, app.id);
             if !is_run(&status, run_id) || !matches!(status.state, AppRunState::Starting | AppRunState::Running) {

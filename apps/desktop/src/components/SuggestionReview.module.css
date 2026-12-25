@@ -74,11 +74,16 @@
   font-weight: 600;
 }
 
+.directory,
 .commandLine {
   overflow: hidden;
   font-size: 11.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.directory {
+  font-size: 11px;
 }
 
 .expand {

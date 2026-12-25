@@ -98,8 +98,7 @@ pub async fn stop_holder_and_start(
         return result;
     }
     let core = state.core()?;
-    let app = core.library.app(app_id)?;
-    core.targets.stop_listener(&app.execution_target, &holder, Origin::MainWindow).await?;
+    core.targets.stop_listener(&holder, Origin::MainWindow).await?;
     let status = core.targets.start(app_id, None, Origin::MainWindow).await?;
     blocked_start(core, &status).await
 }
@@ -131,12 +130,11 @@ async fn blocked_start(core: &Core, status: &AppStatus) -> CommandResult<Option<
     };
     let app_id = status.app_id;
     let next_free_port = core.targets.next_free_port(app_id).await?;
-    let app = core.library.app(app_id)?;
     let apps = core.library.apps();
     Ok(Some(BlockedStart {
         app_id,
         port,
-        holder: owner.map(|owner| ListenerDetails::new(app.execution_target.clone(), *owner, &apps)),
+        holder: owner.map(|owner| ListenerDetails::new(*owner, &apps)),
         next_free_port,
         dependents: core.library.dependents(app_id).iter().map(|app| app.key.to_string()).collect(),
     }))

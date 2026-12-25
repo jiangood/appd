@@ -354,7 +354,7 @@ fn on_windows_a_virtual_environment_runs_from_scripts() {
     let found = windows_suggestions(&[flask[0], flask[1], (".venv/bin/python", "")]);
     assert_eq!(
         found[0].command_line, "py -m flask --app app:app run --debug --port %PORT%",
-        "a WSL venv can't run here"
+        "a Linux venv can't run here"
     );
 }
 

@@ -1,8 +1,5 @@
 /// The shell a suggested command line is written for: the login shell on
 /// macOS and Linux, `cmd.exe` on Windows.
-///
-/// Scanning runs where the App runs (a WSL App is scanned by the core inside
-/// the distro), so the syntax is this build's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CommandSyntax {
     Posix,

@@ -48,7 +48,7 @@ export function AppForm({ apps, editing, machine, onAdded }: Props) {
     editing ? variableDrafts(appVariables(editing)) : [],
   );
   const [dependencies, setDependencies] = useState<string[]>(editing?.dependencies ?? []);
-  const [isManual, setIsManual] = useState(editing?.isExcludedFromStartAll ?? false);
+  const [manual, setManual] = useState(editing?.manual ?? false);
   const [relations, setRelations] = useState<AppRelations>({ cycles: [], dependents: [] });
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -67,7 +67,7 @@ export function AppForm({ apps, editing, machine, onAdded }: Props) {
   const portFooter = (() => {
     if (!trimmedPort)
       return "Optional. With a port, the app counts as running once the port accepts connections.";
-    const variable = portVariable({ kind: "thisMachine" });
+    const variable = portVariable();
     let footer = `The command gets the port as ${variable}, e.g. “next dev -p ${variable}”. It counts as running once the port accepts connections.`;
     if (variables.some((variable) => variable.name === "PORT"))
       footer += " The PORT variable below is replaced by this port.";
@@ -75,7 +75,7 @@ export function AppForm({ apps, editing, machine, onAdded }: Props) {
   })();
 
   const manualFooter = (() => {
-    if (!isManual) return "Start All skips it; start it on its own.";
+    if (!manual) return "Start All skips it; start it on its own.";
     const dependents = relations.dependents.map((name) => `“${name}”`);
     if (dependents.length === 0) return "Start All skips this app.";
     const verb = dependents.length === 1 ? "depends" : "depend";
@@ -97,7 +97,7 @@ export function AppForm({ apps, editing, machine, onAdded }: Props) {
       port,
       variables: variableEdits(variables),
       dependencies,
-      isExcludedFromStartAll: isManual,
+      manual,
       runBefore,
       restartTime,
     };
@@ -210,7 +210,7 @@ export function AppForm({ apps, editing, machine, onAdded }: Props) {
           )}
         </Field>
       )}
-      <SwitchRow title="Manual" detail={manualFooter} isOn={isManual} onChange={setIsManual} />
+      <SwitchRow title="Manual" detail={manualFooter} isOn={manual} onChange={setManual} />
     </FormSheet>
   );
 }

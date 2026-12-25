@@ -83,35 +83,6 @@ struct Stored {
     /// Whether closing the window has said that appd keeps running (`lifecycle`).
     #[serde(default)]
     has_explained_close: bool,
-    /// Whether Connect your agents opened by itself at a launch, as versions
-    /// before the welcome did: also a sign the app was opened before.
-    #[serde(default)]
-    has_offered_agents: bool,
-    /// The first-run welcome and checklist; `None` until the first launch
-    /// that has them decides.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    onboarding: Option<Onboarding>,
-}
-
-/// Where the user is in the first run: whether the welcome was finished
-/// or skipped, whether the Get started checklist is over (dismissed,
-/// complete, or never shown to someone who used appd before), and
-/// whether an App has been Running, which the checklist keeps ticked.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Onboarding {
-    pub has_seen_welcome: bool,
-    pub is_checklist_done: bool,
-    pub has_started_app: bool,
-}
-
-/// What the first run starts from: the saved record, if any, and whether
-/// this app was opened before the welcome existed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct OnboardingLaunch {
-    pub onboarding: Option<Onboarding>,
-    pub has_opened_before: bool,
 }
 
 pub struct SettingsStore {
@@ -176,23 +147,6 @@ impl SettingsStore {
         }
     }
 
-    pub fn onboarding_launch(&self) -> OnboardingLaunch {
-        let stored = self.stored.lock().unwrap();
-        OnboardingLaunch {
-            onboarding: stored.onboarding,
-            has_opened_before: stored.has_offered_agents || stored.has_explained_close,
-        }
-    }
-
-    /// Remembers the first run's progress; for this session only if the
-    /// file can't be written, so the welcome never shows twice in one.
-    pub fn set_onboarding(&self, onboarding: Onboarding) {
-        let stored = Stored { onboarding: Some(onboarding), ..self.stored.lock().unwrap().clone() };
-        if self.write(stored).is_err() {
-            self.stored.lock().unwrap().onboarding = Some(onboarding);
-        }
-    }
-
     fn write(&self, stored: Stored) -> Result<(), AppdError> {
         if let Some(root) = &self.root {
             let value = serde_json::to_value(&stored).expect("settings serialize");
@@ -240,19 +194,6 @@ pub fn lan_address() -> Option<String> {
     crate::lan::address()
 }
 
-/// Where the first run stands, and whether appd was used before it existed.
-#[tauri::command]
-#[specta::specta]
-pub fn onboarding(state: tauri::State<'_, AppState>) -> OnboardingLaunch {
-    state.settings.onboarding_launch()
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn save_onboarding(state: tauri::State<'_, AppState>, onboarding: Onboarding) {
-    state.settings.set_onboarding(onboarding);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,7 +228,6 @@ mod tests {
         std::fs::write(&legacy, r#"{"logFontSize":14,"hasOfferedAgents":true}"#).unwrap();
         let store = SettingsStore::open(Some(root.join("data")), Some(legacy));
         assert_eq!(store.get().log_font_size, 14);
-        assert_eq!(store.onboarding_launch(), OnboardingLaunch { onboarding: None, has_opened_before: true });
         assert!(root.join("data/config.json").exists());
         let _ = std::fs::remove_dir_all(root);
     }
@@ -307,20 +247,6 @@ mod tests {
     }
 
     #[test]
-    fn remembers_the_first_run_and_who_opened_the_app_before_it() {
-        let root = temp_root();
-        let store = SettingsStore::open(Some(root.clone()), None);
-        assert_eq!(store.onboarding_launch(), OnboardingLaunch { onboarding: None, has_opened_before: false });
-        let onboarding = Onboarding { has_seen_welcome: true, ..Onboarding::default() };
-        store.set_onboarding(onboarding);
-        store.save(Settings { log_font_size: 14, ..Settings::default() }).unwrap();
-        let reopened = SettingsStore::open(Some(root.clone()), None);
-        assert_eq!(reopened.onboarding_launch().onboarding, Some(onboarding));
-        assert_eq!(reopened.get().log_font_size, 14);
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
     fn reload_reads_imported_settings_and_resets_when_omitted() {
         let root = temp_root();
         let store = SettingsStore::open(Some(root.clone()), None);
@@ -328,7 +254,7 @@ mod tests {
         engine::write_settings(&root, serde_json::json!({"logFontSize": 16})).unwrap();
         store.reload();
         assert_eq!(store.get().log_font_size, 16);
-        std::fs::write(root.join("config.json"), r#"{"schemaVersion":2,"apps":[]}"#).unwrap();
+        std::fs::write(root.join("config.json"), r#"{"schemaVersion":3,"apps":[]}"#).unwrap();
         store.reload();
         assert_eq!(store.get(), Settings::default());
         let _ = std::fs::remove_dir_all(root);

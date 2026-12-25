@@ -7,14 +7,12 @@ export function app(key: string, port: number | null = null, changes: Partial<Ap
   return {
     id: id(),
     key,
-    executionTarget: { kind: "thisMachine" },
     sortOrder: 0,
     workingDirectory: "/tmp",
     commandLine: `run ${key}`,
-    environment: {},
-    secretNames: [],
+    environment: { values: {}, secretNames: [] },
     dependencies: [],
-    isExcludedFromStartAll: false,
+    manual: false,
     port,
     ...changes,
   };
@@ -50,10 +48,10 @@ export function run(appId: string, changes: Partial<Run> = {}): Run {
   };
 }
 
-export const emptyVariables = { values: {}, secretNames: [] };
+export const emptyEnvironment = { values: {}, secretNames: [] };
 export const emptySnapshot = {
   apps: [],
-  variables: emptyVariables,
+  environment: emptyEnvironment,
   profiles: [],
   activeProfileID: null,
   statuses: [],

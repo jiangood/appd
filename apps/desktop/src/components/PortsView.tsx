@@ -1,11 +1,11 @@
-import { type CSSProperties, Fragment, useEffect, useId, useState } from "react";
+import { type CSSProperties, useEffect, useId, useState } from "react";
 import { requestStopListener } from "../actions";
-import { commands, type ExecutionTarget, type ListenerDetails } from "../bindings";
+import { commands, type ListenerDetails } from "../bindings";
 import { type CoreView, findApp } from "../core";
 import { SHORTCUTS, shortcutLabel } from "../keyboard";
 import { listenerKey, listenerSubtitle, portsText } from "../listeners";
 import { spoken } from "../status";
-import { distroOf, isNativeWindows, targetId } from "../targets";
+import { isNativeWindows } from "../targets";
 import { useUi } from "../ui";
 import { EmptyState, KeyTip } from "./EmptyState";
 import { ChevronIcon, NetworkIcon } from "./Icons";
@@ -15,28 +15,6 @@ import styles from "./PortsView.module.css";
 /** How often Listeners are rescanned while the Ports view is open. */
 const REFRESH_INTERVAL = 2_000;
 
-/** The Listeners of one Execution Target: development servers, then apps and system processes. */
-type Group = { target: ExecutionTarget; development: ListenerDetails[]; others: ListenerDetails[] };
-
-/**
- * This machine's Listeners; a legacy WSL target is kept apart if one is
- * ever present.
- */
-function grouped(all: ListenerDetails[]): Group[] {
-  const groups = new Map<string, Group>([["thisMachine", { target: { kind: "thisMachine" }, development: [], others: [] }]]);
-  for (const details of all) {
-    const id = targetId(details.target);
-    const group = groups.get(id) ?? { target: details.target, development: [], others: [] };
-    groups.set(id, group);
-    const isDevelopment = details.listener.kind === "development";
-    (isDevelopment ? group.development : group.others).push(details);
-  }
-  const [here, ...distros] = groups.values();
-  distros.sort((a, b) => (distroOf(a.target) ?? "").localeCompare(distroOf(b.target) ?? ""));
-  const isHereEmpty = here.development.length === 0 && here.others.length === 0;
-  return distros.length > 0 && isHereEmpty ? distros : [here, ...distros];
-}
-
 /**
  * Every Listener on this machine, rescanned every 2 seconds while visible:
  * development servers first, apps and system processes folded below.
@@ -45,8 +23,8 @@ function grouped(all: ListenerDetails[]): Group[] {
 export function PortsView({ view }: { view: CoreView }) {
   const [listeners, setListeners] = useState<ListenerDetails[] | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  /** The groups whose apps and system services are unfolded, by target. */
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  /** Whether the apps and system processes are unfolded. */
+  const [isOthersUnfolded, setOthersUnfolded] = useState(false);
   const { stoppingListeners } = useUi();
 
   // Restarted when a stop begins or ends, so the list catches up at once.
@@ -67,19 +45,14 @@ export function PortsView({ view }: { view: CoreView }) {
   }, [stoppingListeners]);
 
   const all = listeners ?? [];
-  const groups = grouped(all);
-  const isGrouped = groups.length > 1 || groups[0].target.kind === "wsl";
+  const development = all.filter((details) => details.listener.kind === "development");
+  const others = all.filter((details) => details.listener.kind !== "development");
   const selected = all.find((details) => listenerKey(details) === selectedKey);
   const isShown = (details: ListenerDetails) =>
-    unfolded.has(targetId(details.target)) || groups.some((group) => group.development.includes(details));
+    isOthersUnfolded || details.listener.kind === "development";
   // Orca follows the selected row, as focus stays on the list.
   const listId = useId();
   const optionId = (key: string) => `${listId}-${key}`;
-  const toggle = (id: string) => {
-    const next = new Set(unfolded);
-    if (!next.delete(id)) next.add(id);
-    setUnfolded(next);
-  };
   const row = (details: ListenerDetails) => {
     const key = listenerKey(details);
     return (
@@ -113,37 +86,28 @@ export function PortsView({ view }: { view: CoreView }) {
             aria-activedescendant={selected && isShown(selected) ? optionId(listenerKey(selected)) : undefined}
             tabIndex={0}
           >
-            {groups.map(({ target, development, others }) => {
-              const id = targetId(target);
-              const distro = distroOf(target);
-              return (
-                <Fragment key={id}>
-                  <li className={styles.section} role="presentation">
-                    {!isGrouped ? "Development" : distro ? `${distro} (WSL)` : "Windows"}
-                  </li>
-                  {distro && (
-                    <li className={`${styles.note} ${styles.forwarding} secondary`} role="presentation">
-                      Windows reaches these ports at localhost, through WSL’s port forwarding.
-                    </li>
-                  )}
-                  {development.map(row)}
-                  {listeners !== null && development.length === 0 && (
-                    <li className={`${styles.note} secondary`} role="presentation">
-                      No development servers are listening.
-                    </li>
-                  )}
-                  {others.length > 0 && (
-                    <li role="presentation">
-                      <button className={styles.disclosure} aria-expanded={unfolded.has(id)} onClick={() => toggle(id)}>
-                        <ChevronIcon className={styles.chevron} size={9} />
-                        Apps &amp; System ({others.length})
-                      </button>
-                    </li>
-                  )}
-                  {unfolded.has(id) && others.map(row)}
-                </Fragment>
-              );
-            })}
+            <li className={styles.section} role="presentation">
+              Development
+            </li>
+            {development.map(row)}
+            {listeners !== null && development.length === 0 && (
+              <li className={`${styles.note} secondary`} role="presentation">
+                No development servers are listening.
+              </li>
+            )}
+            {others.length > 0 && (
+              <li role="presentation">
+                <button
+                  className={styles.disclosure}
+                  aria-expanded={isOthersUnfolded}
+                  onClick={() => setOthersUnfolded(!isOthersUnfolded)}
+                >
+                  <ChevronIcon className={styles.chevron} size={9} />
+                  Apps &amp; System ({others.length})
+                </button>
+              </li>
+            )}
+            {isOthersUnfolded && others.map(row)}
           </ul>
         )}
       </section>
@@ -244,12 +208,11 @@ function StopButton({ details, isStopping }: { details: ListenerDetails; isStopp
 
 function ListenerDetail({ details, isStopping }: { details: ListenerDetails; isStopping: boolean }) {
   const { listener, owner } = details;
-  const isWindows = isNativeWindows(details.target);
+  const isWindows = isNativeWindows();
   const fields: [string, string | null, boolean][] = [
     ["Ports", listener.ports.join(", "), true],
     ["Command", listener.command, true],
     ["Executable", listener.executablePath, true],
-    ["Distro", distroOf(details.target), false],
     ["PID", String(listener.pid), true],
     ["Process Group", isWindows ? null : String(listener.processGroupId), true],
     ["Working Directory", listener.workingDirectory ?? "Unknown", true],
@@ -270,11 +233,6 @@ function ListenerDetail({ details, isStopping }: { details: ListenerDetails; isS
       </dl>
       {listener.owner.kind === "unmanaged" && listener.kind === "development" && (
         <p className={styles.footnote}>appd didn’t start this process.</p>
-      )}
-      {details.target.kind === "wsl" && (
-        <p className={styles.footnote}>
-          It listens in WSL. Windows reaches it at localhost:{listener.ports[0]}, through WSL’s port forwarding.
-        </p>
       )}
       <div className={`${styles.form} ${styles.detailActions}`}>
         <StopButton details={details} isStopping={isStopping} />

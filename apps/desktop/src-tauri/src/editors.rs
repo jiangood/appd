@@ -6,8 +6,8 @@
 //! words. Removing stops what is running first.
 
 use engine::{
-    App, AppChanges, AppLibrary, AppSuggestion, AppdError, ExecutionTarget, Id, Key, NewApp, Origin, ProfileInput,
-    VariableInput, editing,
+    App, AppChanges, AppLibrary, AppSuggestion, AppdError, Id, Key, NewApp, Origin, ProfileInput, VariableInput,
+    editing,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -75,7 +75,7 @@ pub struct AppEdit {
     port: String,
     variables: Vec<VariableEdit>,
     dependencies: Vec<Id>,
-    is_excluded_from_start_all: bool,
+    manual: bool,
     /// Empty for none.
     run_before: String,
     /// `HH:MM`; empty for none.
@@ -88,7 +88,7 @@ impl AppEdit {
         let mut new = NewApp::new(parse_key(&self.key)?, self.command_line);
         new.working_directory = self.working_directory;
         new.port = parse_port(&self.port, None)?;
-        new.is_excluded_from_start_all = self.is_excluded_from_start_all;
+        new.manual = self.manual;
         new.run_before = Some(self.run_before);
         new.restart_time = Some(self.restart_time);
         Ok((new, inputs(self.variables), self.dependencies))
@@ -102,7 +102,7 @@ impl AppEdit {
             command_line: Some(self.command_line),
             variables: Some(inputs(self.variables)),
             dependencies: Some(self.dependencies),
-            is_excluded_from_start_all: Some(self.is_excluded_from_start_all),
+            manual: Some(self.manual),
             port: Some(parse_port(&self.port, None)?),
             run_before: Some(Some(self.run_before)),
             restart_time: Some(Some(self.restart_time)),
@@ -256,7 +256,7 @@ pub async fn scan_folder(state: tauri::State<'_, AppState>, path: String) -> Com
     if let Some(result) = crate::lan::call(&state, "scan_folder", serde_json::json!({ "path": path })).await {
         return result;
     }
-    Ok(state.core()?.targets.scan_folder(&ExecutionTarget::ThisMachine, &path).await?)
+    Ok(state.core()?.targets.scan_folder(&path).await?)
 }
 
 /// Reviewed Suggestions merged into one, for the review's Merge.

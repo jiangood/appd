@@ -204,13 +204,11 @@ export function TextField({
 type FolderProps = {
   id?: string;
   path: string;
-  /** The Machine the folder is on, when it isn't this computer. */
-  machine?: string;
   onChoose: () => void;
 };
 
 /** A folder's absolute path. */
-export function FolderField({ id, path, machine, onChoose }: FolderProps) {
+export function FolderField({ id, path, onChoose }: FolderProps) {
   return (
     <button
       type="button"
@@ -219,7 +217,6 @@ export function FolderField({ id, path, machine, onChoose }: FolderProps) {
       onClick={onChoose}
     >
       <FolderIcon size={14} className="secondary" />
-      {path && machine && <span className={styles.distro}>{machine}</span>}
       <span className={`${styles.folderPath} mono ${path ? "" : "secondary"}`}>
         {/* Truncated at the start, so the folder's name shows; `ltr` keeps the path's own order. */}
         <span dir="ltr">
@@ -239,7 +236,7 @@ type CommandProps = {
   onChooseDirectory: () => void;
 };
 
-/** The command as a terminal line: its working directory (click to choose), a `$`, then the command line. */
+/** The working directory (click to choose) above the command line, each on its own row. */
 export function CommandField({
   id,
   workingDirectory,
@@ -262,19 +259,21 @@ export function CommandField({
         </span>
         <ChevronIcon size={8} className={styles.down} />
       </button>
-      <span className={`${styles.prompt} mono`} aria-hidden="true">
-        $
-      </span>
-      <input
-        id={id}
-        className={`${styles.commandLine} mono`}
-        value={commandLine}
-        placeholder="pnpm dev"
-        aria-label="Command line"
-        spellCheck={false}
-        autoComplete="off"
-        onChange={(event) => onCommandLineChange(event.target.value)}
-      />
+      <div className={styles.commandRow}>
+        <span className={`${styles.prompt} mono`} aria-hidden="true">
+          $
+        </span>
+        <input
+          id={id}
+          className={`${styles.commandLine} mono`}
+          value={commandLine}
+          placeholder="pnpm dev"
+          aria-label="Command line"
+          spellCheck={false}
+          autoComplete="off"
+          onChange={(event) => onCommandLineChange(event.target.value)}
+        />
+      </div>
     </div>
   );
 }

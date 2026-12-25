@@ -2,7 +2,6 @@
 //! manager's API.
 
 use std::collections::{HashMap, HashSet};
-use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -17,7 +16,7 @@ use crate::{
 };
 
 /// A connection to the core. Cheap to clone; every clone is the same
-/// connection. Once it is lost, every call fails with `TargetUnavailable`,
+/// connection. Once it is lost, every call fails with `RemoteUnavailable`,
 /// event and log streams end, and `closed` returns.
 ///
 /// Must be used inside a tokio runtime.
@@ -28,17 +27,13 @@ pub struct Remote {
 
 struct Inner {
     hello: Hello,
-    /// Builds the error for a lost connection: `TargetUnavailable`, or
+    /// Builds the error for a lost connection: `RemoteUnavailable`, or
     /// `CoreUnavailable` for the shared core on this machine.
     unavailable: fn(String) -> AppdError,
     outgoing: mpsc::UnboundedSender<String>,
     next_id: AtomicU64,
     state: Mutex<State>,
     closed: tokio::sync::watch::Receiver<bool>,
-    /// The process at the other end, if `spawn` started it. Not killed: when
-    /// the last clone is dropped its input closes, and it stops its Runs
-    /// and exits on its own.
-    _child: Option<tokio::process::Child>,
 }
 
 #[derive(Default)]
@@ -56,17 +51,6 @@ struct State {
 const LOST: &str = "the connection to the core closed";
 
 impl Remote {
-    /// Starts `command`, the core it connects to, e.g. through `wsl.exe`.
-    /// and connects to it over its standard input and output.
-    pub async fn spawn(mut command: tokio::process::Command) -> Result<Remote, AppdError> {
-        command.stdin(Stdio::piped()).stdout(Stdio::piped());
-        let mut child = command.spawn().map_err(|error| AppdError::TargetUnavailable(error.to_string()))?;
-        let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
-            return Err(AppdError::TargetUnavailable("its input and output aren't available".into()));
-        };
-        Remote::connect_owning(output, input, Some(child), AppdError::TargetUnavailable).await
-    }
-
     /// Connects over `reader` and `writer`: reads the `Hello`, then the
     /// statuses. Fails if the other end speaks another protocol version.
     pub async fn connect<R, W>(reader: R, writer: W) -> Result<Remote, AppdError>
@@ -74,13 +58,12 @@ impl Remote {
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
-        Remote::connect_owning(reader, writer, None, AppdError::TargetUnavailable).await
+        Remote::connect_owning(reader, writer, AppdError::RemoteUnavailable).await
     }
 
     pub(crate) async fn connect_owning<R, W>(
         reader: R,
         mut writer: W,
-        child: Option<tokio::process::Child>,
         unavailable: fn(String) -> AppdError,
     ) -> Result<Remote, AppdError>
     where
@@ -95,8 +78,7 @@ impl Remote {
             Some(_) => return Err(unavailable("it didn't say hello".into())),
         };
         if hello.protocol != PROTOCOL_VERSION {
-            // This machine's shared core says what to do about it; a WSL
-            // distro's core is the app's to replace.
+            // The shared core says what to do about it.
             return Err(match unavailable(String::new()) {
                 AppdError::CoreUnavailable(_) => AppdError::IncompatibleCore { version: hello.version },
                 _ => unavailable(format!(
@@ -125,7 +107,6 @@ impl Remote {
                 next_id: AtomicU64::new(1),
                 state: Mutex::new(State { is_connected: true, ..State::default() }),
                 closed,
-                _child: child,
             }),
         };
         let weak = Arc::downgrade(&remote.inner);

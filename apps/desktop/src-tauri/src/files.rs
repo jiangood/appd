@@ -496,7 +496,7 @@ fn upload_failure(path: &Path, reason: impl Into<String>) -> CommandError {
 }
 
 fn upload_state_error(message: &str) -> CommandError {
-    CommandError::new(AppdError::TargetUnavailable("upload".into()), message)
+    CommandError::new(AppdError::RemoteUnavailable("upload".into()), message)
 }
 
 pub async fn upload_begin(
@@ -696,7 +696,7 @@ pub async fn upload_paths(
         Some(Err(error)) => return Err(error),
         None => {
             return Err(CommandError::new(
-                AppdError::TargetUnavailable("no active server".into()),
+                AppdError::RemoteUnavailable("no active server".into()),
                 "Choose a server under Settings › Remote before uploading files.",
             ));
         }

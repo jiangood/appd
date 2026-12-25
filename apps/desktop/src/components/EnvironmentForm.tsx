@@ -16,13 +16,13 @@ let nextProfileId = 0;
 
 /** Edits the shared variables and Environment Profiles, and which Profile is active. */
 export function EnvironmentForm({ view, machine }: { view: CoreView; machine?: MachineRef }) {
-  const [variables, setVariables] = useState(() => variableDrafts(view.variables));
+  const [variables, setVariables] = useState(() => variableDrafts(view.environment));
   const [profiles, setProfiles] = useState<ProfileDraft[]>(() =>
     view.profiles.map((profile) => ({
       id: ++nextProfileId,
       profileId: profile.id,
       name: profile.name,
-      variables: variableDrafts(profile.variables),
+      variables: variableDrafts(profile.environment),
     })),
   );
   const [activeId, setActiveId] = useState<number | null>(

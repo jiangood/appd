@@ -7,9 +7,7 @@ use tokio::sync::mpsc;
 
 use crate::model::VariableValue;
 use crate::storage::{ConfigStorage, UnreadableConfigFile};
-use crate::{
-    App, AppdError, EnvironmentProfile, ExecutionTarget, Id, Key, NewApp, Origin, VariableInput, Variables, validate,
-};
+use crate::{App, AppdError, Environment, EnvironmentProfile, Id, Key, NewApp, Origin, VariableInput, validate};
 
 /// A change to the configuration, tagged with the Origin that caused it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,7 +29,7 @@ pub enum AppLibraryEvent {
     },
     /// The environment, Profiles or active Profile changed.
     EnvironmentUpdated {
-        variables: Variables,
+        environment: Environment,
         profiles: Vec<EnvironmentProfile>,
         #[serde(rename = "activeProfileID", skip_serializing_if = "Option::is_none")]
         active_profile_id: Option<Id>,
@@ -46,7 +44,7 @@ pub enum AppLibraryEvent {
 pub struct LibrarySnapshot {
     pub apps: Vec<App>,
     #[serde(default)]
-    pub variables: Variables,
+    pub environment: Environment,
     #[serde(default)]
     pub profiles: Vec<EnvironmentProfile>,
     #[serde(rename = "activeProfileID", default, skip_serializing_if = "Option::is_none")]
@@ -63,7 +61,7 @@ pub struct AppChanges {
     pub command_line: Option<String>,
     pub variables: Option<Vec<VariableInput>>,
     pub dependencies: Option<Vec<Id>>,
-    pub is_excluded_from_start_all: Option<bool>,
+    pub manual: Option<bool>,
     #[serde(with = "double_option", skip_serializing_if = "Option::is_none")]
     pub port: Option<Option<i64>>,
     #[serde(with = "double_option", skip_serializing_if = "Option::is_none")]
@@ -117,7 +115,7 @@ pub struct AppLibrary {
 
 struct State {
     apps: HashMap<Id, App>,
-    variables: Variables,
+    environment: Environment,
     profiles: Vec<EnvironmentProfile>,
     active_profile_id: Option<Id>,
     subscribers: Vec<mpsc::UnboundedSender<AppLibraryEvent>>,
@@ -133,7 +131,7 @@ impl AppLibrary {
             storage: Some(storage),
             state: Mutex::new(State {
                 apps: loaded.apps.into_iter().map(|app| (app.id, app)).collect(),
-                variables: loaded.variables,
+                environment: loaded.environment,
                 profiles: loaded.profiles,
                 active_profile_id: loaded.active_profile_id,
                 subscribers: Vec::new(),
@@ -149,7 +147,7 @@ impl AppLibrary {
             storage: None,
             state: Mutex::new(State {
                 apps: HashMap::new(),
-                variables: Variables::default(),
+                environment: Environment::default(),
                 profiles: Vec::new(),
                 active_profile_id: None,
                 subscribers: Vec::new(),
@@ -172,7 +170,7 @@ impl AppLibrary {
         let loaded = storage.load_all()?;
         let snapshot = LibrarySnapshot {
             apps: sorted(&loaded.apps),
-            variables: loaded.variables,
+            environment: loaded.environment,
             profiles: loaded.profiles,
             active_profile_id: loaded.active_profile_id,
         };
@@ -199,8 +197,8 @@ impl AppLibrary {
         self.state().apps.get(&id).cloned().ok_or(AppdError::AppNotFound(id))
     }
 
-    pub fn variables(&self) -> Variables {
-        self.state().variables.clone()
+    pub fn environment(&self) -> Environment {
+        self.state().environment.clone()
     }
 
     pub fn profiles(&self) -> Vec<EnvironmentProfile> {
@@ -217,29 +215,30 @@ impl AppLibrary {
         let state = self.state();
         LibrarySnapshot {
             apps: sorted(&state.apps.values().cloned().collect::<Vec<_>>()),
-            variables: state.variables.clone(),
+            environment: state.environment.clone(),
             profiles: state.profiles.clone(),
             active_profile_id: state.active_profile_id,
         }
     }
 
-    /// The variables of a Run of the App: the global environment, the App's,
-    /// then the active Environment Profile's, each overriding the one before.
-    pub(crate) fn resolved_variables(&self, app_id: Id) -> Result<BTreeMap<String, String>, AppdError> {
+    /// The environment of a Run of the App: the shared environment, the
+    /// App's, then the active Environment Profile's, each overriding the one
+    /// before.
+    pub(crate) fn resolved_environment(&self, app_id: Id) -> Result<BTreeMap<String, String>, AppdError> {
         let state = self.state();
         let app = state.apps.get(&app_id).ok_or(AppdError::AppNotFound(app_id))?;
-        let mut layers = vec![state.variables.clone(), app.variables()];
+        let mut layers = vec![state.environment.clone(), app.environment.clone()];
         if let Some(profile) = state.active_profile_id.and_then(|id| state.profiles.iter().find(|p| p.id == id)) {
-            layers.push(profile.variables.clone());
+            layers.push(profile.environment.clone());
         }
         let mut resolved = BTreeMap::new();
-        for variables in layers {
-            for name in variables.secret_names {
-                if !variables.values.contains_key(&name) {
+        for environment in layers {
+            for name in environment.secret_names {
+                if !environment.values.contains_key(&name) {
                     return Err(AppdError::SecretMissing(name));
                 }
             }
-            resolved.extend(variables.values);
+            resolved.extend(environment.values);
         }
         Ok(resolved)
     }
@@ -251,7 +250,7 @@ impl AppLibrary {
         state.subscribers.push(sender);
         let snapshot = LibrarySnapshot {
             apps: sorted(&state.apps.values().cloned().collect::<Vec<_>>()),
-            variables: state.variables.clone(),
+            environment: state.environment.clone(),
             profiles: state.profiles.clone(),
             active_profile_id: state.active_profile_id,
         };
@@ -295,7 +294,7 @@ impl AppLibrary {
 
     // MARK: Apps
 
-    /// Adds one App on this machine with its variables and Dependencies in one save.
+    /// Adds one App with its variables and Dependencies in one save.
     pub fn add_app(
         &self,
         new: NewApp,
@@ -303,25 +302,11 @@ impl AppLibrary {
         dependencies: Vec<Id>,
         origin: Origin,
     ) -> Result<App, AppdError> {
-        self.add_app_on(ExecutionTarget::ThisMachine, new, variables, dependencies, origin)
-    }
-
-    /// Adds one App on `target` with its variables and Dependencies in one save.
-    pub fn add_app_on(
-        &self,
-        target: ExecutionTarget,
-        new: NewApp,
-        variables: Vec<VariableInput>,
-        dependencies: Vec<Id>,
-        origin: Origin,
-    ) -> Result<App, AppdError> {
         let mut state = self.state();
         ensure_app_key_is_free(&state, &new.key)?;
-        let target = validate::execution_target(target)?;
         let dependency_keys = new.dependency_keys.clone();
         let mut app = make_app(new, next_sort_order(&state))?;
-        app.execution_target = target;
-        app.set_variables(self.apply(&variables)?);
+        app.set_environment(self.apply(&variables)?);
         let mut candidate: Vec<App> = state.apps.values().cloned().collect();
         candidate.push(app.clone());
         let app_id = app.id;
@@ -390,10 +375,10 @@ impl AppLibrary {
             app.command_line = validate::command_line(&command_line)?;
         }
         if let Some(variables) = changes.variables {
-            app.set_variables(self.apply(&variables)?);
+            app.set_environment(self.apply(&variables)?);
         }
-        if let Some(is_excluded) = changes.is_excluded_from_start_all {
-            app.is_excluded_from_start_all = is_excluded;
+        if let Some(manual) = changes.manual {
+            app.manual = manual;
         }
         if let Some(port) = changes.port {
             app.port = validate::port(port)?;
@@ -441,15 +426,15 @@ impl AppLibrary {
         Ok(())
     }
 
-    // MARK: Environment Profiles and variables
+    // MARK: Environment Profiles and environment
 
-    /// Replaces the global environment variables.
-    pub fn edit_variables(&self, variables: Vec<VariableInput>, origin: Origin) -> Result<Variables, AppdError> {
+    /// Replaces the shared environment.
+    pub fn edit_environment(&self, variables: Vec<VariableInput>, origin: Origin) -> Result<Environment, AppdError> {
         let mut state = self.state();
         let next = self.apply(&variables)?;
         let apps: Vec<App> = state.apps.values().cloned().collect();
         self.save_environment(&state, &apps, &next, &state.profiles, state.active_profile_id)?;
-        state.variables = next.clone();
+        state.environment = next.clone();
         broadcast_environment(&mut state, origin);
         Ok(next)
     }
@@ -468,7 +453,7 @@ impl AppLibrary {
         let mut profiles = state.profiles.clone();
         profiles.push(profile.clone());
         let apps: Vec<App> = state.apps.values().cloned().collect();
-        self.save_environment(&state, &apps, &state.variables, &profiles, state.active_profile_id)?;
+        self.save_environment(&state, &apps, &state.environment, &profiles, state.active_profile_id)?;
         state.profiles = profiles;
         broadcast_environment(&mut state, origin);
         Ok(profile)
@@ -491,12 +476,12 @@ impl AppLibrary {
             profile.name = name;
         }
         if let Some(variables) = changes.variables {
-            profile.variables = self.apply(&variables)?;
+            profile.environment = self.apply(&variables)?;
         }
         let mut profiles = state.profiles.clone();
         profiles[index] = profile.clone();
         let apps: Vec<App> = state.apps.values().cloned().collect();
-        self.save_environment(&state, &apps, &state.variables, &profiles, state.active_profile_id)?;
+        self.save_environment(&state, &apps, &state.environment, &profiles, state.active_profile_id)?;
         state.profiles = profiles;
         broadcast_environment(&mut state, origin);
         Ok(profile)
@@ -512,7 +497,7 @@ impl AppLibrary {
             state.profiles.iter().filter(|profile| profile.id != id).cloned().collect();
         let active = state.active_profile_id.filter(|active| *active != id);
         let apps: Vec<App> = state.apps.values().cloned().collect();
-        self.save_environment(&state, &apps, &state.variables, &profiles, active)?;
+        self.save_environment(&state, &apps, &state.environment, &profiles, active)?;
         state.profiles = profiles;
         state.active_profile_id = active;
         broadcast_environment(&mut state, origin);
@@ -531,7 +516,7 @@ impl AppLibrary {
             return Ok(());
         }
         let apps: Vec<App> = state.apps.values().cloned().collect();
-        self.save_environment(&state, &apps, &state.variables, &state.profiles, profile_id)?;
+        self.save_environment(&state, &apps, &state.environment, &state.profiles, profile_id)?;
         state.active_profile_id = profile_id;
         broadcast_environment(&mut state, origin);
         Ok(())
@@ -539,34 +524,34 @@ impl AppLibrary {
 
     // MARK: Private
 
-    /// The layer's new variables from `inputs`: every value, plus the names of
-    /// the Secrets among them.
-    fn apply(&self, inputs: &[VariableInput]) -> Result<Variables, AppdError> {
-        validate_variables(inputs)
+    /// The layer's new environment from `inputs`: every value, plus the names
+    /// of the Secrets among them.
+    fn apply(&self, inputs: &[VariableInput]) -> Result<Environment, AppdError> {
+        validate_environment(inputs)
     }
 
     fn save_apps(&self, state: &State, apps: &[App]) -> Result<(), AppdError> {
         let Some(storage) = &self.storage else { return Ok(()) };
         let apps = sorted(apps);
-        storage.save(&apps, &state.variables, &state.profiles, state.active_profile_id)
+        storage.save(&apps, &state.environment, &state.profiles, state.active_profile_id)
     }
 
     fn save_environment(
         &self,
         _state: &State,
         apps: &[App],
-        variables: &Variables,
+        environment: &Environment,
         profiles: &[EnvironmentProfile],
         active_profile_id: Option<Id>,
     ) -> Result<(), AppdError> {
         let Some(storage) = &self.storage else { return Ok(()) };
         let mut apps = apps.to_vec();
         apps.sort_by(|a, b| (a.sort_order, &a.key).cmp(&(b.sort_order, &b.key)));
-        storage.save(&apps, variables, profiles, active_profile_id)
+        storage.save(&apps, environment, profiles, active_profile_id)
     }
 }
 
-fn validate_variables(inputs: &[VariableInput]) -> Result<Variables, AppdError> {
+fn validate_environment(inputs: &[VariableInput]) -> Result<Environment, AppdError> {
     let mut values = BTreeMap::new();
     let mut secret_names = Vec::new();
     for input in inputs {
@@ -585,7 +570,7 @@ fn validate_variables(inputs: &[VariableInput]) -> Result<Variables, AppdError> 
         values.insert(input.name.clone(), value);
     }
     secret_names.sort();
-    Ok(Variables { values, secret_names })
+    Ok(Environment { values, secret_names })
 }
 
 fn sorted(apps: &[App]) -> Vec<App> {
@@ -610,10 +595,10 @@ fn replace(state: &mut State, snapshot: LibrarySnapshot, origin: Origin) {
     for id in removed.into_keys() {
         broadcast(state, AppLibraryEvent::AppRemoved { id, origin });
     }
-    let environment_changed = state.variables != snapshot.variables
+    let environment_changed = state.environment != snapshot.environment
         || state.profiles != snapshot.profiles
         || state.active_profile_id != snapshot.active_profile_id;
-    state.variables = snapshot.variables;
+    state.environment = snapshot.environment;
     state.profiles = snapshot.profiles;
     state.active_profile_id = snapshot.active_profile_id;
     if environment_changed {
@@ -625,7 +610,7 @@ fn broadcast_environment(state: &mut State, origin: Origin) {
     broadcast(
         state,
         AppLibraryEvent::EnvironmentUpdated {
-            variables: state.variables.clone(),
+            environment: state.environment.clone(),
             profiles: state.profiles.clone(),
             active_profile_id: state.active_profile_id,
             origin,
@@ -659,14 +644,12 @@ fn make_app(new: NewApp, sort_order: i64) -> Result<App, AppdError> {
     Ok(App {
         id: Id::new(),
         key: new.key,
-        execution_target: Default::default(),
         sort_order,
         working_directory: validate::working_directory(&new.working_directory)?,
         command_line: validate::command_line(&new.command_line)?,
-        environment: BTreeMap::new(),
-        secret_names: Vec::new(),
+        environment: Environment::default(),
         dependencies: Vec::new(),
-        is_excluded_from_start_all: new.is_excluded_from_start_all,
+        manual: new.manual,
         port: validate::port(new.port)?,
         run_before: validate::optional_text(new.run_before.as_deref()),
         restart_time: validate::restart_time(new.restart_time.as_deref())?,
@@ -684,8 +667,8 @@ fn dependency_ids(keys: &[Key], apps: &[App]) -> Result<Vec<Id>, AppdError> {
         .collect()
 }
 
-/// Replaces the Dependencies of `app_id`, rejecting Apps that don't exist,
-/// Apps of another target or cycles. Duplicates are dropped; order is kept.
+/// Replaces the Dependencies of `app_id`, rejecting Apps that don't exist
+/// or cycles. Duplicates are dropped; order is kept.
 fn set_dependencies(apps: &mut [App], app_id: Id, dependencies: &[Id]) -> Result<(), AppdError> {
     let index = apps.iter().position(|app| app.id == app_id).ok_or(AppdError::AppNotFound(app_id))?;
     apps[index].dependencies = Vec::new();

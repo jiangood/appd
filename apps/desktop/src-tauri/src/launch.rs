@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use engine::{ExecutionTarget, Orphan};
+use engine::Orphan;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager};
@@ -19,24 +19,23 @@ use crate::desktop;
 
 pub struct Launch {
     is_unreadable_files_reported: bool,
-    orphans: Vec<(ExecutionTarget, Orphan)>,
+    orphans: Vec<Orphan>,
 }
 
 impl Launch {
     /// `orphans` are this machine's.
     pub fn new(orphans: Vec<Orphan>) -> Mutex<Launch> {
-        let orphans = orphans.into_iter().map(|orphan| (ExecutionTarget::ThisMachine, orphan)).collect();
         Mutex::new(Launch { is_unreadable_files_reported: false, orphans })
     }
 }
 
-/// A target had Orphans as it connected: the window asks about them.
+/// The shared core had Orphans as it connected: the window asks about them.
 #[derive(Clone, Debug, Serialize, Type, Event)]
 pub struct OrphansFound;
 
-/// Adds the Orphans each target finds as it connects to the launch question.
-/// Then connects to this machine's shared core, so the Runs it already has
-/// (another window's, say) show at once.
+/// Adds the Orphans the shared core finds as it connects to the launch
+/// question. Then connects to it, so the Runs it already has (another
+/// window's, say) show at once.
 pub fn watch_found_orphans(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -44,11 +43,9 @@ pub fn watch_found_orphans(app: &AppHandle) {
         let Ok(core) = state.core() else { return };
         let mut found = core.targets.found_orphans();
         // If it can't start, each action that needs it says why.
-        let _ = core.targets.connect(&ExecutionTarget::ThisMachine).await;
+        let _ = core.targets.connect().await;
         while let Some(found) = found.recv().await {
-            let target = found.target;
-            let orphans = found.orphans.into_iter().map(|orphan| (target.clone(), orphan));
-            state.launch.lock().unwrap().orphans.extend(orphans);
+            state.launch.lock().unwrap().orphans.extend(found.orphans);
             let _ = OrphansFound.emit(&app);
         }
     });
@@ -61,7 +58,7 @@ pub struct LaunchChecks {
     /// One line per configuration file that couldn't be loaded: its name, why, and
     /// where it is now.
     unreadable_files: Vec<String>,
-    /// One line per Orphan, e.g. "My SaaS › API".
+    /// One line per Orphan, e.g. "My SaaS — API".
     orphans: Vec<String>,
 }
 
@@ -79,7 +76,7 @@ pub async fn launch_checks(state: tauri::State<'_, AppState>) -> CommandResult<L
         core.library.unreadable_files().iter().map(|file| file.description()).collect()
     };
     let apps = core.library.apps();
-    let orphans = launch.orphans.iter().map(|(_, orphan)| orphan.description(&apps)).collect();
+    let orphans = launch.orphans.iter().map(|orphan| orphan.description(&apps)).collect();
     Ok(LaunchChecks { unreadable_files, orphans })
 }
 
@@ -114,9 +111,7 @@ pub async fn stop_orphans(state: tauri::State<'_, AppState>) -> CommandResult {
     }
     let core = state.core()?;
     let orphans = std::mem::take(&mut state.launch.lock().unwrap().orphans);
-    for (target, orphans) in by_target(orphans) {
-        core.targets.stop_orphans(&target, &orphans).await?;
-    }
+    core.targets.stop_orphans(&orphans).await?;
     Ok(())
 }
 
@@ -129,19 +124,6 @@ pub async fn leave_orphans(state: tauri::State<'_, AppState>) -> CommandResult {
     }
     let core = state.core()?;
     let orphans = std::mem::take(&mut state.launch.lock().unwrap().orphans);
-    for (target, orphans) in by_target(orphans) {
-        core.targets.leave_orphans(&target, &orphans).await?;
-    }
+    core.targets.leave_orphans(&orphans).await?;
     Ok(())
-}
-
-fn by_target(orphans: Vec<(ExecutionTarget, Orphan)>) -> Vec<(ExecutionTarget, Vec<Orphan>)> {
-    let mut grouped: Vec<(ExecutionTarget, Vec<Orphan>)> = Vec::new();
-    for (target, orphan) in orphans {
-        match grouped.iter_mut().find(|(existing, _)| *existing == target) {
-            Some((_, group)) => group.push(orphan),
-            None => grouped.push((target, vec![orphan])),
-        }
-    }
-    grouped
 }

@@ -19,7 +19,7 @@ pub fn start(library: &AppLibrary, queries: &[String], terminal: &Terminal) -> R
     let apps = library.apps();
     let requested = resolve_apps(&apps, queries)?;
     if requested.is_empty() {
-        let targets: Vec<Id> = apps.iter().filter(|app| !app.is_excluded_from_start_all).map(|app| app.id).collect();
+        let targets: Vec<Id> = apps.iter().filter(|app| !app.manual).map(|app| app.id).collect();
         start_targets(&apps, &targets, true, terminal)
     } else {
         start_targets(&apps, &requested, false, terminal)

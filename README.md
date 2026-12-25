@@ -106,7 +106,7 @@ Configuration, logs and Run records live in appd's own storage, never in your pr
 
 Set `APPD_STORAGE_ROOT` to use another folder, for example to try a build without touching your data.
 
-The storage root holds one `config.json` with every App, the shared environment variables, Environment Profiles, the active Profile, and the desktop app's settings. Secret values are kept with the other variables in `config.json`; they are masked in the app but **written in plain text**, so anyone who can read your files can read them. Earlier versions kept one `projects/<PROJECT-ID>.json` per Project and a separate desktop `settings.json`; those files are read once on the first launch and migrated into `config.json`, and the old files are left untouched.
+The storage root holds one `config.json` with every App and its environment, the shared `environment`, Environment Profiles, the active Profile, and the desktop app's settings. Secret values are kept with the other variables in `config.json`; they are masked in the app but **written in plain text**, so anyone who can read your files can read them. Earlier versions kept one `projects/<PROJECT-ID>.json` per Project, a separate desktop `settings.json`, or a schema-2 `config.json`; those files are read once on the first launch and migrated into `config.json`, and the old project and settings files are left untouched.
 
 ## Platform notes
 
@@ -116,7 +116,7 @@ The storage root holds one `config.json` with every App, the shared environment 
 
 ## Known gaps in this fork
 
-- **WSL**: not supported. Apps run on Windows itself; a stored WSL target is legacy.
+- **WSL**: not supported. Apps run on Windows itself; a schema-2 file's WSL target is dropped when it migrates.
 - **Coding agents**: the app doesn't connect Claude Code, Cursor or Codex, and the core no longer serves an `mcp` command.
 - **Updates**: no updater, no update notices, no update feeds.
 - **macOS**: not built or supported.

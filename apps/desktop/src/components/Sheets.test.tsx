@@ -33,8 +33,7 @@ const ok = <T,>(data: T) => ({ status: "ok", data }) as const;
 const api = app("API", 4000);
 const worker = app("Worker", null, {
   dependencies: [api.id],
-  secretNames: ["TOKEN"],
-  environment: { MODE: "dev", TOKEN: "s3cret" },
+  environment: { values: { MODE: "dev", TOKEN: "s3cret" }, secretNames: ["TOKEN"] },
 });
 const view = viewFromSnapshot({ ...emptySnapshot, apps: [api, worker] });
 
@@ -89,7 +88,7 @@ describe("Sheets", () => {
         { name: "TOKEN", value: { kind: "secret", value: "s3cret" } },
       ],
       dependencies: [],
-      isExcludedFromStartAll: false,
+      manual: false,
       runBefore: "",
       restartTime: "03:00",
     });

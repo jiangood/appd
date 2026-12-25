@@ -64,7 +64,7 @@ impl TrayMenu {
             statuses.get(&app.id).is_some_and(|status| status.state.is_active() || status.state == AppRunState::Failed)
         });
         let mut actions = Vec::new();
-        if apps.iter().any(|app| !app.is_excluded_from_start_all) {
+        if apps.iter().any(|app| !app.manual) {
             actions.push(("Start All", Action::StartAll));
         }
         if is_any_stoppable {
@@ -186,7 +186,7 @@ pub fn install(app: &TauriApp) -> tauri::Result<()> {
                 Some(_) = app_events.recv() => {}
                 _ = scan.tick() => {
                     look.is_taskbar_light = is_taskbar_light();
-                    let listeners: Vec<_> = core.targets.listeners().await.into_iter().map(|(_, listener)| listener).collect();
+                    let listeners: Vec<_> = core.targets.listeners().await;
                     let (apps, statuses) = current(core);
                     let statuses: Vec<AppStatus> = statuses.into_values().collect();
                     warnings = port_warnings(&apps, &statuses, &listeners);

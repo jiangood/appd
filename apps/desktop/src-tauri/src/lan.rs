@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use engine::{AppdError, ExecutionTarget, Id, Listener, RunStats};
+use engine::{AppdError, Id, Listener, RunStats};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -350,7 +350,7 @@ struct OpenLogArgs {
 
 fn parse<T: DeserializeOwned>(args: Value) -> Result<T, RemoteResult> {
     serde_json::from_value(args).map_err(|error| RemoteResult::Error {
-        error: AppdError::TargetUnavailable("malformed request".into()),
+        error: AppdError::RemoteUnavailable("malformed request".into()),
         message: format!("The request couldn’t be read: {error}."),
     })
 }
@@ -364,7 +364,7 @@ fn to_remote<T: Serialize>(result: CommandResult<T>) -> RemoteResult {
         Ok(data) => match serde_json::to_value(data) {
             Ok(data) => RemoteResult::Ok { data },
             Err(error) => RemoteResult::Error {
-                error: AppdError::TargetUnavailable(error.to_string()),
+                error: AppdError::RemoteUnavailable(error.to_string()),
                 message: format!("The server couldn’t send its answer: {error}."),
             },
         },
@@ -419,7 +419,7 @@ async fn handle_call(app: &AppHandle, connection_id: u64, command: &str, args: V
                 Ok(a) => a,
                 Err(e) => return e,
             };
-            to_remote(crate::listeners::stop_listener(state, a.target, a.listener).await)
+            to_remote(crate::listeners::stop_listener(state, a.listener).await)
         }
         "open_folder" => {
             let a: OpenFolderArgs = match parse(args) {
@@ -584,7 +584,7 @@ async fn handle_call(app: &AppHandle, connection_id: u64, command: &str, args: V
             to_remote(crate::files::upload_abort(&state.files, a.upload_id).await)
         }
         _ => RemoteResult::Error {
-            error: AppdError::TargetUnavailable("unknown command".into()),
+            error: AppdError::RemoteUnavailable("unknown command".into()),
             message: format!("This server doesn’t know the command “{command}”."),
         },
     }
@@ -611,7 +611,6 @@ struct RunStatsArgs {
 }
 #[derive(Deserialize)]
 struct StopListenerArgs {
-    target: ExecutionTarget,
     listener: Listener,
 }
 #[derive(Deserialize)]
@@ -706,14 +705,14 @@ pub struct RemoteConn {
 }
 
 fn lost_error() -> CommandError {
-    CommandError::new(AppdError::TargetUnavailable("connection lost".into()), LOST_MESSAGE)
+    CommandError::new(AppdError::RemoteUnavailable("connection lost".into()), LOST_MESSAGE)
 }
 
 fn unreachable_error(server: &ServerConfig, reason: impl std::fmt::Display) -> CommandError {
     let place =
         if server.name.trim().is_empty() { format!("{}:{}", server.host, server.port) } else { server.name.clone() };
     CommandError::new(
-        AppdError::TargetUnavailable(reason.to_string()),
+        AppdError::RemoteUnavailable(reason.to_string()),
         format!(
             "Couldn’t reach {place}. Check the address, that appd is running there, and that Allow LAN access is on."
         ),
@@ -754,7 +753,7 @@ impl RemoteConn {
             Ok(ServerMessage::Auth { ok, message }) => (ok, message),
             _ => {
                 return Err(CommandError::new(
-                    AppdError::TargetUnavailable("not an appd server".into()),
+                    AppdError::RemoteUnavailable("not an appd server".into()),
                     format!("The address {} answered, but it isn’t another appd.", address),
                 ));
             }
@@ -762,7 +761,7 @@ impl RemoteConn {
         if !accepted.0 {
             let message = accepted.1.unwrap_or_else(|| "Wrong password.".to_string());
             return Err(CommandError::new(
-                AppdError::TargetUnavailable("sign in refused".into()),
+                AppdError::RemoteUnavailable("sign in refused".into()),
                 format!("{} Sign in was refused: {message}", server.name.trim()),
             ));
         }
@@ -863,7 +862,7 @@ impl RemoteConn {
         };
         serde_json::from_value(value).map_err(|error| {
             CommandError::new(
-                AppdError::TargetUnavailable(error.to_string()),
+                AppdError::RemoteUnavailable(error.to_string()),
                 "The server sent an answer this version of appd can’t read.",
             )
         })

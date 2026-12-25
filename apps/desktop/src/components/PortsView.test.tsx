@@ -27,7 +27,7 @@ function details(name: string, port: number, changes: Partial<Listener>, owner: 
     startTime: { seconds: 0, microseconds: 0 },
     ...changes,
   };
-  return { listener, target: { kind: "thisMachine" }, owner, reasonNotStoppable: null };
+  return { listener, owner, reasonNotStoppable: null };
 }
 
 const runs = details("node", 3000, { owner: { kind: "run", appId: web.id, runId: "r" } }, "web");
@@ -59,7 +59,7 @@ describe("PortsView", () => {
     await renderPorts();
     const stops = screen.getAllByRole("button", { name: /^Stop / });
     await act(async () => fireEvent.click(stops[0]));
-    expect(commands.stopListener).toHaveBeenCalledWith(runs.target, runs.listener);
+    expect(commands.stopListener).toHaveBeenCalledWith(runs.listener);
     expect(currentUi().alerts).toEqual([]);
     fireEvent.click(stops[1]);
     expect(currentUi().alerts).toEqual([{ kind: "stopListener", details: stray }]);

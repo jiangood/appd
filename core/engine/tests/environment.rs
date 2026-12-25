@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Fixture, key};
-use engine::{App, AppChanges, AppLibrary, AppdError, Id, NewApp, Origin, ProfileChanges, VariableInput, Variables};
+use engine::{App, AppChanges, AppLibrary, AppdError, Environment, Id, NewApp, Origin, ProfileChanges, VariableInput};
 
 struct Setup {
     fixture: Fixture,
@@ -59,7 +59,7 @@ fn an_older_config_without_profiles_loads_with_none() {
     let fixture = Fixture::new();
     std::fs::write(fixture.path().join("config.json"), r#"{"schemaVersion":2,"apps":[]}"#).unwrap();
     let library = fixture.library();
-    assert_eq!(library.variables(), Variables::default());
+    assert_eq!(library.environment(), Environment::default());
     assert!(library.profiles().is_empty());
     assert!(library.active_profile().is_none());
 }
@@ -70,14 +70,14 @@ fn a_secrets_value_is_kept_with_the_other_variables_of_its_layer() {
     let app = setup.app(vec![VariableInput::secret("TOKEN", "s3cr3t-value"), VariableInput::plain("DEBUG", "1")]);
     let json = std::fs::read_to_string(setup.fixture.path().join("config.json")).unwrap();
     assert!(json.contains("s3cr3t-value"));
-    assert_eq!(app.environment.get("TOKEN").map(String::as_str), Some("s3cr3t-value"));
-    assert_eq!(app.secret_names, ["TOKEN"]);
+    assert_eq!(app.environment.values.get("TOKEN").map(String::as_str), Some("s3cr3t-value"));
+    assert_eq!(app.environment.secret_names, ["TOKEN"]);
 
     let plain = setup
         .edit_variables(&app, vec![VariableInput::plain("TOKEN", "visible"), VariableInput::plain("DEBUG", "1")])
         .unwrap();
-    assert!(plain.secret_names.is_empty());
-    assert_eq!(plain.environment.get("TOKEN").map(String::as_str), Some("visible"));
+    assert!(plain.environment.secret_names.is_empty());
+    assert_eq!(plain.environment.values.get("TOKEN").map(String::as_str), Some("visible"));
 }
 
 #[test]
@@ -87,16 +87,16 @@ fn a_secret_can_be_renamed_or_take_the_name_another_had() {
     let renamed = setup
         .edit_variables(&app, vec![VariableInput::secret("OLD_TOKEN", "old"), VariableInput::secret("TOKEN", "new")])
         .unwrap();
-    assert_eq!(renamed.environment.get("OLD_TOKEN").map(String::as_str), Some("old"));
-    assert_eq!(renamed.environment.get("TOKEN").map(String::as_str), Some("new"));
-    assert_eq!(renamed.secret_names, ["OLD_TOKEN", "TOKEN"]);
+    assert_eq!(renamed.environment.values.get("OLD_TOKEN").map(String::as_str), Some("old"));
+    assert_eq!(renamed.environment.values.get("TOKEN").map(String::as_str), Some("new"));
+    assert_eq!(renamed.environment.secret_names, ["OLD_TOKEN", "TOKEN"]);
 }
 
 #[test]
 fn variable_names_are_validated_on_every_layer() {
     let setup = Setup::new();
     assert_eq!(
-        setup.library.edit_variables(vec![VariableInput::secret("MY-VAR", "x")], Origin::MainWindow),
+        setup.library.edit_environment(vec![VariableInput::secret("MY-VAR", "x")], Origin::MainWindow),
         Err(AppdError::InvalidEnvironmentVariableName("MY-VAR".into()))
     );
     assert_eq!(

@@ -1,7 +1,8 @@
 //! Reads and writes the one `config.json` in the storage root, which holds
 //! every App, the shared environment and the app settings. Earlier versions
-//! kept one `<root>/projects/<PROJECT-ID>.json` per Project; those are read
-//! once and flattened into `config.json` by the first launch after updating.
+//! kept one `<root>/projects/<PROJECT-ID>.json` per Project or a separate
+//! schema-2 `config.json`; those are read once and migrated into the current
+//! `config.json` by the first launch after updating.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -12,9 +13,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{App, AppdError, EnvironmentProfile, ExecutionTarget, Id, Key, Variables};
+use crate::{App, AppdError, Environment, EnvironmentProfile, Id, Key};
 
-pub(crate) const SCHEMA_VERSION: i64 = 2;
+pub(crate) const SCHEMA_VERSION: i64 = 3;
 const CONFIG_NAME: &str = "config.json";
 const LOCK_NAME: &str = "config.lock";
 
@@ -58,7 +59,7 @@ pub(crate) struct ConfigFile {
     #[serde(default)]
     pub apps: Vec<App>,
     #[serde(default)]
-    pub variables: Variables,
+    pub environment: Environment,
     #[serde(default)]
     pub profiles: Vec<EnvironmentProfile>,
     #[serde(rename = "activeProfileID", default, skip_serializing_if = "Option::is_none")]
@@ -78,7 +79,7 @@ impl ConfigFile {
 
 pub(crate) struct LoadedConfig {
     pub apps: Vec<App>,
-    pub variables: Variables,
+    pub environment: Environment,
     pub profiles: Vec<EnvironmentProfile>,
     pub active_profile_id: Option<Id>,
     pub unreadable: Vec<UnreadableConfigFile>,
@@ -111,7 +112,7 @@ impl ConfigStorage {
         let data = fs::read(path).map_err(|error| failure(error.to_string()))?;
         let damaged = |reason: String| LoadedConfig {
             apps: Vec::new(),
-            variables: Variables::default(),
+            environment: Environment::default(),
             profiles: Vec::new(),
             active_profile_id: None,
             unreadable: vec![UnreadableConfigFile {
@@ -124,18 +125,30 @@ impl ConfigStorage {
             Ok(version) => version,
             Err(reason) => return Ok(damaged(reason)),
         };
-        if version.schema_version != SCHEMA_VERSION {
-            return Err(AppdError::UnsupportedSchemaVersion { version: version.schema_version, path: display(path) });
-        }
-        let file: ConfigFile = match decode(&data) {
-            Ok(file) => file,
-            Err(reason) => return Ok(damaged(reason)),
+        let file = match version.schema_version {
+            SCHEMA_VERSION => match decode::<ConfigFile>(&data) {
+                Ok(file) => file,
+                Err(reason) => return Ok(damaged(reason)),
+            },
+            2 => {
+                let legacy: LegacyConfig = match decode(&data) {
+                    Ok(legacy) => legacy,
+                    Err(reason) => return Ok(damaged(reason)),
+                };
+                let file = legacy.into_config();
+                // Schema 2 files are rewritten once, in the current shape.
+                self.write(&file)?;
+                file
+            }
+            version => {
+                return Err(AppdError::UnsupportedSchemaVersion { version, path: display(path) });
+            }
         };
         let mut apps = file.apps;
         apps.sort_by(|a, b| (a.sort_order, &a.key).cmp(&(b.sort_order, &b.key)));
         Ok(LoadedConfig {
             apps,
-            variables: file.variables,
+            environment: file.environment,
             profiles: file.profiles,
             active_profile_id: file.active_profile_id,
             unreadable: Vec::new(),
@@ -150,7 +163,7 @@ impl ConfigStorage {
         if !projects_directory.is_dir() {
             return Ok(LoadedConfig {
                 apps: Vec::new(),
-                variables: Variables::default(),
+                environment: Environment::default(),
                 profiles: Vec::new(),
                 active_profile_id: None,
                 unreadable: Vec::new(),
@@ -189,12 +202,12 @@ impl ConfigStorage {
         }
         projects.sort_by_cached_key(|project| (project.sort_order, project.display_name()));
         let file = flatten_legacy(projects);
-        if !file.apps.is_empty() || !file.profiles.is_empty() || !file.variables.is_empty() {
+        if !file.apps.is_empty() || !file.profiles.is_empty() || !file.environment.is_empty() {
             self.write(&file)?;
         }
         Ok(LoadedConfig {
             apps: file.apps,
-            variables: file.variables,
+            environment: file.environment,
             profiles: file.profiles,
             active_profile_id: file.active_profile_id,
             unreadable,
@@ -206,7 +219,7 @@ impl ConfigStorage {
     pub(crate) fn save(
         &self,
         apps: &[App],
-        variables: &Variables,
+        environment: &Environment,
         profiles: &[EnvironmentProfile],
         active_profile_id: Option<Id>,
     ) -> Result<(), AppdError> {
@@ -216,7 +229,7 @@ impl ConfigStorage {
             let file = ConfigFile {
                 schema_version: SCHEMA_VERSION,
                 apps: apps.to_vec(),
-                variables: variables.clone(),
+                environment: environment.clone(),
                 profiles: profiles.to_vec(),
                 active_profile_id,
                 settings,
@@ -279,11 +292,21 @@ pub fn config_path(root: &Path) -> PathBuf {
 pub fn export_config_text(root: &Path) -> Result<String, AppdError> {
     let path = config_path(root);
     if path.exists() {
-        return fs::read_to_string(&path)
-            .map_err(|error| AppdError::PersistenceFailed { path: display(&path), reason: error.to_string() });
+        let text = fs::read_to_string(&path)
+            .map_err(|error| AppdError::PersistenceFailed { path: display(&path), reason: error.to_string() })?;
+        if decode::<Version>(text.as_bytes()).is_ok_and(|version| version.schema_version == 2) {
+            let legacy: LegacyConfig = decode(text.as_bytes())
+                .map_err(|reason| AppdError::PersistenceFailed { path: display(&path), reason })?;
+            return Ok(canonical(&legacy.into_config()));
+        }
+        return Ok(text);
     }
-    let value = serde_json::to_value(ConfigFile::new()).expect("the config always encodes");
-    Ok(format!("{}\n", serde_json::to_string_pretty(&value).expect("a Value always encodes")))
+    Ok(canonical(&ConfigFile::new()))
+}
+
+fn canonical(file: &ConfigFile) -> String {
+    let value = serde_json::to_value(file).expect("the config always encodes");
+    format!("{}\n", serde_json::to_string_pretty(&value).expect("a Value always encodes"))
 }
 
 /// Validates a `config.json` and replaces the storage root's configuration
@@ -298,10 +321,16 @@ fn parse_config(text: &str, path: &Path) -> Result<ConfigFile, AppdError> {
     let failure = |reason: String| AppdError::PersistenceFailed { path: display(path), reason };
     let data = text.as_bytes();
     let version: Version = decode(data).map_err(&failure)?;
-    if version.schema_version != SCHEMA_VERSION {
-        return Err(AppdError::UnsupportedSchemaVersion { version: version.schema_version, path: display(path) });
-    }
-    let file: ConfigFile = decode(data).map_err(failure)?;
+    let file = match version.schema_version {
+        SCHEMA_VERSION => decode::<ConfigFile>(data).map_err(failure)?,
+        2 => {
+            let legacy: LegacyConfig = decode(data).map_err(failure)?;
+            legacy.into_config()
+        }
+        version => {
+            return Err(AppdError::UnsupportedSchemaVersion { version, path: display(path) });
+        }
+    };
     let mut keys: HashSet<&str> = HashSet::new();
     let mut ids: HashSet<Id> = HashSet::new();
     for app in &file.apps {
@@ -360,14 +389,22 @@ pub fn write_settings(root: &Path, settings: Value) -> Result<(), AppdError> {
     let storage = ConfigStorage::new(root);
     storage.with_lock(|| {
         let path = storage.path();
-        let mut file = match fs::read(&path).ok().and_then(|data| serde_json::from_slice::<ConfigFile>(&data).ok()) {
-            Some(file) => file,
-            None => ConfigFile::new(),
-        };
+        let mut file = current_file(&path).unwrap_or_default();
         file.schema_version = SCHEMA_VERSION;
         file.settings = Some(settings);
         storage.write(&file)
     })
+}
+
+/// Reads a schema-3 or schema-2 `config.json` into the current shape.
+fn current_file(path: &Path) -> Option<ConfigFile> {
+    let data = fs::read(path).ok()?;
+    let version: Version = decode(&data).ok()?;
+    match version.schema_version {
+        SCHEMA_VERSION => decode::<ConfigFile>(&data).ok(),
+        2 => Some(decode::<LegacyConfig>(&data).ok()?.into_config()),
+        _ => None,
+    }
 }
 
 fn read_value(path: &Path) -> Option<Value> {
@@ -399,15 +436,13 @@ struct LegacyProject {
     name: Option<String>,
     #[serde(default)]
     key: Option<Key>,
-    #[serde(default)]
-    execution_target: ExecutionTarget,
     sort_order: i64,
     #[serde(rename = "services", alias = "apps", default)]
-    apps: Vec<App>,
+    apps: Vec<LegacyApp>,
     #[serde(default)]
-    variables: Variables,
+    variables: Environment,
     #[serde(default)]
-    profiles: Vec<EnvironmentProfile>,
+    profiles: Vec<LegacyProfile>,
     #[serde(rename = "activeProfileID", default)]
     active_profile_id: Option<Id>,
 }
@@ -419,6 +454,111 @@ impl LegacyProject {
             .map(|key| key.to_string())
             .or_else(|| self.name.clone())
             .unwrap_or_else(|| self.id.to_string())
+    }
+}
+
+/// A schema-2 `config.json`, before environment and manual naming.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyConfig {
+    #[allow(dead_code)]
+    schema_version: i64,
+    #[serde(default)]
+    apps: Vec<LegacyApp>,
+    #[serde(default)]
+    variables: Environment,
+    #[serde(default)]
+    profiles: Vec<LegacyProfile>,
+    #[serde(rename = "activeProfileID", default)]
+    active_profile_id: Option<Id>,
+    #[serde(default)]
+    settings: Option<Value>,
+}
+
+impl LegacyConfig {
+    fn into_config(self) -> ConfigFile {
+        ConfigFile {
+            schema_version: SCHEMA_VERSION,
+            apps: self.apps.into_iter().map(LegacyApp::into_app).collect(),
+            environment: self.variables,
+            profiles: self.profiles.into_iter().map(LegacyProfile::into_profile).collect(),
+            active_profile_id: self.active_profile_id,
+            settings: self.settings.map(without_removed_settings),
+        }
+    }
+}
+
+/// Drops the first-run and coding-agent markers that no version uses now.
+fn without_removed_settings(settings: Value) -> Value {
+    match settings {
+        Value::Object(mut fields) => {
+            fields.remove("onboarding");
+            fields.remove("hasOfferedAgents");
+            Value::Object(fields)
+        }
+        other => other,
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyProfile {
+    id: Id,
+    name: String,
+    #[serde(default)]
+    variables: Environment,
+}
+
+impl LegacyProfile {
+    fn into_profile(self) -> EnvironmentProfile {
+        EnvironmentProfile { id: self.id, name: self.name, environment: self.variables }
+    }
+}
+
+/// An App saved by schema 1 or 2: a flat environment map and separate
+/// `secretNames`, before the environment layers shared one shape.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyApp {
+    id: Id,
+    key: Key,
+    #[serde(default)]
+    sort_order: i64,
+    working_directory: String,
+    command_line: String,
+    #[serde(default)]
+    environment: BTreeMap<String, String>,
+    #[serde(default)]
+    secret_names: Vec<String>,
+    #[serde(default)]
+    dependencies: Vec<Id>,
+    #[serde(default, alias = "manual")]
+    is_excluded_from_start_all: bool,
+    #[serde(default)]
+    port: Option<u16>,
+    #[serde(default)]
+    run_before: Option<String>,
+    #[serde(default)]
+    restart_time: Option<String>,
+}
+
+impl LegacyApp {
+    fn into_app(self) -> App {
+        let mut secret_names = self.secret_names;
+        secret_names.sort();
+        App {
+            id: self.id,
+            key: self.key,
+            sort_order: self.sort_order,
+            working_directory: self.working_directory,
+            command_line: self.command_line,
+            environment: Environment { values: self.environment, secret_names },
+            dependencies: self.dependencies,
+            manual: self.is_excluded_from_start_all,
+            port: self.port,
+            run_before: self.run_before,
+            restart_time: self.restart_time,
+        }
     }
 }
 
@@ -441,12 +581,12 @@ fn flatten_legacy(mut projects: Vec<LegacyProject>) -> ConfigFile {
     let single = projects.len() == 1;
     if single {
         let project = projects.remove(0);
-        file.variables = project.variables;
-        file.profiles = project.profiles;
+        file.environment = project.variables;
+        file.profiles = project.profiles.into_iter().map(LegacyProfile::into_profile).collect();
         file.active_profile_id = project.active_profile_id;
         let mut used = Vec::new();
-        for (index, mut app) in project.apps.into_iter().enumerate() {
-            app.execution_target = project.execution_target.clone();
+        for (index, app) in project.apps.into_iter().enumerate() {
+            let mut app = app.into_app();
             app.sort_order = index as i64;
             if used.contains(&app.key) {
                 app.key = free_key(&used, &app.key);
@@ -467,8 +607,8 @@ fn flatten_legacy(mut projects: Vec<LegacyProject>) -> ConfigFile {
     let promote_environment = with_environment.len() == 1;
     if promote_environment {
         let project = &projects[with_environment[0]];
-        file.variables = project.variables.clone();
-        file.profiles = project.profiles.clone();
+        file.environment = project.variables.clone();
+        file.profiles = project.profiles.iter().map(|profile| profile.clone().into_profile()).collect();
         file.active_profile_id = project.active_profile_id;
     }
     let mut used: Vec<Key> = Vec::new();
@@ -476,14 +616,14 @@ fn flatten_legacy(mut projects: Vec<LegacyProject>) -> ConfigFile {
     let mut flattened: Vec<App> = Vec::new();
     for project in projects {
         let active = project.active_profile_id.and_then(|id| project.profiles.iter().find(|profile| profile.id == id));
-        for mut app in project.apps {
-            app.execution_target = project.execution_target.clone();
+        for app in project.apps {
+            let mut app = app.into_app();
             app.sort_order = order;
             order += 1;
             if !promote_environment {
                 let mut values = BTreeMap::new();
                 let mut secret_names = Vec::new();
-                for layer in [&project.variables, &app.variables()] {
+                for layer in [&project.variables, &app.environment] {
                     for (name, value) in &layer.values {
                         values.insert(name.clone(), value.clone());
                     }
@@ -494,18 +634,18 @@ fn flatten_legacy(mut projects: Vec<LegacyProject>) -> ConfigFile {
                     }
                 }
                 if let Some(profile) = active {
-                    for (name, value) in &profile.variables.values {
+                    let environment = &profile.variables;
+                    for (name, value) in &environment.values {
                         values.insert(name.clone(), value.clone());
                     }
-                    for name in &profile.variables.secret_names {
+                    for name in &environment.secret_names {
                         if !secret_names.contains(name) {
                             secret_names.push(name.clone());
                         }
                     }
                 }
                 secret_names.sort();
-                app.environment = values;
-                app.secret_names = secret_names;
+                app.environment = Environment { values, secret_names };
             }
             if used.contains(&app.key) {
                 app.key = free_key(&used, &app.key);
@@ -518,7 +658,7 @@ fn flatten_legacy(mut projects: Vec<LegacyProject>) -> ConfigFile {
     file
 }
 
-/// `key` if it isn't in `used`, else the first free `key-2`, `key-3`, ….
+/// `key` if it isn't in `used`, else the first free `key-2`, `key-3`, …
 fn free_key(used: &[Key], key: &Key) -> Key {
     let base: String = key.as_str().chars().take(Key::MAX_LENGTH - 4).collect();
     let base = base.trim_end_matches('-');
@@ -596,7 +736,7 @@ mod tests {
     }
 
     const VALID_CONFIG: &str = r#"{
-        "schemaVersion": 2,
+        "schemaVersion": 3,
         "apps": [
             {
                 "id": "7b0e0d0a-6a0e-4a49-9a2f-1f3c1b2a9d01",
@@ -604,11 +744,11 @@ mod tests {
                 "sortOrder": 0,
                 "workingDirectory": "/work/api",
                 "commandLine": "pnpm dev",
-                "environment": {},
+                "environment": {"values": {}, "secretNames": []},
                 "port": 3000
             }
         ],
-        "variables": {"values": {"LOG_LEVEL": "debug"}, "secretNames": []},
+        "environment": {"values": {"LOG_LEVEL": "debug"}, "secretNames": []},
         "profiles": [],
         "settings": {"appearance": "dark"}
     }"#;
@@ -625,7 +765,7 @@ mod tests {
         let exported = export_config_text(root.path()).unwrap();
         let value: Value = serde_json::from_str(&exported).unwrap();
         assert_eq!(value["apps"][0]["key"], "api");
-        assert_eq!(value["variables"]["values"]["LOG_LEVEL"], "debug");
+        assert_eq!(value["environment"]["values"]["LOG_LEVEL"], "debug");
         assert_eq!(value["settings"]["appearance"], "dark");
 
         let fresh = tempfile::tempdir().unwrap();
@@ -655,8 +795,8 @@ mod tests {
         );
 
         let missing_dependency = valid.replace(
-            r#""environment": {},"#,
-            r#""environment": {}, "dependencies": ["7b0e0d0a-6a0e-4a49-9a2f-1f3c1b2a9d09"],"#,
+            r#""environment": {"values": {}, "secretNames": []},"#,
+            r#""environment": {"values": {}, "secretNames": []}, "dependencies": ["7b0e0d0a-6a0e-4a49-9a2f-1f3c1b2a9d09"],"#,
         );
         let error = import_config_text(root.path(), &missing_dependency).unwrap_err();
         assert!(error.message().contains("depends on an app"), "{}", error.message());
@@ -665,11 +805,40 @@ mod tests {
     }
 
     #[test]
-    fn export_without_a_config_writes_an_empty_v2_config() {
+    fn export_without_a_config_writes_an_empty_v3_config() {
         let root = tempfile::tempdir().unwrap();
         let exported = export_config_text(root.path()).unwrap();
         let value: Value = serde_json::from_str(&exported).unwrap();
-        assert_eq!(value["schemaVersion"], 2);
+        assert_eq!(value["schemaVersion"], 3);
         assert_eq!(value["apps"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn migrates_a_schema_2_config_to_the_environment_shape() {
+        let root = tempfile::tempdir().unwrap();
+        let old = valid_config()
+            .replace(r#""schemaVersion": 3"#, r#""schemaVersion": 2"#)
+            .replace(r#""environment": {"values": {}, "secretNames": []}"#, r#""environment": {}, "secretNames": [], "isExcludedFromStartAll": true, "executionTarget": {"kind": "thisMachine"}"#)
+            .replace(
+                r#""environment": {"values": {"LOG_LEVEL": "debug"}, "secretNames": []}"#,
+                r#""variables": {"values": {"LOG_LEVEL": "debug"}, "secretNames": []}"#,
+            )
+            .replace(
+                r#""appearance": "dark""#,
+                r#""appearance": "dark", "onboarding": {"hasSeenWelcome": true}, "hasOfferedAgents": true"#,
+            );
+        fs::write(config_path(root.path()), old).unwrap();
+        let loaded = ConfigStorage::new(root.path()).load_all().unwrap();
+        assert_eq!(loaded.environment.values.get("LOG_LEVEL").map(String::as_str), Some("debug"));
+        assert!(loaded.apps[0].manual);
+        assert!(loaded.apps[0].environment.values.is_empty());
+
+        let text = fs::read_to_string(config_path(root.path())).unwrap();
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["schemaVersion"], 3);
+        assert!(value.get("variables").is_none());
+        assert!(value["apps"][0].get("manual").is_some());
+        assert!(value["settings"].get("onboarding").is_none());
+        assert!(value["settings"].get("hasOfferedAgents").is_none());
     }
 }

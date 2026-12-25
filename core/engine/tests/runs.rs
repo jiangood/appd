@@ -46,7 +46,7 @@ async fn a_run_gets_project_then_app_then_active_profile_variables_and_port_over
     let project_variables = ["A", "B", "C"].map(|name| VariableInput::plain(name, "project")).to_vec();
     let mut project_variables = project_variables;
     project_variables.push(VariableInput::plain("PORT", "1"));
-    s.library.edit_variables(project_variables, Origin::MainWindow).unwrap();
+    s.library.edit_environment(project_variables, Origin::MainWindow).unwrap();
     let profile =
         s.library.add_profile("Testing", vec![VariableInput::plain("C", "profile")], Origin::MainWindow).unwrap();
     s.library.set_active_profile(Some(profile.id), Origin::MainWindow).unwrap();
@@ -91,7 +91,7 @@ async fn a_secret_named_without_a_value_fails_the_start_with_secret_missing() {
     let app = printing_app(&s, &[], vec![VariableInput::secret("TOKEN", "x")], None);
     // A configuration whose Secret has no value any more.
     let mut snapshot = s.library.snapshot();
-    snapshot.apps[0].environment.remove("TOKEN");
+    snapshot.apps[0].environment.values.remove("TOKEN");
     s.library.replace_library(snapshot, Origin::MainWindow);
 
     let status = s.manager.start(app.id, None, Origin::MainWindow).await.unwrap();

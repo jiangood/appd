@@ -180,16 +180,6 @@
   font: inherit;
 }
 
-/* The distro a WSL App's folder is in. */
-.distro {
-  flex: none;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--fill-strong);
-  font-size: 11px;
-  font-weight: 600;
-}
-
 .folderPath {
   flex: 1;
   min-width: 0;
@@ -207,27 +197,28 @@
 
 .command {
   display: flex;
-  align-items: stretch;
-  height: 40px;
+  flex-direction: column;
   border-radius: 9px;
   background: var(--surface-log);
 }
 
 .directory {
   display: flex;
-  flex: none;
   align-items: center;
-  gap: 5px;
-  max-width: 170px;
-  padding: 0 10px;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 10px;
   border: none;
-  border-right: 1px solid var(--separator);
-  border-radius: 9px 0 0 9px;
+  border-bottom: 1px solid var(--separator);
+  border-radius: 9px 9px 0 0;
   background: transparent;
-  font-size: 12px;
+  font-size: 11.5px;
+  text-align: left;
 }
 
 .directoryPath {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -238,8 +229,14 @@
   rotate: 90deg;
 }
 
+.commandRow {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+}
+
 .prompt {
-  align-self: center;
+  flex: none;
   padding: 0 8px 0 12px;
   color: var(--accent);
   font-size: 13.5px;
@@ -249,6 +246,7 @@
 .commandLine {
   flex: 1;
   min-width: 0;
+  height: 36px;
   padding: 0 10px 0 0;
   border: none;
   outline: none;

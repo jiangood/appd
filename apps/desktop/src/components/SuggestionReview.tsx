@@ -300,9 +300,10 @@ function SuggestionRow(props: RowProps) {
               </span>
             )}
           </div>
-          <div className={`${styles.commandLine} mono secondary`}>
-            {directoryLabel(draft.workingDirectory)} $ {draft.commandLine}
+          <div className={`${styles.directory} mono secondary`}>
+            {directoryLabel(draft.workingDirectory)}
           </div>
+          <div className={`${styles.commandLine} mono secondary`}>$ {draft.commandLine}</div>
         </div>
         {port && <span className="portPill">:{port}</span>}
         {!isMerging && (
