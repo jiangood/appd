@@ -53,7 +53,7 @@ pub use listener::{Listener, ListenerKind, ListenerOwner, PortWarning, port_warn
 pub use local_url::LocalUrl;
 pub use logs::{LogBuffer, LogStore};
 pub use model::{
-    App, EnvironmentProfile, ExecutionTarget, NewApp, VariableInput, VariableValue, Variables, app_label, free_app_key,
+    App, Environment, EnvironmentProfile, NewApp, VariableInput, VariableValue, app_label, free_app_key,
     suggested_app_key,
 };
 pub use origin::Origin;

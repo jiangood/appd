@@ -39,13 +39,13 @@ fn migrates_legacy_projects_into_one_config_json() {
     assert_eq!(api.working_directory, "api");
     assert_eq!(api.command_line, "uv run fastapi dev --port $PORT");
     assert_eq!(api.dependencies, [postgres.id]);
-    assert_eq!(api.secret_names, ["STRIPE_KEY"]);
-    assert_eq!(api.environment.get("DEBUG").map(String::as_str), Some("1"));
+    assert_eq!(api.environment.secret_names, ["STRIPE_KEY"]);
+    assert_eq!(api.environment.values.get("DEBUG").map(String::as_str), Some("1"));
     assert_eq!(apps[2].port, None);
-    assert!(apps[2].is_excluded_from_start_all);
+    assert!(apps[2].manual);
     assert_eq!(apps[2].dependencies, [api.id]);
 
-    assert_eq!(library.variables().secret_names, ["DB_PASSWORD"]);
+    assert_eq!(library.environment().secret_names, ["DB_PASSWORD"]);
     assert_eq!(
         library.profiles().iter().map(|profile| profile.name.as_str()).collect::<Vec<_>>(),
         ["Testing", "Development"]
@@ -54,7 +54,7 @@ fn migrates_legacy_projects_into_one_config_json() {
 
     let text = std::fs::read_to_string(root.path().join("config.json")).unwrap();
     let json: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(json["schemaVersion"], 2);
+    assert_eq!(json["schemaVersion"], 3);
     assert_eq!(json["apps"].as_array().unwrap().len(), 3);
 }
 

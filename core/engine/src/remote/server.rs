@@ -301,8 +301,7 @@ impl Connection {
             }
             Request::StartAll { origin } => {
                 let apps = core.library.apps();
-                let included: Vec<Id> =
-                    apps.iter().filter(|app| !app.is_excluded_from_start_all).map(|app| app.id).collect();
+                let included: Vec<Id> = apps.iter().filter(|app| !app.manual).map(|app| app.id).collect();
                 core.hold(self.id, included, false);
                 value(manager.start_all(origin).await?)
             }

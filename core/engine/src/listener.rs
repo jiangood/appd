@@ -127,13 +127,11 @@ impl ListenerKind {
             return ListenerKind::Development;
         }
         let path = executable_path.unwrap_or_default();
-        let file_name = path.rsplit(['/', '\\']).next().unwrap_or_default();
         if cfg!(windows) {
-            // Apps and session 0, and Windows' own programs (WSL's port relay included).
+            // Apps and session 0, and Windows' own programs.
             let windows_folder = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
             if launchd_label.is_some()
                 || path.to_lowercase().starts_with(&format!("{}\\", windows_folder.to_lowercase()))
-                || file_name.eq_ignore_ascii_case("wslrelay.exe")
             {
                 return ListenerKind::System;
             }
@@ -418,7 +416,6 @@ mod tests {
             (r"C:\Users\dev\AppData\Local\Programs\Python\Python313\python.exe", None, Development),
             (r"C:\Windows\System32\svchost.exe", Some("Dnscache"), System),
             (r"C:\WINDOWS\system32\lsass.exe", None, System),
-            (r"C:\Program Files\WSL\wslrelay.exe", None, System),
             (r"C:\Program Files\PostgreSQL\17\bin\postgres.exe", Some("postgresql-x64-17"), System),
         ] {
             assert_eq!(kind(path, label), expected, "{path}");
@@ -467,14 +464,12 @@ mod tests {
         let apps = [crate::App {
             id: Id::new(),
             key: crate::Key::new("api").unwrap(),
-            execution_target: Default::default(),
             sort_order: 0,
             working_directory: String::new(),
             command_line: String::new(),
             environment: Default::default(),
-            secret_names: Vec::new(),
             dependencies: Vec::new(),
-            is_excluded_from_start_all: false,
+            manual: false,
             port: None,
             run_before: None,
             restart_time: None,
@@ -495,14 +490,12 @@ mod tests {
         let new_app = |key: &str, port: Option<u16>| crate::App {
             id: Id::new(),
             key: crate::Key::new(key).unwrap(),
-            execution_target: Default::default(),
             sort_order: 0,
             working_directory: String::new(),
             command_line: String::new(),
             environment: Default::default(),
-            secret_names: Vec::new(),
             dependencies: Vec::new(),
-            is_excluded_from_start_all: false,
+            manual: false,
             port,
             run_before: None,
             restart_time: None,

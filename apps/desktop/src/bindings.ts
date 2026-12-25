@@ -104,9 +104,9 @@ async listeners() : Promise<Result<ListenerDetails[], CommandError>> {
  * Stops a Listener: its App for a Run's, otherwise its processes (the UI
  * confirms first). Returns once it has ended.
  */
-async stopListener(target: ExecutionTarget, listener: Listener) : Promise<Result<null, CommandError>> {
+async stopListener(listener: Listener) : Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("stop_listener", { target, listener }) };
+    return { status: "ok", data: await TAURI_INVOKE("stop_listener", { listener }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -415,15 +415,6 @@ async lanAddress() : Promise<string | null> {
     return await TAURI_INVOKE("lan_address");
 },
 /**
- * Where the first run stands, and whether appd was used before it existed.
- */
-async onboarding() : Promise<OnboardingLaunch> {
-    return await TAURI_INVOKE("onboarding");
-},
-async saveOnboarding(onboarding: Onboarding) : Promise<void> {
-    await TAURI_INVOKE("save_onboarding", { onboarding });
-},
-/**
  * Streams `source` over `batches`: what is buffered first, then new
  * lines. Returns the id to close it with.
  */
@@ -533,11 +524,7 @@ export type AnsiColor =
  * The command line is run through the user's login shell, so there is no
  * separate arguments field.
  */
-export type App = { id: Id; key: Key; 
-/**
- * Where it runs. Left out of the file for this machine.
- */
-executionTarget?: ExecutionTarget; sortOrder?: number; 
+export type App = { id: Id; key: Key; sortOrder?: number; 
 /**
  * Absolute path of the directory the command runs in.
  */
@@ -545,12 +532,7 @@ workingDirectory: string; commandLine: string;
 /**
  * Every variable, plain and Secret.
  */
-environment: Partial<{ [key in string]: string }>; 
-/**
- * The App's Secrets, sorted: variables whose values are kept here but
- * masked in the app.
- */
-secretNames?: string[]; 
+environment: Environment; 
 /**
  * The Apps this one needs before it can start.
  */
@@ -558,7 +540,7 @@ dependencies?: Id[];
 /**
  * Start All skips this App, unless an App it starts depends on it.
  */
-isExcludedFromStartAll?: boolean; 
+manual?: boolean; 
 /**
  * The TCP port the App listens on: it is Running once the Port
  * accepts connections, and its command gets it as `PORT`.
@@ -582,7 +564,7 @@ export type AppEdit = { key: string; workingDirectory: string; commandLine: stri
 /**
  * As typed; empty for none.
  */
-port: string; variables: VariableEdit[]; dependencies: Id[]; isExcludedFromStartAll: boolean; 
+port: string; variables: VariableEdit[]; dependencies: Id[]; manual: boolean; 
 /**
  * Empty for none.
  */
@@ -602,7 +584,7 @@ export type AppLibraryEvent = { kind: "appAdded"; app: App; origin: Origin } |
 /**
  * The environment, Profiles or active Profile changed.
  */
-{ kind: "environmentUpdated"; variables: Variables; profiles: EnvironmentProfile[]; activeProfileID?: Id | null; origin: Origin }
+{ kind: "environmentUpdated"; environment: Environment; profiles: EnvironmentProfile[]; activeProfileID?: Id | null; origin: Origin }
 /**
  * What an App's editor needs to know about the others.
  */
@@ -678,7 +660,7 @@ export type AppdError = { kind: "invalidKey"; detail: string } | { kind: "invali
 /**
  * No folder exists at the path on this machine.
  */
-{ kind: "folderMissing"; detail: string } | { kind: "invalidDistroName"; detail: string } | { kind: "invalidWorkingDirectory"; detail: string } | { kind: "emptyCommandLine" } | { kind: "invalidEnvironmentVariableName"; detail: string } | { kind: "duplicateVariableName"; detail: string } | { kind: "duplicateProfileName"; detail: string } | { kind: "invalidPort"; detail: number } | { kind: "invalidUrl"; detail: string } | { kind: "invalidRestartTime"; detail: string } | { kind: "duplicateAppKey"; detail: { key: Key } } | 
+{ kind: "folderMissing"; detail: string } | { kind: "invalidWorkingDirectory"; detail: string } | { kind: "emptyCommandLine" } | { kind: "invalidEnvironmentVariableName"; detail: string } | { kind: "duplicateVariableName"; detail: string } | { kind: "duplicateProfileName"; detail: string } | { kind: "invalidPort"; detail: number } | { kind: "invalidUrl"; detail: string } | { kind: "invalidRestartTime"; detail: string } | { kind: "duplicateAppKey"; detail: { key: Key } } | 
 /**
  * The Dependency would make an App depend on itself, e.g. `[api, worker, api]`.
  */
@@ -704,10 +686,9 @@ export type AppdError = { kind: "invalidKey"; detail: string } | { kind: "invali
  */
 { kind: "secretMissing"; detail: string } | 
 /**
- * The core on the App's Execution Target can't be reached, or the
- * connection to it was lost.
+ * Another appd server can't be reached, or the connection to it was lost.
  */
-{ kind: "targetUnavailable"; detail: string } | 
+{ kind: "remoteUnavailable"; detail: string } | 
 /**
  * The shared core on this machine (`remote::shared`) can't be started
  * or reached, or the connection to it was lost.
@@ -769,18 +750,20 @@ export type CoreEvent = { kind: "library"; event: AppLibraryEvent } |
 export type Cycle = { appId: Id; message: string }
 export type DirListing = { path: string; parent: string | null; entries: FileEntry[] }
 /**
+ * One layer of a Run's environment (the shared environment, an App, or an
+ * Environment Profile): every value, and the names of the Secrets among
+ * them, which are masked in the app.
+ */
+export type Environment = { values: Partial<{ [key in string]: string }>; 
+/**
+ * Sorted.
+ */
+secretNames: string[] }
+/**
  * A named set of environment variables (e.g. Development, Testing) applying
  * to every App; at most one is active at a time.
  */
-export type EnvironmentProfile = { id: Id; name: string; variables: Variables }
-/**
- * Where an App runs: this machine, or a WSL distro, where the core runs it.
- */
-export type ExecutionTarget = { kind: "thisMachine" } | 
-/**
- * A WSL distro, by the name `wsl.exe --list` gives it.
- */
-{ kind: "wsl"; distro: string }
+export type EnvironmentProfile = { id: Id; name: string; environment: Environment }
 export type ExtractProgress = { files: number; totalFiles: number; bytes: number; current: string }
 export type ExtractSummary = { files: number; directories: number; bytes: number }
 export type FileEntry = { name: string; path: string; isDir: boolean; size: number; modifiedMs: number | null }
@@ -820,7 +803,7 @@ export type LaunchChecks = {
  */
 unreadableFiles: string[]; 
 /**
- * One line per Orphan, e.g. "My SaaS › API".
+ * One line per Orphan, e.g. "My SaaS — API".
  */
 orphans: string[] }
 /**
@@ -858,10 +841,6 @@ launchdLabel: string | null; kind: ListenerKind; startTime: ProcessStartTime }
  * A Listener with what the UI says about it.
  */
 export type ListenerDetails = { listener: Listener; 
-/**
- * Where it listens.
- */
-target: ExecutionTarget; 
 /**
  * Who it belongs to, e.g. the App's key, or "Unmanaged".
  */
@@ -936,18 +915,6 @@ export type LogSource =
  */
 { kind: "apps"; appIds: Id[] }
 /**
- * Where the user is in the first run: whether the welcome was finished
- * or skipped, whether the Get started checklist is over (dismissed,
- * complete, or never shown to someone who used appd before), and
- * whether an App has been Running, which the checklist keeps ticked.
- */
-export type Onboarding = { hasSeenWelcome: boolean; isChecklistDone: boolean; hasStartedApp: boolean }
-/**
- * What the first run starts from: the saved record, if any, and whether
- * this app was opened before the welcome existed.
- */
-export type OnboardingLaunch = { onboarding: Onboarding | null; hasOpenedBefore: boolean }
-/**
  * Who or what requested a state-changing action.
  * 
  * Every mutation of the core takes an Origin so clients can tell who
@@ -963,7 +930,7 @@ export type Origin = "mainWindow" | "menuBar" | "cli" |
  */
 "machine"
 /**
- * A target had Orphans as it connected: the window asks about them.
+ * The shared core had Orphans as it connected: the window asks about them.
  */
 export type OrphansFound = null
 /**
@@ -1120,7 +1087,7 @@ activeServer: string | null }
 /**
  * Everything the UI shows, at the moment it subscribed.
  */
-export type Snapshot = { apps: App[]; variables: Variables; profiles: EnvironmentProfile[]; activeProfileID?: Id | null; 
+export type Snapshot = { apps: App[]; environment: Environment; profiles: EnvironmentProfile[]; activeProfileID?: Id | null; 
 /**
  * Apps that never ran have no status: they are Stopped.
  */
@@ -1189,16 +1156,6 @@ export type VariableEditValue = { kind: "plain"; value: string } |
  * A Secret, masked in the editor.
  */
 { kind: "secret"; value: string }
-/**
- * The variables of one layer of a Run's environment (the global environment,
- * an App, or an Environment Profile): every value, and the names of the
- * Secrets among them, which are masked in the app.
- */
-export type Variables = { values: Partial<{ [key in string]: string }>; 
-/**
- * Sorted.
- */
-secretNames: string[] }
 
 /** tauri-specta globals **/
 

@@ -24,10 +24,10 @@ pub struct ProfileInput {
 
 /// Stops the App, then removes it and its logs.
 pub async fn remove_app(library: &AppLibrary, targets: &Targets, app_id: Id, origin: Origin) -> Result<(), AppdError> {
-    let app = library.app(app_id)?;
+    library.app(app_id)?;
     targets.stop(app_id, origin).await?;
     library.remove_app(app_id, origin)?;
-    targets.remove_logs(&app.execution_target, app_id).await?;
+    targets.remove_logs(app_id).await?;
     Ok(())
 }
 
@@ -41,7 +41,7 @@ pub fn save_environment(
     origin: Origin,
 ) -> Result<(), AppdError> {
     let existing = library.profiles();
-    library.edit_variables(variables, origin)?;
+    library.edit_environment(variables, origin)?;
     let kept: HashSet<Id> = profiles.iter().filter_map(|profile| profile.profile_id).collect();
     for profile in existing.iter().filter(|profile| !kept.contains(&profile.id)) {
         library.remove_profile(profile.id, origin)?;

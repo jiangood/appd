@@ -1,8 +1,8 @@
 //! Field validation and normalization shared by App edits and
 //! configuration imports.
 
+use crate::AppdError;
 use crate::paths::{expand_tilde, standardize_posix, standardize_windows};
-use crate::{AppdError, ExecutionTarget};
 
 pub(crate) fn name(raw: &str) -> Result<String, AppdError> {
     let name = raw.trim();
@@ -10,23 +10,6 @@ pub(crate) fn name(raw: &str) -> Result<String, AppdError> {
         return Err(AppdError::InvalidName);
     }
     Ok(name.to_string())
-}
-
-/// The target with its distro name trimmed. WSL distro names are letters,
-/// digits, `.`, `-` and `_`.
-pub(crate) fn execution_target(target: ExecutionTarget) -> Result<ExecutionTarget, AppdError> {
-    match target {
-        ExecutionTarget::ThisMachine => Ok(ExecutionTarget::ThisMachine),
-        ExecutionTarget::Wsl { distro } => {
-            let name = distro.trim();
-            let is_valid = !name.is_empty()
-                && name.chars().all(|character| character.is_ascii_alphanumeric() || ".-_".contains(character));
-            if !is_valid {
-                return Err(AppdError::InvalidDistroName(distro));
-            }
-            Ok(ExecutionTarget::Wsl { distro: name.to_string() })
-        }
-    }
 }
 
 /// An absolute working directory, standardized: POSIX, or on Windows a
@@ -115,14 +98,6 @@ mod tests {
         for invalid in ["", "web", "/srv/web", r"C:web"] {
             assert!(working_directory(invalid).is_err(), "{invalid}");
         }
-    }
-
-    #[test]
-    fn distro_names_are_trimmed_and_checked() {
-        let wsl = |distro: &str| ExecutionTarget::Wsl { distro: distro.into() };
-        assert_eq!(execution_target(wsl(" Ubuntu-24.04 ")), Ok(wsl("Ubuntu-24.04")));
-        assert_eq!(execution_target(wsl("")), Err(AppdError::InvalidDistroName("".into())));
-        assert_eq!(execution_target(wsl("my distro")), Err(AppdError::InvalidDistroName("my distro".into())));
     }
 
     #[test]

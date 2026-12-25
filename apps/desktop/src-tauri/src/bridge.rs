@@ -5,7 +5,7 @@
 
 use std::sync::Mutex;
 
-use engine::{App, AppEvent, AppLibraryEvent, AppStatus, AppdError, EnvironmentProfile, Id, Variables};
+use engine::{App, AppEvent, AppLibraryEvent, AppStatus, AppdError, Environment, EnvironmentProfile, Id};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::async_runtime::JoinHandle;
@@ -18,7 +18,7 @@ use crate::{AppState, Core};
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     apps: Vec<App>,
-    variables: Variables,
+    environment: Environment,
     profiles: Vec<EnvironmentProfile>,
     #[serde(rename = "activeProfileID", skip_serializing_if = "Option::is_none")]
     active_profile_id: Option<Id>,
@@ -126,7 +126,7 @@ pub(crate) fn subscribe_task(
     let (statuses, mut app_events) = core.targets.subscribe();
     let snapshot = Snapshot {
         apps: library.apps,
-        variables: library.variables,
+        environment: library.environment,
         profiles: library.profiles,
         active_profile_id: library.active_profile_id,
         statuses: statuses.values().map(|status| StatusView::new(status.clone())).collect(),

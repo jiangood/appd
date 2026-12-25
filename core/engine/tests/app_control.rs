@@ -14,7 +14,7 @@ fn long_grace() -> AppManagerOptions {
 
 fn app(s: &Apps, raw: &str, command_line: &str, dependencies: &[&App], excluded: bool) -> App {
     let mut new = NewApp::new(key(raw), command_line);
-    new.is_excluded_from_start_all = excluded;
+    new.manual = excluded;
     s.add(new, vec![], dependencies.iter().map(|d| d.id).collect())
 }
 

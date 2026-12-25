@@ -83,9 +83,8 @@ pub(crate) fn local_time() -> Option<LocalTime> {
 /// id (a `DWORD`, always small enough) on Windows.
 pub type Pid = i32;
 
-/// The signals appd sends or names. On Windows they have Linux's
-/// numbers, as in WSL distros; natively SIGINT stands for Ctrl-Break and the
-/// others for terminating.
+/// The signals appd sends or names. On Windows they use portable numbers:
+/// SIGINT stands for Ctrl-Break and the others for terminating.
 pub mod signal {
     #[cfg(unix)]
     pub use libc::{SIGABRT, SIGBUS, SIGHUP, SIGINT, SIGKILL, SIGPIPE, SIGQUIT, SIGSEGV, SIGTERM};

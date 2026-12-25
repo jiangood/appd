@@ -2,10 +2,10 @@ import {
   commands,
   type App,
   type AppSuggestion,
+  type Environment,
   type Id,
   type SuggestionEdit,
   type VariableEdit,
-  type Variables,
 } from "./bindings";
 import { report } from "./actions";
 import type { MachineRef } from "./editing";
@@ -69,33 +69,30 @@ export function newVariableDraft(): VariableDraft {
 
 /** Plain variables first, then Secrets, each sorted by name. */
 export function variableDrafts(
-  variables: Variables | undefined,
+  environment: Environment | undefined,
 ): VariableDraft[] {
-  if (!variables) return [];
-  const plain = Object.entries(variables.values)
-    .filter(([name]) => !variables.secretNames.includes(name))
+  if (!environment) return [];
+  const plain = Object.entries(environment.values)
+    .filter(([name]) => !environment.secretNames.includes(name))
     .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([name, value]) => ({
       ...newVariableDraft(),
       name,
       value: value ?? "",
     }));
-  const secrets = variables.secretNames.map((name) => ({
+  const secrets = environment.secretNames.map((name) => ({
     ...newVariableDraft(),
     name,
-    value: variables.values[name] ?? "",
+    value: environment.values[name] ?? "",
     isSecret: true,
-    isValueKnown: name in variables.values,
+    isValueKnown: name in environment.values,
   }));
   return [...plain, ...secrets];
 }
 
 /** The app's variables, as its layer. */
-export function appVariables(app: App): Variables {
-  return {
-    values: app.environment,
-    secretNames: app.secretNames ?? [],
-  };
+export function appVariables(app: App): Environment {
+  return app.environment;
 }
 
 /** What to save; empty rows are left out. */

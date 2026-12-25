@@ -22,7 +22,7 @@ pub fn run(library: AppLibrary, queries: &[String]) -> Result<ExitCode, String> 
         }
     }
     let tracked: Vec<Id> = if requested.is_empty() {
-        apps.iter().filter(|app| !app.is_excluded_from_start_all).map(|app| app.id).collect()
+        apps.iter().filter(|app| !app.manual).map(|app| app.id).collect()
     } else {
         requested.clone()
     };

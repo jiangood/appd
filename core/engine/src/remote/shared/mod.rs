@@ -101,7 +101,7 @@ pub async fn connect(
             wait_for(storage_root).await?
         }
     };
-    let handshake = Remote::connect_owning(reader, writer, None, AppdError::CoreUnavailable);
+    let handshake = Remote::connect_owning(reader, writer, AppdError::CoreUnavailable);
     let remote = tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake)
         .await
         .map_err(|_| unavailable("it didn't answer in time"))??;

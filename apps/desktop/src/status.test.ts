@@ -66,7 +66,7 @@ describe("status summaries", () => {
   it("names the Dependencies an App waits for, Manual ones, and pending restarts", () => {
     const db = app("database");
     const api = app("api", null, { dependencies: [db.id] });
-    const tools = app("tools", null, { isExcludedFromStartAll: true });
+    const tools = app("tools", null, { manual: true });
     const apps = [db, api, tools];
     expect(rowSummary(api, status(api.id, "starting", { awaitedDependencies: [db.id] }), apps)).toBe(
       "Waiting for database…",

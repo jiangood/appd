@@ -83,7 +83,7 @@ impl From<AppSuggestion> for NewApp {
             working_directory: suggestion.working_directory,
             command_line: suggestion.command_line,
             port: suggestion.port.map(i64::from),
-            is_excluded_from_start_all: false,
+            manual: false,
             dependency_keys: Vec::new(),
             run_before: None,
             restart_time: None,

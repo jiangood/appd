@@ -44,12 +44,12 @@ describe("the core view", () => {
       kind: "library",
       event: {
         kind: "environmentUpdated",
-        variables: { values: { MODE: "dev" }, secretNames: [] },
+        environment: { values: { MODE: "dev" }, secretNames: [] },
         profiles: [],
         origin: "mainWindow",
       },
     });
     expect(appState(view, web.id)).toBe("running");
-    expect(view.variables.values.MODE).toBe("dev");
+    expect(view.environment.values.MODE).toBe("dev");
   });
 });

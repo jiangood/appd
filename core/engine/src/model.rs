@@ -1,4 +1,4 @@
-//! The appd Configuration: Apps, variables and Environment Profiles.
+//! The appd Configuration: Apps, environment and Environment Profiles.
 //!
 //! Fields are public to read. Values are created and changed only through
 //! [`AppLibrary`](crate::AppLibrary), which validates them, so every App a
@@ -18,23 +18,6 @@ pub(crate) fn default_working_directory() -> String {
     std::env::current_dir().map(|path| path.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// Where an App runs: this machine, or a WSL distro, where the core runs it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-pub enum ExecutionTarget {
-    #[default]
-    ThisMachine,
-    /// A WSL distro, by the name `wsl.exe --list` gives it.
-    Wsl { distro: String },
-}
-
-impl ExecutionTarget {
-    pub fn is_this_machine(&self) -> bool {
-        *self == ExecutionTarget::ThisMachine
-    }
-}
-
 /// One independently manageable long-running command: a working directory, a
 /// command line, an environment and a Port. Its `key` is its Name, unique
 /// app-wide: lowercase letters, digits and single hyphens.
@@ -48,26 +31,19 @@ impl ExecutionTarget {
 pub struct App {
     pub id: Id,
     pub key: Key,
-    /// Where it runs. Left out of the file for this machine.
-    #[serde(skip_serializing_if = "ExecutionTarget::is_this_machine", default)]
-    pub execution_target: ExecutionTarget,
     #[serde(default)]
     pub sort_order: i64,
     /// Absolute path of the directory the command runs in.
     pub working_directory: String,
     pub command_line: String,
     /// Every variable, plain and Secret.
-    pub environment: BTreeMap<String, String>,
-    /// The App's Secrets, sorted: variables whose values are kept here but
-    /// masked in the app.
-    #[serde(default)]
-    pub secret_names: Vec<String>,
+    pub environment: Environment,
     /// The Apps this one needs before it can start.
     #[serde(default)]
     pub dependencies: Vec<Id>,
     /// Start All skips this App, unless an App it starts depends on it.
-    #[serde(default)]
-    pub is_excluded_from_start_all: bool,
+    #[serde(default, alias = "isExcludedFromStartAll")]
+    pub manual: bool,
     /// The TCP port the App listens on: it is Running once the Port
     /// accepts connections, and its command gets it as `PORT`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -84,14 +60,8 @@ pub struct App {
 }
 
 impl App {
-    /// The App's layer of a Run's environment.
-    pub fn variables(&self) -> Variables {
-        Variables { values: self.environment.clone(), secret_names: self.secret_names.clone() }
-    }
-
-    pub(crate) fn set_variables(&mut self, variables: Variables) {
-        self.environment = variables.values;
-        self.secret_names = variables.secret_names;
+    pub(crate) fn set_environment(&mut self, environment: Environment) {
+        self.environment = environment;
     }
 
     /// The absolute working directory the App runs in.
@@ -117,7 +87,8 @@ pub struct NewApp {
     pub working_directory: String,
     pub command_line: String,
     pub port: Option<i64>,
-    pub is_excluded_from_start_all: bool,
+    #[serde(default, alias = "isExcludedFromStartAll")]
+    pub manual: bool,
     /// The Keys of the Apps it starts after: others added in the same save, or
     /// ones the library already has. Keys, since Apps added together have no
     /// ids yet; they are saved as ids like any Dependency.
@@ -138,7 +109,7 @@ impl NewApp {
             working_directory: default_working_directory(),
             command_line: command_line.into(),
             port: None,
-            is_excluded_from_start_all: false,
+            manual: false,
             dependency_keys: Vec::new(),
             run_before: None,
             restart_time: None,
@@ -146,19 +117,19 @@ impl NewApp {
     }
 }
 
-/// The variables of one layer of a Run's environment (the global environment,
-/// an App, or an Environment Profile): every value, and the names of the
-/// Secrets among them, which are masked in the app.
+/// One layer of a Run's environment (the shared environment, an App, or an
+/// Environment Profile): every value, and the names of the Secrets among
+/// them, which are masked in the app.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
-pub struct Variables {
+pub struct Environment {
     pub values: BTreeMap<String, String>,
     /// Sorted.
     pub secret_names: Vec<String>,
 }
 
-impl Variables {
+impl Environment {
     pub fn is_empty(&self) -> bool {
         self.values.is_empty() && self.secret_names.is_empty()
     }
@@ -210,16 +181,16 @@ impl VariableInput {
 pub struct EnvironmentProfile {
     pub id: Id,
     pub name: String,
-    pub variables: Variables,
+    pub environment: Environment,
 }
 
 impl EnvironmentProfile {
-    pub(crate) fn new(id: Id, name: String, variables: Variables) -> EnvironmentProfile {
-        EnvironmentProfile { id, name, variables }
+    pub(crate) fn new(id: Id, name: String, environment: Environment) -> EnvironmentProfile {
+        EnvironmentProfile { id, name, environment }
     }
 }
 
-/// `key` if no App uses it, else the first free `key-2`, `key-3`, ….
+/// `key` if no App uses it, else the first free `key-2`, `key-3`, …
 pub fn free_app_key(apps: &[App], key: &Key) -> Key {
     crate::library::free_key_among(apps, key)
 }
@@ -241,17 +212,40 @@ pub fn suggested_app_key(apps: &[App], name: &str, excluding: Option<Id>) -> Key
 mod tests {
     use super::*;
 
+    fn app(key: &str, sort_order: i64) -> App {
+        App {
+            id: Id::new(),
+            key: Key::new(key).unwrap(),
+            sort_order,
+            working_directory: String::new(),
+            command_line: String::new(),
+            environment: Environment::default(),
+            dependencies: Vec::new(),
+            manual: false,
+            port: None,
+            run_before: None,
+            restart_time: None,
+        }
+    }
+
     #[test]
     fn reads_apps_saved_before_dependencies_existed() {
-        let json = r#"{"id":"6F9A2C1E-0000-4000-8000-000000000001","name":"Web","key":"web","workingDirectory":"/tmp","commandLine":"pnpm dev","environment":{}}"#;
+        let json = r#"{"id":"6F9A2C1E-0000-4000-8000-000000000001","name":"Web","key":"web","workingDirectory":"/tmp","commandLine":"pnpm dev","environment":{"values":{},"secretNames":[]}}"#;
         let app: Result<App, _> = serde_json::from_str(json);
-        // An older Service record used `key`; the App struct reads it too.
         let app = app.unwrap();
         assert!(app.dependencies.is_empty());
-        assert!(!app.is_excluded_from_start_all);
+        assert!(!app.manual);
         assert_eq!(app.port, None);
         assert_eq!(app.run_before, None);
         assert_eq!(app.restart_time, None);
+    }
+
+    #[test]
+    fn reads_the_earlier_manual_name() {
+        let json = r#"{"id":"6F9A2C1E-0000-4000-8000-000000000001","key":"web","workingDirectory":"/tmp","commandLine":"pnpm dev","environment":{"values":{},"secretNames":[]},"isExcludedFromStartAll":true}"#;
+        let app: App = serde_json::from_str(json).unwrap();
+        assert!(app.manual);
+        assert_eq!(serde_json::to_value(&app).unwrap().get("manual"), Some(&serde_json::json!(true)));
     }
 
     #[test]
@@ -265,38 +259,7 @@ mod tests {
 
     #[test]
     fn suggests_app_keys_no_other_app_uses() {
-        let apps = [
-            App {
-                id: Id::new(),
-                key: Key::new("api").unwrap(),
-                execution_target: Default::default(),
-                sort_order: 0,
-                working_directory: String::new(),
-                command_line: String::new(),
-                environment: BTreeMap::new(),
-                secret_names: Vec::new(),
-                dependencies: Vec::new(),
-                is_excluded_from_start_all: false,
-                port: None,
-                run_before: None,
-                restart_time: None,
-            },
-            App {
-                id: Id::new(),
-                key: Key::new("web").unwrap(),
-                execution_target: Default::default(),
-                sort_order: 1,
-                working_directory: String::new(),
-                command_line: String::new(),
-                environment: BTreeMap::new(),
-                secret_names: Vec::new(),
-                dependencies: Vec::new(),
-                is_excluded_from_start_all: false,
-                port: None,
-                run_before: None,
-                restart_time: None,
-            },
-        ];
+        let apps = [app("api", 0), app("web", 1)];
         assert_eq!(suggested_app_key(&apps, "API", None).as_str(), "api-2");
         assert_eq!(suggested_app_key(&apps, "API", Some(apps[0].id)).as_str(), "api");
         assert_eq!(suggested_app_key(&apps, "Worker", None).as_str(), "worker");
@@ -304,23 +267,7 @@ mod tests {
 
     #[test]
     fn labels_an_app() {
-        let mut app = NewApp::new(Key::new("api").unwrap(), "true");
-        app.working_directory = default_working_directory();
-        let apps = [App {
-            id: Id::new(),
-            key: app.key.clone(),
-            execution_target: Default::default(),
-            sort_order: 0,
-            working_directory: app.working_directory,
-            command_line: app.command_line,
-            environment: BTreeMap::new(),
-            secret_names: Vec::new(),
-            dependencies: Vec::new(),
-            is_excluded_from_start_all: false,
-            port: None,
-            run_before: None,
-            restart_time: None,
-        }];
+        let apps = [app("api", 0)];
         assert_eq!(app_label(&apps, apps[0].id).as_deref(), Some("api"));
         assert_eq!(app_label(&apps, Id::new()), None);
     }

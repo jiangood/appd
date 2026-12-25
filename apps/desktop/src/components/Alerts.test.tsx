@@ -36,7 +36,7 @@ function blocked(changes: Partial<BlockedStart> = {}): BlockedStart {
   return {
     appId: web.id,
     port: 3000,
-    holder: { listener, target: { kind: "thisMachine" }, owner: "Unmanaged", reasonNotStoppable: null },
+    holder: { listener, owner: "Unmanaged", reasonNotStoppable: null },
     nextFreePort: 3001,
     dependents: [],
     ...changes,

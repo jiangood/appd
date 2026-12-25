@@ -141,7 +141,7 @@ async fn a_lost_connection_fails_calls_and_ends_streams() {
     tokio::time::timeout(PATIENCE, setup.remote.closed()).await.expect("noticed the loss");
     assert!(!setup.remote.is_connected());
     assert!(events.recv().await.is_none());
-    assert!(matches!(setup.remote.start_all(Origin::MainWindow).await, Err(AppdError::TargetUnavailable(_))));
+    assert!(matches!(setup.remote.start_all(Origin::MainWindow).await, Err(AppdError::RemoteUnavailable(_))));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -165,6 +165,6 @@ async fn refuses_a_core_that_speaks_another_protocol() {
     server.write_all(hello.as_bytes()).await.unwrap();
     let (reader, writer) = tokio::io::split(client);
     let error = Remote::connect(reader, writer).await.err().unwrap();
-    assert!(matches!(&error, AppdError::TargetUnavailable(reason) if reason.contains("9.9.9")), "{error:?}");
+    assert!(matches!(&error, AppdError::RemoteUnavailable(reason) if reason.contains("9.9.9")), "{error:?}");
     let _ = Arc::new(server);
 }

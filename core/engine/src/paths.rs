@@ -64,8 +64,8 @@ pub(crate) fn standardize(path: &Path) -> PathBuf {
 }
 
 /// An absolute POSIX path with `.` and `..` resolved and no trailing `/`,
-/// as text, so it is the same on every platform (a WSL distro's paths are
-/// POSIX on Windows too): `/tmp/app/../shared/` → `/tmp/shared`.
+/// as text, so it is the same on every platform: `/tmp/app/../shared/` →
+/// `/tmp/shared`.
 pub(crate) fn standardize_posix(path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
     for part in path.split('/') {

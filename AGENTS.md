@@ -47,12 +47,13 @@ The code, the UI and the docs use the same words. Use these, and avoid the alter
 | **Key** | The short, stable slug of an App (`my-saas`, `api`): lowercase letters and digits in groups separated by single hyphens, at most 64 characters. Unique app-wide. The **name** is the free-form label in a Suggestion before it gets a Key. | slug, id |
 | **Configuration** | Everything appd remembers: Apps, shared environment variables, Environment Profiles and the desktop settings in one `config.json` in appd's storage, never in your project folders. | config file, manifest, Project Configuration |
 | **Dependency** | An App that must be Running, or have Exited, before another starts. | requirement, prerequisite |
-| **Environment Profile** | A named set of variables (Development, Testing) for every App; at most one is active. | env, mode, stage |
+| **Environment** | One layer of variables: the shared environment, an App's environment or an Environment Profile's, each stored as `values` and `secretNames`. | variables, env vars (as a layer name) |
+| **Environment Profile** | A named Environment (Development, Testing) for every App; at most one is active. | env, mode, stage |
 | **Secret** | A variable masked in the app; its value is kept with the other variables in `config.json`, in plain text. Any variable on any layer can be one. | credential |
 | **Port** | The one TCP port an App is expected to listen on. It decides when the App is Running and where its URL points. Other ports it opens are not its Port. | listening port |
 | **Suggestion** | An App proposed by scanning a folder, applied only once the user checks it. | detected app |
 | **Run** | One execution of an App, launch until its whole process tree has ended. An App has at most one active Run. | process, session, instance |
-| **Execution Target** | Where an App runs: this machine. A stored WSL target is legacy and unsupported. | host, runtime, environment |
+| **Manual** | An App that Start All skips unless something being started depends on it (`manual` in `config.json`). | Not in Start All |
 | **Listener** | Any process listening on a TCP port, attributed to a Run or to nobody (an Unmanaged Listener). | port owner |
 | **Unmanaged Listener** | A Listener that belongs to no Run. appd can show and stop it, never adopt it. | rogue, stray |
 | **Orphan** | A process tree left from a Run of an appd session that ended unexpectedly. Never re-adopted as Running. | zombie, leftover |
@@ -74,7 +75,7 @@ These are product rules, not implementation details. A change that breaks one ne
 
 **Running a command**
 - A command line is one string. On Windows it runs as `cmd.exe /s /c "<command line>"` in a kill-on-close Job Object, with the user's environment read fresh from the registry at every start. On Linux it runs as `$SHELL -l -c "<command line>"` in a new session and process group, so the user's login profile applies. There is no arguments field and no per-language runner.
-- A Run's environment, later layers winning: the user environment as a new sign-in would see it (on Windows; elsewhere the login shell's environment) → shared `variables` → App `environment` → the active Environment Profile → `PORT`. Plus `FORCE_COLOR=1`, `CLICOLOR_FORCE=1`, `PYTHONUNBUFFERED=1`, because output goes through pipes.
+- A Run's environment, later layers winning: the user environment as a new sign-in would see it (on Windows; elsewhere the login shell's environment) → shared `environment` → App `environment` → the active Environment Profile's `environment` → `PORT`. Plus `FORCE_COLOR=1`, `CLICOLOR_FORCE=1`, `PYTHONUNBUFFERED=1`, because output goes through pipes.
 - stdout and stderr are separate pipes, not a PTY. Lines over 64 KB arrive in pieces cut at a UTF-8 boundary; invalid UTF-8 shows as U+FFFD.
 
 **States**
@@ -87,7 +88,7 @@ These are product rules, not implementation details. A change that breaks one ne
 **Dependencies**
 - Starting an App starts its Dependencies first and waits until each is Running or Exited. Start All goes in dependency order; Stop All in reverse.
 - Stopping or restarting an App leaves its dependents alone. If a Dependency fails, dependents don't start and say why.
-- "Not in Start All" skips an App unless something being started depends on it. Cycles are rejected when edited.
+- **Manual** skips an App in Start All unless something being started depends on it. Cycles are rejected when edited.
 
 **Ports**
 - The Port reaches the command only as `PORT=<port>` (`%PORT%` in cmd). appd never rewrites command lines or knows framework flags at runtime.
@@ -97,7 +98,7 @@ These are product rules, not implementation details. A change that breaks one ne
 - Listeners are scanned on demand and polled about every 2 s only while a view shows them. appd refuses to stop itself, launchd jobs and Windows services or session 0 processes.
 
 **Configuration**
-- Configuration lives in one `config.json` in appd's storage root, holding Apps, shared `variables`, Environment Profiles, the active Profile and the desktop `settings` block. Changes are written atomically under a lock, and apply on the next start. A running App whose launch configuration changed shows "Restart to apply". Nothing restarts on its own.
+- Configuration lives in one `config.json` in appd's storage root, holding Apps, shared `environment`, Environment Profiles, the active Profile and the desktop `settings` block. Changes are written atomically under a lock, and apply on the next start. A running App whose launch configuration changed shows "Restart to apply". Nothing restarts on its own.
 - A damaged `config.json` is moved aside as `config.json.unreadable`, reported at launch and never loaded or overwritten; a file from a newer schema version is refused and left in place.
 - Secret values are kept with the other variables in `config.json`, in plain text; only the app's masking sets them apart. Starting a Run reads nothing from elsewhere.
 - Removing an App stops it first and deletes its logs. Your project folders are never touched.
@@ -120,7 +121,7 @@ These are product rules, not implementation details. A change that breaks one ne
 - Detectors (Node, Python, Cargo) are small and independent and return plain command lines. Every Suggestion is reviewed: likely ones checked, the rest folded away, each editable before anything is saved.
 
 **Data**
-- One `config.json` (schema version 2) is the source of truth; logs and Run records sit beside it in the storage root. Earlier storage (`projects/<PROJECT-ID>.json` and the desktop `settings.json`) is read once and migrated into `config.json`; the old files are left untouched.
+- One `config.json` (schema version 3) is the source of truth; logs and Run records sit beside it in the storage root. A schema-2 `config.json` and earlier storage (`projects/<PROJECT-ID>.json` and the desktop `settings.json`) are read once and migrated into `config.json`; old project and settings files are left untouched. WSL targets are not supported and are dropped in migration.
 
 ## Architecture
 
@@ -151,7 +152,7 @@ All state, process management, logs and persistence live in the core, which neve
 | `ProcessTree` | One Run's processes: launch, separate stdout/stderr pipes, stopping the whole Job Object on Windows or process group on Linux. |
 | `LogStore`, `LogBuffer` | Each Run's output: in-memory buffer and rotated file. |
 | `RunRegistry` | Records active Runs on disk, to find Orphans. |
-| `Targets`, `remote` | Where each App runs, behind one interface: this machine through the shared core. |
+| `Targets`, `remote` | This machine's core behind one interface: in-process or through the shared core. |
 | `remote::shared` | The shared core: the `remote` protocol on a Unix socket in the storage root on Linux, or a named pipe named after it on Windows, started by its first client, one per storage root. Decides which Runs a disconnecting client takes with it. |
 | `listener` | Finds Listeners (`GetExtendedTcpTable`, `/proc`, libproc) and attributes them to Runs. |
 | `AppScanner` + detectors | Reads a folder and returns Suggestions. |

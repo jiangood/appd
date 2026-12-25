@@ -110,7 +110,7 @@ function AlertDialog({ alert, view }: { alert: Alert; view: CoreView }) {
           }
         >
           <p className="mono">{processDescription(listener)}</p>
-          {isNativeWindows(details.target) && (
+          {isNativeWindows() && (
             <p>Windows can’t ask it to quit: it and the processes it started end at once, without saving anything.</p>
           )}
         </Dialog>

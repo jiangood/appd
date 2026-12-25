@@ -2,18 +2,18 @@ import type {
   App,
   AppRunState,
   CoreEvent,
+  Environment,
   EnvironmentProfile,
   Id,
   Snapshot,
   StatusView,
-  Variables,
 } from "./bindings";
 
 /** What the UI shows: the core's state as of the last event. */
 export type CoreView = {
   /** In sidebar order. */
   apps: App[];
-  variables: Variables;
+  environment: Environment;
   profiles: EnvironmentProfile[];
   activeProfileID: Id | null;
   /** Apps that never ran have no status: they are Stopped. */
@@ -23,7 +23,7 @@ export type CoreView = {
 export function viewFromSnapshot(snapshot: Snapshot): CoreView {
   return {
     apps: sortApps(snapshot.apps),
-    variables: snapshot.variables,
+    environment: snapshot.environment,
     profiles: snapshot.profiles,
     activeProfileID: snapshot.activeProfileID ?? null,
     statuses: new Map(snapshot.statuses.map((status) => [status.appId, status])),
@@ -48,7 +48,7 @@ export function applyEvent(view: CoreView, event: CoreEvent): CoreView {
         case "environmentUpdated":
           return {
             ...view,
-            variables: change.variables,
+            environment: change.environment,
             profiles: change.profiles,
             activeProfileID: change.activeProfileID ?? null,
           };

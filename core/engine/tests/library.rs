@@ -19,20 +19,20 @@ fn opens_empty_with_no_config_and_persists_apps_in_config_json() {
 
     let json: serde_json::Value =
         serde_json::from_slice(&std::fs::read(fixture.path().join("config.json")).unwrap()).unwrap();
-    assert_eq!(json["schemaVersion"], 2);
+    assert_eq!(json["schemaVersion"], 3);
     assert_eq!(json["apps"][0]["key"], "web");
     assert!(json.get("projects").is_none());
 }
 
 #[test]
-fn saves_and_reloads_apps_with_variables_and_services() {
+fn saves_and_reloads_apps_with_environment() {
     let fixture = Fixture::new();
     let library = fixture.library();
     let app = library
         .add_app(web("  pnpm dev\n"), VariableInput::plain_all([("PORT", "3000")]), vec![], Origin::MainWindow)
         .unwrap();
     assert_eq!(app.command_line, "pnpm dev");
-    assert_eq!(app.environment.get("PORT").map(String::as_str), Some("3000"));
+    assert_eq!(app.environment.values.get("PORT").map(String::as_str), Some("3000"));
     assert_eq!(fixture.library().apps(), library.apps());
 }
 
@@ -68,7 +68,7 @@ fn edits_and_removes_apps() {
         )
         .unwrap();
     assert_eq!(edited.command_line, "pnpm dev --host");
-    assert_eq!(edited.environment.get("MODE").map(String::as_str), Some("dev"));
+    assert_eq!(edited.environment.values.get("MODE").map(String::as_str), Some("dev"));
     assert_eq!(edited.port, Some(3000));
 
     library.remove_app(app.id, Origin::MainWindow).unwrap();
@@ -167,11 +167,11 @@ fn settings_in_config_json_are_kept_when_apps_change() {
 fn saving_the_environment_reloads_it() {
     let fixture = Fixture::new();
     let library = fixture.library();
-    library.edit_variables(vec![VariableInput::plain("MODE", "dev")], Origin::MainWindow).unwrap();
+    library.edit_environment(vec![VariableInput::plain("MODE", "dev")], Origin::MainWindow).unwrap();
     let profile =
         library.add_profile("Testing", vec![VariableInput::plain("MODE", "test")], Origin::MainWindow).unwrap();
     library.set_active_profile(Some(profile.id), Origin::MainWindow).unwrap();
     let reloaded = fixture.library();
-    assert_eq!(reloaded.variables().values.get("MODE").map(String::as_str), Some("dev"));
+    assert_eq!(reloaded.environment().values.get("MODE").map(String::as_str), Some("dev"));
     assert_eq!(reloaded.active_profile().unwrap().name, "Testing");
 }

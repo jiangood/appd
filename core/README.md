@@ -33,9 +33,9 @@ Apps are matched by their keys globally, or by letters in order (`FuzzyMatch`). 
 
 ## Storage
 
-The storage root holds one `config.json` (schema version 2) with every App, the shared `variables`, Environment Profiles, the active Profile and the desktop app's `settings` block. `storage.rs` validates it, writes it atomically under a lock, and handles Export/Import Configuration. Logs, active Run records and `appd.log` sit beside it.
+The storage root holds one `config.json` (schema version 3) with every App, the shared `environment`, Environment Profiles, the active Profile and the desktop app's `settings` block. `storage.rs` validates it, writes it atomically under a lock, and handles Export/Import Configuration. Logs, active Run records and `appd.log` sit beside it.
 
-Earlier versions kept one `projects/<PROJECT-ID>.json` per Project (schema version 1) and the desktop app kept a separate `settings.json`. Those files are read once on the first launch and migrated into `config.json`; the old files are left untouched. Once `config.json` exists it is the only configuration read or written.
+Earlier versions kept one `projects/<PROJECT-ID>.json` per Project (schema version 1), a separate desktop `settings.json`, and then a schema-2 `config.json` with `variables`, flat App environments and `executionTarget`. Those files are read once on the first launch and migrated into the current `config.json`; old project and settings files are left untouched. Once `config.json` exists it is the only configuration read or written.
 
 ## The shared core
 

@@ -31,8 +31,8 @@ use engine::{AppLibrary, AppManagerOptions, AppdError, Launcher, Origin, Targets
 use tauri::{Manager, RunEvent, WindowEvent};
 use tauri_specta::{collect_commands, collect_events};
 
-/// The core objects every window shares: the configuration, and the
-/// Execution Targets its Apps run on.
+/// The core objects every window shares: the configuration and this
+/// machine's Apps, behind `Targets`.
 pub struct Core {
     library: Arc<AppLibrary>,
     targets: Targets,
@@ -49,7 +49,7 @@ impl Core {
     /// can't be started as the shared core.
     #[cfg(test)]
     fn open_in_process(root: &Path) -> Result<Core, AppdError> {
-        Core::open_with(root, Box::new(|_| engine::Link::InProcess))
+        Core::open_with(root, Box::new(|| engine::Link::InProcess))
     }
 
     fn open_with(root: &Path, launcher: Launcher) -> Result<Core, AppdError> {
@@ -147,8 +147,6 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             settings::settings,
             settings::save_settings,
             settings::lan_address,
-            settings::onboarding,
-            settings::save_onboarding,
             logs::open_log,
             logs::close_log,
             logs::clear_logs,

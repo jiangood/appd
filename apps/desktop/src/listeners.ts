@@ -1,9 +1,8 @@
 import type { Listener, ListenerDetails } from "./bindings";
-import { targetId } from "./targets";
 
-/** Tells Listeners apart: pids repeat across Execution Targets. */
-export function listenerKey({ target, listener }: ListenerDetails): string {
-  return `${targetId(target)}:${listener.pid}`;
+/** Tells Listeners apart by their process id. */
+export function listenerKey({ listener }: ListenerDetails): string {
+  return `${listener.pid}`;
 }
 
 /** e.g. "python3 -m http.server 3000\nPID 123 · /home/me/site" */

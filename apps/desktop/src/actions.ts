@@ -54,7 +54,7 @@ export function requestStopListener(details: ListenerDetails) {
 export async function stopListener(details: ListenerDetails) {
   const key = listenerKey(details);
   setStoppingListener(key, true);
-  report(await commands.stopListener(details.target, details.listener));
+  report(await commands.stopListener(details.listener));
   setStoppingListener(key, false);
 }
 

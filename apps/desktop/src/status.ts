@@ -131,7 +131,7 @@ export function rowSummaryHelp(app: App, status: StatusView): string {
 
 /** Stopped and left out of Start All. */
 export function isManual(app: App, status: StatusView): boolean {
-  return app.isExcludedFromStartAll === true && status.state === "stopped";
+  return app.manual === true && status.state === "stopped";
 }
 
 /** Whether the summary should draw attention without being a failure. */

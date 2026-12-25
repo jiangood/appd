@@ -2,7 +2,7 @@
 //! Listener and whether it may be stopped are decided by the core; the UI
 //! only shows the result.
 
-use engine::{App, ExecutionTarget, Listener, Origin};
+use engine::{App, Listener, Origin};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -14,8 +14,6 @@ use crate::bridge::CommandResult;
 #[serde(rename_all = "camelCase")]
 pub struct ListenerDetails {
     pub(crate) listener: Listener,
-    /// Where it listens.
-    target: ExecutionTarget,
     /// Who it belongs to, e.g. the App's key, or "Unmanaged".
     owner: String,
     /// Why appd won't stop it; `None` if it can.
@@ -23,9 +21,8 @@ pub struct ListenerDetails {
 }
 
 impl ListenerDetails {
-    pub fn new(target: ExecutionTarget, listener: Listener, apps: &[App]) -> ListenerDetails {
+    pub fn new(listener: Listener, apps: &[App]) -> ListenerDetails {
         ListenerDetails {
-            target,
             owner: listener.owner_description(apps),
             reason_not_stoppable: listener.reason_not_stoppable().map(|reason| reason.message()),
             listener,
@@ -44,22 +41,16 @@ pub async fn listeners(state: tauri::State<'_, AppState>) -> CommandResult<Vec<L
     let core = state.core()?;
     let apps = core.library.apps();
     let listeners = core.targets.listeners().await;
-    Ok(listeners.into_iter().map(|(target, listener)| ListenerDetails::new(target, listener, &apps)).collect())
+    Ok(listeners.into_iter().map(|listener| ListenerDetails::new(listener, &apps)).collect())
 }
 
 /// Stops a Listener: its App for a Run's, otherwise its processes (the UI
 /// confirms first). Returns once it has ended.
 #[tauri::command]
 #[specta::specta]
-pub async fn stop_listener(
-    state: tauri::State<'_, AppState>,
-    target: ExecutionTarget,
-    listener: Listener,
-) -> CommandResult {
-    if let Some(result) =
-        crate::lan::call(&state, "stop_listener", serde_json::json!({ "target": target, "listener": listener })).await
-    {
+pub async fn stop_listener(state: tauri::State<'_, AppState>, listener: Listener) -> CommandResult {
+    if let Some(result) = crate::lan::call(&state, "stop_listener", serde_json::json!({ "listener": listener })).await {
         return result;
     }
-    Ok(state.core()?.targets.stop_listener(&target, &listener, Origin::MainWindow).await?)
+    Ok(state.core()?.targets.stop_listener(&listener, Origin::MainWindow).await?)
 }
