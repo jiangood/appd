@@ -1,5 +1,5 @@
-//! Field validation and normalization shared by Project and Service edits
-//! and Project files.
+//! Field validation and normalization shared by App edits and
+//! configuration imports.
 
 use crate::paths::{expand_tilde, standardize_posix, standardize_windows};
 use crate::{AppdError, ExecutionTarget};
@@ -53,30 +53,6 @@ pub(crate) fn command_line(raw: &str) -> Result<String, AppdError> {
         return Err(AppdError::EmptyCommandLine);
     }
     Ok(command_line.to_string())
-}
-
-/// A Compose-style command list (`["uvicorn", "app:app"]`) as the one
-/// command line appd runs through the login shell.
-pub(crate) fn command_line_from_parts(parts: &[String]) -> Result<String, AppdError> {
-    if parts.is_empty() {
-        return Err(AppdError::EmptyCommandLine);
-    }
-    let joined = parts.iter().map(|part| quote_argument(part)).collect::<Vec<_>>().join(" ");
-    command_line(&joined)
-}
-
-#[cfg(not(windows))]
-fn quote_argument(argument: &str) -> String {
-    let is_safe =
-        !argument.is_empty() && argument.chars().all(|c| c.is_ascii_alphanumeric() || "_./:=@%+,-".contains(c));
-    if is_safe { argument.to_string() } else { format!("'{}'", argument.replace('\'', "'\\''")) }
-}
-
-#[cfg(windows)]
-fn quote_argument(argument: &str) -> String {
-    let is_safe =
-        !argument.is_empty() && argument.chars().all(|c| c.is_ascii_alphanumeric() || "_-./:=@+,".contains(c));
-    if is_safe { argument.to_string() } else { format!("\"{}\"", argument.replace('"', "\\\"")) }
 }
 
 /// Trimmed text; blank means none.
@@ -177,17 +153,5 @@ mod tests {
         for bad in ["", "1PORT", "MY-VAR", "MY VAR", "ÉTÉ"] {
             assert!(!is_valid_variable_name(bad), "{bad}");
         }
-    }
-
-    #[test]
-    fn a_command_list_becomes_one_shell_command_line() {
-        let parts = ["uvicorn", "app:app", "--port", "8000"].map(String::from);
-        assert_eq!(command_line_from_parts(&parts), Ok("uvicorn app:app --port 8000".into()));
-        let spaced = ["sh", "-c", "echo hi"].map(String::from);
-        #[cfg(not(windows))]
-        assert_eq!(command_line_from_parts(&spaced), Ok("sh -c 'echo hi'".into()));
-        #[cfg(windows)]
-        assert_eq!(command_line_from_parts(&spaced), Ok("sh -c \"echo hi\"".into()));
-        assert_eq!(command_line_from_parts(&[]), Err(AppdError::EmptyCommandLine));
     }
 }

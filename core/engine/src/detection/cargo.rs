@@ -1,5 +1,5 @@
 use super::manifest::TomlDocument;
-use super::{ScannedDirectory, ServiceDetector, ServiceSuggestion};
+use super::{AppDetector, AppSuggestion, ScannedDirectory};
 
 /// Suggests `cargo run` for a Cargo package with a binary, and `cargo run
 /// --bin <name>` for each of its other binaries. Library-only packages and
@@ -7,13 +7,13 @@ use super::{ScannedDirectory, ServiceDetector, ServiceSuggestion};
 /// own folders.
 pub struct CargoDetector;
 
-impl ServiceDetector for CargoDetector {
+impl AppDetector for CargoDetector {
     fn declared_directories(&self, root: &ScannedDirectory) -> Vec<String> {
         let Some(manifest) = root.read("Cargo.toml").map(|text| TomlDocument::parse(&text)) else { return Vec::new() };
         root.expanding_globs(&TomlDocument::strings(manifest.table("workspace").and_then(|t| t.values.get("members"))))
     }
 
-    fn suggestions(&self, directory: &ScannedDirectory) -> Vec<ServiceSuggestion> {
+    fn suggestions(&self, directory: &ScannedDirectory) -> Vec<AppSuggestion> {
         let Some(manifest) = directory.read("Cargo.toml").map(|text| TomlDocument::parse(&text)) else {
             return Vec::new();
         };
@@ -47,7 +47,7 @@ impl ServiceDetector for CargoDetector {
             } else {
                 format!("binary \"{name}\"")
             };
-            ServiceSuggestion::new(
+            AppSuggestion::new(
                 name,
                 &directory.path,
                 command_line,

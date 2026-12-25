@@ -1,5 +1,5 @@
 //! Starting an `appd` process of our own that outlives this command: the
-//! session that holds the Services `appd start` launched.
+//! session that holds the Apps `appd start` launched.
 
 use std::fs::OpenOptions;
 use std::path::Path;

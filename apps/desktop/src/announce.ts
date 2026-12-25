@@ -1,11 +1,10 @@
-import type { Id, ServiceState } from "./bindings";
+import type { AppRunState, Id } from "./bindings";
 import type { CoreView } from "./core";
-import { findService } from "./core";
+import { findApp } from "./core";
 import { isActive, spokenSummary } from "./status";
 
-// What a screen reader is told as Services settle (AGENTS.md,
-// Accessibility): Running, Exited, Failed and Stopped, not Starting or
-// Stopping, so a Start All isn't a stream of speech.
+// What a screen reader is told as Apps settle: Running, Exited, Failed and
+// Stopped, not Starting or Stopping, so a Start All isn't a stream of speech.
 
 export type Announcement = {
   text: string;
@@ -13,38 +12,34 @@ export type Announcement = {
   isUrgent: boolean;
 };
 
-/**
- * What changed between `previous` and `view`, worded for a screen reader:
- * "Web, Running", or "Shop, Worker, Failed, exit 1" when the Project isn't
- * `selectedProjectId`. Records the new states in `previous`.
- */
+/** What changed between `previous` and `view`, worded for a screen reader: "web, Running". */
 export function settledAnnouncements(
-  previous: Map<Id, ServiceState>,
+  previous: Map<Id, AppRunState>,
   view: CoreView,
-  selectedProjectId: Id | null,
 ): Announcement[] {
   const announcements: Announcement[] = [];
   for (const status of view.statuses.values()) {
-    const last = previous.get(status.serviceId) ?? "stopped";
-    previous.set(status.serviceId, status.state);
+    const last = previous.get(status.appId) ?? "stopped";
+    previous.set(status.appId, status.state);
     if (status.state === last || (isActive(status.state) && status.state !== "running")) continue;
-    const found = findService(view, status.serviceId);
+    const found = findApp(view, status.appId);
     if (!found) continue;
-    const service = found.project.services[found.index];
-    const subject = found.project.id === selectedProjectId ? service.key : `${found.project.name}, ${service.key}`;
-    announcements.push({ text: `${subject}, ${spokenSummary(status)}`, isUrgent: status.state === "failed" });
+    announcements.push({
+      text: `${found.app.key}, ${spokenSummary(status)}`,
+      isUrgent: status.state === "failed",
+    });
   }
   return announcements;
 }
 
-/** Each Service's state as of `view`, so what was already so isn't announced. */
-export function currentStates(view: CoreView): Map<Id, ServiceState> {
-  return new Map([...view.statuses.values()].map((status) => [status.serviceId, status.state]));
+/** Each App's state as of `view`, so what was already so isn't announced. */
+export function currentStates(view: CoreView): Map<Id, AppRunState> {
+  return new Map([...view.statuses.values()].map((status) => [status.appId, status.state]));
 }
 
 const spokenListeners = new Set<(announcement: Announcement) => void>();
 
-/** Tells a screen reader about the result of an action that changes no Service, e.g. importing a Project. */
+/** Tells a screen reader about the result of an action that changes no App. */
 export function announce(text: string, isUrgent = false) {
   spokenListeners.forEach((listener) => listener({ text, isUrgent }));
 }

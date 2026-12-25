@@ -1,6 +1,6 @@
-//! `Targets`: Projects on this machine run in this process, and Projects in a
-//! WSL distro through a core (here `remote::serve` over an in-memory
-//! pipe, on this machine), with real processes.
+//! `Targets`: Apps on this machine run in this process, and Apps in a WSL
+//! distro through a core (here `remote::serve` over an in-memory pipe, on
+//! this machine), with real processes.
 #![cfg(unix)]
 
 mod common;
@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 use common::{Fixture, PATIENCE, key, process_group_exists, test_options};
 use engine::remote::{self, Remote};
 use engine::{
-    AppdError, ExecutionTarget, Link, NewService, Origin, Project, ProjectLibrary, RunRegistry, ServiceChanges,
-    ServiceEvent, ServiceManager, ServiceState, Targets, VariableInput,
+    AppChanges, AppEvent, AppLibrary, AppManager, AppRunState, AppdError, ExecutionTarget, Link, NewApp, Origin,
+    RunRegistry, Targets, VariableInput,
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::task::JoinHandle;
@@ -26,10 +26,10 @@ fn distro(name: &str) -> ExecutionTarget {
 /// The app's library, its Targets, and the cores they started.
 struct Setup {
     fixture: Fixture,
-    library: Arc<ProjectLibrary>,
+    library: Arc<AppLibrary>,
     targets: Targets,
-    here: Project,
-    there: Project,
+    here: ExecutionTarget,
+    there: ExecutionTarget,
     /// How many times the distro's core was started.
     launches: Arc<AtomicUsize>,
     /// Each connection's pipe, to cut it as a crash of the core would.
@@ -43,9 +43,10 @@ fn distro_root(fixture: &Fixture) -> PathBuf {
 
 fn setup() -> Setup {
     let fixture = Fixture::new();
-    let library = Arc::new(ProjectLibrary::open(fixture.path()).unwrap());
-    let here = library.add_project(key("here"), vec![], Origin::MainWindow).unwrap();
-    let there = library.add_project_on(distro("Test"), key("there"), vec![], Origin::MainWindow).unwrap();
+    let library = Arc::new(AppLibrary::open(fixture.path()).unwrap());
+    std::fs::create_dir_all(fixture.path().join("work")).unwrap();
+    let here = ExecutionTarget::ThisMachine;
+    let there = distro("Test");
 
     let launches = Arc::new(AtomicUsize::new(0));
     let cables = Arc::new(Mutex::new(Vec::new()));
@@ -74,14 +75,15 @@ fn setup() -> Setup {
 }
 
 impl Setup {
-    fn add(&self, project: &Project, name: &str, command: &str, variables: Vec<VariableInput>) -> engine::Service {
-        let service = NewService::new(key(&name.to_lowercase()), command);
-        self.library.add_service(project.id, service, variables, vec![], Origin::MainWindow).unwrap()
+    fn add(&self, target: &ExecutionTarget, name: &str, command: &str, variables: Vec<VariableInput>) -> engine::App {
+        let mut app = NewApp::new(key(&name.to_lowercase()), command);
+        app.working_directory = self.fixture.path().join("work").to_string_lossy().into_owned();
+        self.library.add_app_on(target.clone(), app, variables, vec![], Origin::MainWindow).unwrap()
     }
 }
 
-async fn output_of(targets: &Targets, service_id: engine::Id, text: &str) {
-    let run_id = targets.status(service_id).run.unwrap().id;
+async fn output_of(targets: &Targets, app_id: engine::Id, text: &str) {
+    let run_id = targets.status(app_id).run.unwrap().id;
     let (lines, mut more) = targets.subscribe_to_run(run_id).await.unwrap();
     if !lines.iter().any(|line| line.text == text) {
         until(&mut more, |line| line.text == text).await;
@@ -101,8 +103,8 @@ async fn until<T>(receiver: &mut UnboundedReceiver<T>, condition: impl Fn(&T) ->
     .expect("waited too long")
 }
 
-fn reached(service_id: engine::Id, state: ServiceState) -> impl Fn(&ServiceEvent) -> bool {
-    move |event| matches!(event, ServiceEvent::ServiceStateChanged(status) if status.service_id == service_id && status.state == state)
+fn reached(app_id: engine::Id, state: AppRunState) -> impl Fn(&AppEvent) -> bool {
+    move |event| matches!(event, AppEvent::AppStateChanged(status) if status.app_id == app_id && status.state == state)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -118,18 +120,18 @@ async fn runs_each_project_where_it_belongs_and_merges_their_statuses() {
     let (_, mut events) = setup.targets.subscribe();
 
     setup.targets.start(local.id, None, Origin::MainWindow).await.unwrap();
-    until(&mut events, reached(local.id, ServiceState::Running)).await;
+    until(&mut events, reached(local.id, AppRunState::Running)).await;
     assert_eq!(setup.launches.load(Ordering::SeqCst), 0, "the distro is connected only once it is needed");
 
     setup.targets.start(distant.id, None, Origin::MainWindow).await.unwrap();
-    until(&mut events, reached(distant.id, ServiceState::Running)).await;
+    until(&mut events, reached(distant.id, AppRunState::Running)).await;
     assert_eq!(setup.launches.load(Ordering::SeqCst), 1);
     let (statuses, _) = setup.targets.subscribe();
-    assert_eq!(statuses[&local.id].state, ServiceState::Running);
-    assert_eq!(statuses[&distant.id].state, ServiceState::Running);
+    assert_eq!(statuses[&local.id].state, AppRunState::Running);
+    assert_eq!(statuses[&distant.id].state, AppRunState::Running);
 
-    // Both Services' logs, in one stream, from where each one runs.
-    let (buffered, _) = setup.targets.subscribe_to_services(HashSet::from([local.id, distant.id])).await.unwrap();
+    // Both Apps' logs, in one stream, from where each one runs.
+    let (buffered, _) = setup.targets.subscribe_to_apps(HashSet::from([local.id, distant.id])).await.unwrap();
     let texts: HashSet<&str> = buffered.iter().map(|line| line.line.text.as_str()).collect();
     assert!(texts.contains("here") && texts.contains("there s3cret"), "{texts:?}");
     let run_id = setup.targets.status(distant.id).run.unwrap().id;
@@ -144,42 +146,41 @@ async fn runs_each_project_where_it_belongs_and_merges_their_statuses() {
     assert!(listeners.iter().all(|(target, _)| *target == ExecutionTarget::ThisMachine || *target == distro("Test")));
 
     // Stats are measured where each Run is, the previous sample sent along.
-    for service_id in [local.id, distant.id] {
-        let first = setup.targets.run_stats(service_id, None).await.unwrap().expect("the Run is active");
-        assert_eq!(first.run_id, setup.targets.status(service_id).run.unwrap().id);
+    for app_id in [local.id, distant.id] {
+        let first = setup.targets.run_stats(app_id, None).await.unwrap().expect("the Run is active");
+        assert_eq!(first.run_id, setup.targets.status(app_id).run.unwrap().id);
         assert!(first.process_count >= 1 && first.memory_bytes > 0, "{first:?}");
-        let second = setup.targets.run_stats(service_id, Some(first)).await.unwrap().unwrap();
+        let second = setup.targets.run_stats(app_id, Some(first)).await.unwrap().unwrap();
         assert!(second.cpu_percent.is_some(), "{second:?}");
     }
 
     setup.targets.stop_every_run(Origin::MainWindow).await;
-    assert_eq!(setup.targets.status(local.id).state, ServiceState::Stopped);
-    assert_eq!(setup.targets.status(distant.id).state, ServiceState::Stopped);
+    assert_eq!(setup.targets.status(local.id).state, AppRunState::Stopped);
+    assert_eq!(setup.targets.status(distant.id).state, AppRunState::Stopped);
     assert_eq!(setup.targets.run_stats(distant.id, None).await.unwrap(), None);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_right_after_an_edit_runs_what_was_saved() {
     let setup = setup();
-    let service = setup.add(&setup.there, "Web", "echo v1; sleep 30", vec![]);
+    let app = setup.add(&setup.there, "Web", "echo v1; sleep 30", vec![]);
     let (_, mut events) = setup.targets.subscribe();
-    setup.targets.start(service.id, None, Origin::MainWindow).await.unwrap();
-    until(&mut events, reached(service.id, ServiceState::Running)).await;
+    setup.targets.start(app.id, None, Origin::MainWindow).await.unwrap();
+    until(&mut events, reached(app.id, AppRunState::Running)).await;
 
     // The change reaches the distro on its own: the Run needs a restart.
-    let changes = ServiceChanges { command_line: Some("echo v2; sleep 30".into()), ..Default::default() };
-    setup.library.edit_service(service.id, changes, Origin::MainWindow).unwrap();
-    until(&mut events, |event| matches!(event, ServiceEvent::ServiceStateChanged(status) if status.is_restart_needed))
-        .await;
-    setup.targets.restart(service.id, Origin::MainWindow).await.unwrap();
-    until(&mut events, reached(service.id, ServiceState::Running)).await;
+    let changes = AppChanges { command_line: Some("echo v2; sleep 30".into()), ..Default::default() };
+    setup.library.edit_app(app.id, changes, Origin::MainWindow).unwrap();
+    until(&mut events, |event| matches!(event, AppEvent::AppStateChanged(status) if status.is_restart_needed)).await;
+    setup.targets.restart(app.id, Origin::MainWindow).await.unwrap();
+    until(&mut events, reached(app.id, AppRunState::Running)).await;
 
     // Edited and started at once: the start waits for the Projects to arrive.
-    let changes = ServiceChanges { command_line: Some("echo v3; sleep 30".into()), ..Default::default() };
-    setup.library.edit_service(service.id, changes, Origin::MainWindow).unwrap();
+    let changes = AppChanges { command_line: Some("echo v3; sleep 30".into()), ..Default::default() };
+    setup.library.edit_app(app.id, changes, Origin::MainWindow).unwrap();
     // The restart's own status: the merged one may still hold the Run it ended
     // until the distro's events arrive.
-    let restarted = setup.targets.restart(service.id, Origin::MainWindow).await.unwrap();
+    let restarted = setup.targets.restart(app.id, Origin::MainWindow).await.unwrap();
     let run_id = restarted.run.unwrap().id;
     let (lines, mut more) = setup.targets.subscribe_to_run(run_id).await.unwrap();
     if !lines.iter().any(|line| line.text == "v3") {
@@ -196,17 +197,17 @@ async fn a_lost_distro_fails_its_runs_and_is_started_again_when_needed() {
     let (_, mut events) = setup.targets.subscribe();
     setup.targets.start(local.id, None, Origin::MainWindow).await.unwrap();
     setup.targets.start(distant.id, None, Origin::MainWindow).await.unwrap();
-    until(&mut events, reached(distant.id, ServiceState::Running)).await;
+    until(&mut events, reached(distant.id, AppRunState::Running)).await;
 
     // The core dies (wsl --shutdown, a crash).
     setup.cables.lock().unwrap()[0].abort();
-    let failed = until(&mut events, reached(distant.id, ServiceState::Failed)).await;
-    let ServiceEvent::ServiceStateChanged(failed) = failed else { unreachable!() };
+    let failed = until(&mut events, reached(distant.id, AppRunState::Failed)).await;
+    let AppEvent::AppStateChanged(failed) = failed else { unreachable!() };
     assert!(matches!(failed.run.unwrap().failure, Some(AppdError::TargetUnavailable(_))));
-    assert_ne!(setup.targets.status(local.id).state, ServiceState::Failed, "this machine's Runs are untouched");
+    assert_ne!(setup.targets.status(local.id).state, AppRunState::Failed, "this machine's Runs are untouched");
 
     setup.targets.start(distant.id, None, Origin::MainWindow).await.unwrap();
-    until(&mut events, reached(distant.id, ServiceState::Running)).await;
+    until(&mut events, reached(distant.id, AppRunState::Running)).await;
     assert_eq!(setup.launches.load(Ordering::SeqCst), 2);
     setup.targets.stop_every_run(Origin::MainWindow).await;
 }
@@ -214,38 +215,36 @@ async fn a_lost_distro_fails_its_runs_and_is_started_again_when_needed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_target_that_cannot_be_reached_says_why() {
     let setup = setup();
-    let changes = engine::ProjectChanges { execution_target: Some(distro("Gone")), ..Default::default() };
-    setup.library.edit_project(setup.there.id, changes, Origin::MainWindow).unwrap();
-    let service = setup.add(&setup.there, "Web", "sleep 30", vec![]);
+    let app = setup.add(&distro("Gone"), "Web", "sleep 30", vec![]);
     assert_eq!(
-        setup.targets.start(service.id, None, Origin::MainWindow).await,
+        setup.targets.start(app.id, None, Origin::MainWindow).await,
         Err(AppdError::TargetUnavailable("Gone isn't installed".into()))
     );
-    assert_eq!(setup.targets.status(service.id).state, ServiceState::Stopped);
+    assert_eq!(setup.targets.status(app.id).state, AppRunState::Stopped);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_distro_reports_orphans_of_an_earlier_session_as_it_connects() {
     let setup = setup();
-    let service = setup.add(&setup.there, "Web", "sleep 30", vec![]);
+    let app = setup.add(&setup.there, "Web", "sleep 30", vec![]);
     // An earlier core that ended without stopping its Run.
-    let earlier_library = Arc::new(ProjectLibrary::mirror());
-    earlier_library.replace_projects(setup.library.projects(), Origin::MainWindow);
+    let earlier_library = Arc::new(AppLibrary::mirror());
+    earlier_library.replace_library(setup.library.snapshot(), Origin::MainWindow);
     let root = distro_root(&setup.fixture);
-    let earlier = ServiceManager::new(
+    let earlier = AppManager::new(
         earlier_library.clone(),
         Arc::new(engine::LogStore::new(&root)),
         Arc::new(RunRegistry::new(&root)),
         test_options(),
     );
-    earlier.start(service.id, None, Origin::MainWindow).await.unwrap();
+    earlier.start(app.id, None, Origin::MainWindow).await.unwrap();
 
     let mut found = setup.targets.found_orphans();
-    setup.targets.scan_project(&setup.there).await.unwrap();
+    setup.targets.connect(&setup.there).await.unwrap();
     let found = tokio::time::timeout(PATIENCE, found.recv()).await.unwrap().unwrap();
     assert_eq!(found.target, distro("Test"));
     assert_eq!(found.orphans.len(), 1);
-    assert_eq!(found.orphans[0].service_id, service.id);
+    assert_eq!(found.orphans[0].app_id, app.id);
     let group = found.orphans[0].process_group_id;
     assert!(process_group_exists(group));
 
@@ -255,7 +254,7 @@ async fn a_distro_reports_orphans_of_an_earlier_session_as_it_connects() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_start_sends_the_secret_values_of_the_service_and_its_dependencies() {
+async fn a_start_sends_the_secret_values_of_the_app_and_its_dependencies() {
     let setup = setup();
     let db = setup.add(
         &setup.there,
@@ -269,24 +268,23 @@ async fn a_start_sends_the_secret_values_of_the_service_and_its_dependencies() {
         "echo \"api $API_TOKEN\"; sleep 30",
         vec![VariableInput::secret("API_TOKEN", "t0ken")],
     );
-    let changes = ServiceChanges { dependencies: Some(vec![db.id]), ..Default::default() };
-    setup.library.edit_service(api.id, changes, Origin::MainWindow).unwrap();
+    let changes = AppChanges { dependencies: Some(vec![db.id]), ..Default::default() };
+    setup.library.edit_app(api.id, changes, Origin::MainWindow).unwrap();
     let (_, mut events) = setup.targets.subscribe();
     setup.targets.connect(&distro("Test")).await.unwrap();
 
     setup.targets.start(api.id, None, Origin::MainWindow).await.unwrap();
-    until(&mut events, reached(api.id, ServiceState::Running)).await;
+    until(&mut events, reached(api.id, AppRunState::Running)).await;
     output_of(&setup.targets, db.id, "db hunter2").await;
     output_of(&setup.targets, api.id, "api t0ken").await;
 
     // The next start sends the edited value.
-    let changes =
-        ServiceChanges { variables: Some(vec![VariableInput::secret("API_TOKEN", "n3w")]), ..Default::default() };
-    setup.library.edit_service(api.id, changes, Origin::MainWindow).unwrap();
+    let changes = AppChanges { variables: Some(vec![VariableInput::secret("API_TOKEN", "n3w")]), ..Default::default() };
+    setup.library.edit_app(api.id, changes, Origin::MainWindow).unwrap();
     setup.targets.restart(api.id, Origin::MainWindow).await.unwrap();
-    until(&mut events, reached(api.id, ServiceState::Running)).await;
+    until(&mut events, reached(api.id, AppRunState::Running)).await;
     output_of(&setup.targets, api.id, "api n3w").await;
-    assert_eq!(setup.targets.status(db.id).state, ServiceState::Running);
+    assert_eq!(setup.targets.status(db.id).state, AppRunState::Running);
 
     setup.targets.stop_every_run(Origin::MainWindow).await;
 }

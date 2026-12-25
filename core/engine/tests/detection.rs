@@ -1,29 +1,26 @@
 //! Scanning against fixture folders. Each test writes a small Project folder, file by file, and checks the
-//! suggested Services. They expect the login shell's syntax on every
+//! suggested Apps. They expect the login shell's syntax on every
 //! platform; the Windows section checks cmd's.
 
-mod common;
-
-use common::{Fixture, key};
-use engine::{CommandSyntax, NewService, Origin, ProjectScanner, ServiceSuggestion, merge_suggestions};
+use engine::{AppScanner, AppSuggestion, CommandSyntax, NewApp};
 
 /// Writes `files` (relative path → contents) into a fresh Project folder and scans it.
-fn scan(files: &[(&str, &str)]) -> (tempfile::TempDir, Vec<ServiceSuggestion>) {
+fn scan(files: &[(&str, &str)]) -> (tempfile::TempDir, Vec<AppSuggestion>) {
     scan_for(files, CommandSyntax::Posix)
 }
 
-fn scan_for(files: &[(&str, &str)], syntax: CommandSyntax) -> (tempfile::TempDir, Vec<ServiceSuggestion>) {
+fn scan_for(files: &[(&str, &str)], syntax: CommandSyntax) -> (tempfile::TempDir, Vec<AppSuggestion>) {
     let root = tempfile::tempdir().unwrap();
     for (path, contents) in files {
         let path = root.path().join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, contents).unwrap();
     }
-    let suggestions = ProjectScanner::default().with_syntax(syntax).scan_folder(root.path().to_str().unwrap());
+    let suggestions = AppScanner::default().with_syntax(syntax).scan_folder(root.path().to_str().unwrap());
     (root, suggestions)
 }
 
-fn suggestions(files: &[(&str, &str)]) -> Vec<ServiceSuggestion> {
+fn suggestions(files: &[(&str, &str)]) -> Vec<AppSuggestion> {
     let (root, mut found) = scan(files);
     let base = root.path().to_string_lossy().into_owned();
     for suggestion in &mut found {
@@ -60,7 +57,7 @@ fn scripts(scripts: &[(&str, &str)]) -> String {
     package_json(None, scripts, "")
 }
 
-fn field<T>(suggestions: &[ServiceSuggestion], get: impl Fn(&ServiceSuggestion) -> T) -> Vec<T> {
+fn field<T>(suggestions: &[AppSuggestion], get: impl Fn(&AppSuggestion) -> T) -> Vec<T> {
     suggestions.iter().map(get).collect()
 }
 
@@ -87,85 +84,10 @@ fn dependency_build_and_hidden_folders_are_not_scanned() {
 #[test]
 fn suggested_keys_are_unique_across_detectors() {
     let found = suggestions(&[
-        ("compose.yaml", "services:\n  web:\n    image: nginx\n"),
         ("package.json", &package_json(Some("web"), &[("dev", "vite")], "")),
+        ("api/package.json", &package_json(Some("web"), &[("dev", "vite")], "")),
     ]);
     assert_eq!(field(&found, |s| s.key.to_string()), ["web", "web-2"]);
-}
-
-#[test]
-fn rescanning_a_project_hides_what_its_services_cover_and_avoids_their_keys() {
-    let (root, _) = scan(&[
-        ("package.json", &package_json(Some("web"), &[("dev", "vite"), ("build", "vite build")], "")),
-        ("compose.yaml", "services:\n  postgres:\n    image: postgres\n"),
-    ]);
-    let fixture = Fixture::new();
-    let folder = root.path().to_string_lossy().into_owned();
-    let mut postgres = NewService::new(key("postgres"), "docker compose up postgres");
-    postgres.working_directory = folder.clone();
-    let mut web = NewService::new(key("web"), "npm start");
-    web.working_directory = folder;
-    let project = fixture.library().add_project(key("web"), vec![postgres, web], Origin::MainWindow).unwrap();
-
-    let found = ProjectScanner::default().with_syntax(CommandSyntax::Posix).scan_project(&project);
-    assert_eq!(field(&found, |s| s.command_line.clone()), ["npm run dev -- --port $PORT", "npm run build"]);
-    assert_eq!(field(&found, |s| s.key.to_string()), ["web-2", "web-build"]);
-}
-
-const BACKEND_COMPOSE: &str = "services:\n  postgres:\n    image: postgres\n  temporal:\n    image: temporal\n  elasticmq:\n    image: elasticmq\n";
-
-fn rescan(services: Vec<NewService>) -> (Vec<ServiceSuggestion>, engine::Project, engine::Project) {
-    let (root, _) = scan(&[("compose.yaml", BACKEND_COMPOSE)]);
-    let fixture = Fixture::new();
-    let library = fixture.library();
-    let folder = root.path().to_string_lossy().into_owned();
-    let services = services
-        .into_iter()
-        .map(|mut service| {
-            if service.working_directory == std::env::current_dir().unwrap().to_string_lossy() {
-                service.working_directory = folder.clone();
-            }
-            service
-        })
-        .collect();
-    let project = library.add_project(key("backend"), services, Origin::MainWindow).unwrap();
-    let found = ProjectScanner::default().with_syntax(CommandSyntax::Posix).scan_project(&project);
-    let after = library.project(project.id).unwrap();
-    (found, project, after)
-}
-
-#[test]
-fn a_service_running_the_whole_compose_file_covers_every_compose_suggestion() {
-    let mut infra = NewService::new(key("containers"), "docker compose up");
-    infra.port = Some(5432);
-    let (found, before, after) = rescan(vec![infra]);
-    assert!(found.is_empty(), "{found:?}");
-    assert_eq!(before, after, "scanning never changes the Project");
-}
-
-#[test]
-fn a_service_running_some_compose_services_covers_them_and_the_whole_file() {
-    let (found, ..) = rescan(vec![NewService::new(key("db"), "docker compose up postgres temporal")]);
-    assert_eq!(field(&found, |s| s.command_line.clone()), ["docker compose up elasticmq"]);
-    assert!(!found[0].is_recommended);
-
-    let (found, ..) = rescan(vec![NewService::new(key("web"), "docker compose up postgres && echo")]);
-    assert_eq!(found[0].command_line, "docker compose up", "a command line it can't read covers nothing");
-    assert!(found[0].is_recommended);
-    assert_eq!(found.len(), 4);
-}
-
-#[test]
-fn a_compose_service_elsewhere_in_the_project_covers_nothing_here() {
-    let (root, _) = scan(&[("compose.yaml", BACKEND_COMPOSE)]);
-    let mut service = NewService::new(key("infra"), "echo not-compose");
-    service.working_directory = root.path().to_string_lossy().into_owned();
-    let fixture = Fixture::new();
-    let library = fixture.library();
-    let project = library.add_project(key("backend"), vec![service], Origin::MainWindow).unwrap();
-    let found = ProjectScanner::default().with_syntax(CommandSyntax::Posix).scan_project(&project);
-    assert_eq!(found.len(), 4);
-    assert_eq!(found[0].key.as_str(), "infra-2");
 }
 
 // MARK: Node
@@ -301,7 +223,7 @@ fn pnpm_workspace_packages_are_suggested_with_their_folders_and_the_roots_script
         ("examples/demo/package.json", &package_json(Some("demo"), &[("dev", "vite")], "")),
     ]);
 
-    let checked: Vec<&ServiceSuggestion> = found.iter().filter(|s| s.is_recommended).collect();
+    let checked: Vec<&AppSuggestion> = found.iter().filter(|s| s.is_recommended).collect();
     assert_eq!(checked.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(), ["docs", "web"]);
     assert_eq!(checked.iter().map(|s| s.working_directory.as_str()).collect::<Vec<_>>(), ["apps/docs", "apps/web"]);
     assert_eq!(
@@ -327,148 +249,14 @@ fn npm_and_yarn_workspaces_come_from_package_json_deeper_than_the_scan_depth() {
     let found = suggestions(&[
         (
             "package.json",
-            &package_json(
-                None,
-                &[("dev", "lerna run dev")],
-                "  \"workspaces\": { \"packages\": [\"services/*/app\"] },\n",
-            ),
+            &package_json(None, &[("dev", "lerna run dev")], "  \"workspaces\": { \"packages\": [\"apps/*/app\"] },\n"),
         ),
         ("yarn.lock", ""),
-        ("services/billing/app/package.json", &package_json(Some("billing"), &[("start", "node index.js")], "")),
+        ("apps/billing/app/package.json", &package_json(Some("billing"), &[("start", "node index.js")], "")),
     ]);
     let billing = found.iter().find(|s| s.is_recommended).unwrap();
-    assert_eq!(billing.working_directory, "services/billing/app");
+    assert_eq!(billing.working_directory, "apps/billing/app");
     assert_eq!(billing.command_line, "yarn run start");
-}
-
-// MARK: Compose
-
-#[test]
-fn each_compose_service_runs_in_the_foreground_with_its_published_port() {
-    let found = suggestions(&[(
-        "compose.yaml",
-        r#"# local infrastructure
-name: acme
-services:
-  postgres:
-    image: postgres:16 # pinned
-    ports:
-      - "5432:5432"
-    environment:
-      POSTGRES_PASSWORD: postgres
-  redis:
-    image: "redis:7"
-    ports: ["127.0.0.1:6379:6379/tcp"]
-  mail:
-    image: axllent/mailpit
-    ports:
-    - target: 8025
-      published: "8025"
-    - 1025:1025
-  api:
-    build: ./api
-    ports:
-      - "${API_PORT:-8000}:8000"
-  worker:
-    build: ./worker
-    ports:
-      - "9000"
-volumes:
-  data: {}"#,
-    )]);
-
-    let each = &found[1..];
-    assert_eq!(field(each, |s| s.key.to_string()), ["postgres", "redis", "mail", "api", "worker"]);
-    assert_eq!(field(each, |s| s.port), [Some(5432), Some(6379), Some(8025), Some(8000), None]);
-    assert_eq!(each[0].command_line, "docker compose up postgres");
-    assert_eq!(each[0].working_directory, ".");
-    assert_eq!(each[0].detail, "Compose service · postgres:16");
-    assert_eq!(each[0].compose_services, ["postgres"]);
-    assert!(found.iter().all(|s| s.found_in == "compose.yaml"));
-}
-
-#[test]
-fn a_compose_file_with_several_services_is_suggested_as_one_infra_service() {
-    let found = suggestions(&[
-        (
-            "compose.yaml",
-            "services:\n  postgres:\n    image: postgres\n    ports: [\"5432:5432\"]\n  temporal:\n    image: temporalio/auto-setup\n  elasticmq:\n    image: softwaremill/elasticmq\n",
-        ),
-        ("backend/compose.yaml", "services:\n  a:\n    image: a\n  b:\n    image: b\n"),
-    ]);
-
-    let checked: Vec<&ServiceSuggestion> = found.iter().filter(|s| s.is_recommended).collect();
-    assert_eq!(field(&found, |s| s.key.to_string())[..4], ["infra", "postgres", "temporal", "elasticmq"]);
-    let infra = checked[0];
-    assert_eq!((infra.name.as_str(), infra.command_line.as_str()), ("Infra", "docker compose up"));
-    assert_eq!(infra.compose_services, ["postgres", "temporal", "elasticmq"]);
-    assert_eq!(infra.detail, "Compose file · 3 services");
-    // Only postgres publishes a port, so Infra is up once postgres is.
-    assert_eq!(infra.port, Some(5432));
-
-    let backend = checked[1];
-    assert_eq!((backend.name.as_str(), backend.key.as_str()), ("Infra (backend)", "infra-backend"));
-    assert_eq!((backend.working_directory.as_str(), backend.port), ("backend", None));
-    assert_eq!(checked.len(), 2, "one Service per Compose service is folded away");
-}
-
-fn suggestion(name: &str, command_line: &str, port: Option<u16>) -> ServiceSuggestion {
-    let mut found = suggestions(&[("package.json", &scripts(&[("dev", "vite")]))]).remove(0);
-    found.name = name.into();
-    found.command_line = command_line.into();
-    found.port = port;
-    found.found_in = "compose.yaml".into();
-    found
-}
-
-#[test]
-fn merging_compose_suggestions_runs_their_compose_services_together() {
-    let postgres = suggestion("postgres", "docker compose up postgres", Some(5432));
-    let temporal = suggestion("temporal", "docker compose up temporal", Some(7233));
-    let ui = suggestion("temporal-ui", "docker compose up temporal-ui", None);
-
-    let merged = merge_suggestions(&[postgres.clone(), temporal.clone(), ui.clone(), postgres.clone()]).unwrap();
-    assert_eq!((merged.name.as_str(), merged.key.as_str()), ("Infra", "infra"));
-    assert_eq!(merged.command_line, "docker compose up postgres temporal temporal-ui");
-    assert_eq!(merged.compose_services, ["postgres", "temporal", "temporal-ui"]);
-    assert_eq!(merged.found_in, "compose.yaml");
-    assert!(merged.is_recommended);
-    // Two of them have a Port: no single one says when all are up.
-    assert_eq!(merged.port, None);
-
-    let one_port = merge_suggestions(&[ui.clone(), postgres.clone()]).unwrap();
-    assert_eq!(one_port.port, Some(5432));
-
-    let mut whole = suggestion("Infra", "docker compose up", None);
-    whole.compose_services = vec!["postgres".into(), "temporal".into()];
-    assert_eq!(merge_suggestions(&[whole, ui]).unwrap().command_line, "docker compose up");
-    assert_eq!(merge_suggestions(&[]), None);
-    assert_eq!(merge_suggestions(std::slice::from_ref(&postgres)), Some(postgres));
-}
-
-#[test]
-fn merging_other_suggestions_keeps_the_first_command_line_to_edit() {
-    let api = suggestion("api", "uv run uvicorn app.main:app --port $PORT", Some(8000));
-    let worker = suggestion("worker", "uv run worker", None);
-    let mut elsewhere = suggestion("db", "docker compose up db", None);
-    elsewhere.working_directory = "infra".into();
-
-    let merged = merge_suggestions(&[api.clone(), worker, elsewhere]).unwrap();
-    assert_eq!((merged.name.as_str(), merged.command_line.as_str()), ("api", api.command_line.as_str()));
-    assert_eq!(merged.detail, "Merged · api, worker, db");
-    assert_eq!(merged.port, Some(8000));
-    assert!(merged.compose_services.is_empty());
-}
-
-#[test]
-fn only_the_compose_file_docker_would_pick_is_read() {
-    let found = suggestions(&[
-        ("infra/docker-compose.yml", "services:\n  old:\n    image: a\n"),
-        ("infra/compose.yml", "services:\n  db:\n    image: postgres\n"),
-    ]);
-    assert_eq!(field(&found, |s| s.name.clone()), ["db"]);
-    assert_eq!(found[0].working_directory, "infra");
-    assert_eq!(found[0].found_in, "infra/compose.yml");
 }
 
 // MARK: Python
@@ -546,7 +334,7 @@ fn python_files_without_a_project_file_are_ignored() {
 
 // MARK: Windows (cmd.exe)
 
-fn windows_suggestions(files: &[(&str, &str)]) -> Vec<ServiceSuggestion> {
+fn windows_suggestions(files: &[(&str, &str)]) -> Vec<AppSuggestion> {
     scan_for(files, CommandSyntax::Cmd).1
 }
 
@@ -614,10 +402,10 @@ fn a_cargo_library_or_virtual_workspace_root_gets_nothing_its_members_do() {
 
 // MARK: Acceptance
 
-/// A typical Project: a pnpm monorepo with a Vite web app, a FastAPI
-/// API managed by uv and Postgres in Compose.
+/// A typical Project: a pnpm monorepo with a Vite web app and a FastAPI
+/// API managed by uv.
 #[test]
-fn a_pnpm_fastapi_compose_monorepo_yields_ready_to_start_suggestions() {
+fn a_pnpm_fastapi_monorepo_yields_ready_to_start_suggestions() {
     let found = suggestions(&[
         (
             "package.json",
@@ -625,7 +413,6 @@ fn a_pnpm_fastapi_compose_monorepo_yields_ready_to_start_suggestions() {
         ),
         ("pnpm-workspace.yaml", "packages:\n  - apps/*\n"),
         ("pnpm-lock.yaml", ""),
-        ("compose.yaml", "services:\n  postgres:\n    image: postgres:16\n    ports:\n      - 5432:5432\n"),
         ("apps/web/package.json", &package_json(Some("@acme/web"), &[("dev", "vite"), ("build", "vite build")], "")),
         ("apps/api/pyproject.toml", "[project]\nname = \"api\"\nrequires-python = \">=3.12\"\n"),
         ("apps/api/uv.lock", ""),
@@ -645,7 +432,6 @@ fn a_pnpm_fastapi_compose_monorepo_yields_ready_to_start_suggestions() {
         })
         .collect();
     let expected = [
-        ["postgres", ".", "docker compose up postgres", "5432"],
         ["api", "apps/api", "uv run uvicorn app.main:app --reload --port $PORT", "8000"],
         ["web", "apps/web", "pnpm run dev --port $PORT", "5173"],
     ];
@@ -653,8 +439,8 @@ fn a_pnpm_fastapi_compose_monorepo_yields_ready_to_start_suggestions() {
 }
 
 #[test]
-fn a_suggestion_becomes_a_new_service_with_its_port() {
-    let found = suggestions(&[("compose.yaml", "services:\n  db:\n    image: postgres\n    ports: [\"5432:5432\"]\n")]);
-    let new = NewService::from(found[0].clone());
-    assert_eq!((new.key.as_str(), new.port), ("db", Some(5432)));
+fn a_suggestion_becomes_a_new_app_with_its_port() {
+    let found = suggestions(&[("package.json", &package_json(Some("web"), &[("dev", "vite")], ""))]);
+    let new = NewApp::from(found[0].clone());
+    assert_eq!((new.key.as_str(), new.port), ("web", Some(5173)));
 }

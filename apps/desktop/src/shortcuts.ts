@@ -1,8 +1,8 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useRef } from "react";
 import { restart, start, startAll, stop, stopAll } from "./actions";
-import { commands, type Project } from "./bindings";
-import { type CoreView, serviceStatus } from "./core";
+import { commands, type App } from "./bindings";
+import { type CoreView, appStatus } from "./core";
 import {
   columnOf,
   focusColumn,
@@ -15,34 +15,22 @@ import {
   trackBadgeModifiers,
 } from "./keyboard";
 import type { Navigator } from "./palette";
-import type { ServiceSelection } from "./selection";
+import type { AppSelection } from "./selection";
 import { isStoppable } from "./status";
 import { currentUi, setPaletteOpen, showAlert, showSheet } from "./ui";
 
 export type ShortcutContext = {
-  /** This computer's Projects, which Ctrl+1–9 select. */
   view: CoreView;
-  /** The selected Project; none while Ports is shown. */
-  selected: Project | undefined;
-  selection: ServiceSelection;
-  setSelection: (selection: ServiceSelection) => void;
+  selection: AppSelection;
+  setSelection: (selection: AppSelection) => void;
   navigator: Navigator;
 };
 
 /**
- * The main window's keyboard:
- *
- * - Ctrl+K the palette, Ctrl+0 Ports, Ctrl+1–9 Projects, Ctrl+Alt+1–9 the
- *   selected Project's Services, Ctrl+[ / Ctrl+] the previous / next row.
- * - Ctrl+R starts (or restarts) the selected Service, Ctrl+. stops it;
- *   Ctrl+Shift+R / Ctrl+Shift+. Start / Stop All.
- * - Ctrl+N New Project, Ctrl+Shift+N New Service, Ctrl+/ Keyboard Shortcuts.
- * - Ctrl+W closes the window (Services keep running), Ctrl+Q quits; these
- *   work under sheets and alerts too.
- * - Across the columns (sidebar → Services → log): → (and ↩ in the sidebar)
- *   moves right, ← (and Escape in the log) moves left; ↑/↓ move through a list.
- *
- * Nothing else happens under a sheet or an alert, and keys typed into fields are left alone.
+ * The main window's keyboard: Ctrl+K palette, Ctrl+0 Ports, Ctrl+1…9 Apps,
+ * Ctrl+[ / Ctrl+] previous / next row, Ctrl+R start/restart, Ctrl+. stop,
+ * Ctrl+Shift+R / Ctrl+Shift+. Start/Stop All, Ctrl+N New App, Ctrl+/
+ * shortcuts, Ctrl+W close, Ctrl+Q quit; arrows move across the columns and a list.
  */
 export function useWindowShortcuts(context: ShortcutContext) {
   const latest = useRef(context);
@@ -81,66 +69,51 @@ export function useWindowShortcuts(context: ShortcutContext) {
   }, []);
 }
 
-/** Runs the shortcut the event is, if any. */
 function runShortcut(event: KeyboardEvent, context: ShortcutContext): boolean {
-  const { view, selected, selection, setSelection, navigator } = context;
+  const { view, selection, setSelection, navigator } = context;
   const is = (shortcut: Parameters<typeof isShortcut>[1]) => isShortcut(event, shortcut);
-  const service =
-    selection.kind === "service" ? selected?.services.find((service) => service.id === selection.serviceId) : undefined;
-  const state = service ? serviceStatus(view, service.id).state : null;
+  const app = selection.kind === "app" ? view.apps.find((a) => a.id === selection.appId) : undefined;
+  const state = app ? appStatus(view, app.id).state : null;
   const isLive = state === "starting" || state === "running";
 
   if (is(SHORTCUTS.palette)) setPaletteOpen(true);
   else if (is(SHORTCUTS.ports)) navigator.selectPorts();
   else if (is(SHORTCUTS.keyboardShortcuts)) showAlert({ kind: "keyboardShortcuts" });
-  else if (is(SHORTCUTS.newProject)) showSheet({ kind: "addProject" });
-  else if (is(SHORTCUTS.newService)) {
-    if (selected) showSheet({ kind: "addService", projectId: selected.id });
-  } else if (is(SHORTCUTS.startOrRestart)) {
-    if (service && state !== "stopping") void (isLive ? restart(service.id) : start(service.id, null));
+  else if (is(SHORTCUTS.newApp)) showSheet({ kind: "addApp" });
+  else if (is(SHORTCUTS.startOrRestart)) {
+    if (app && state !== "stopping") void (isLive ? restart(app.id) : start(app.id, null));
   } else if (is(SHORTCUTS.stop)) {
-    if (service && (isLive || state === "failed")) void stop(service.id);
+    if (app && (isLive || state === "failed")) void stop(app.id);
   } else if (is(SHORTCUTS.startAll)) {
-    if (selected && selected.services.length > 0) void startAll(selected.id);
+    if (view.apps.length > 0) void startAll();
   } else if (is(SHORTCUTS.stopAll)) {
-    const anyStoppable = selected?.services.some((service) => isStoppable(serviceStatus(view, service.id).state));
-    if (selected && anyStoppable) void stopAll(selected.id);
-  } else if (is(SHORTCUTS.previousService) || is(SHORTCUTS.nextService)) {
-    if (selected) setSelection(adjacentRow(selected, selection, is(SHORTCUTS.nextService) ? 1 : -1));
+    if (view.apps.some((a) => isStoppable(appStatus(view, a.id).state))) void stopAll();
+  } else if (is(SHORTCUTS.previousApp) || is(SHORTCUTS.nextApp)) {
+    if (selection.kind === "app") {
+      setSelection(adjacentRow(view.apps, selection, is(SHORTCUTS.nextApp) ? 1 : -1));
+    }
   } else {
     const digit = /^Digit([1-9])$/.exec(event.code);
-    if (!digit || event.shiftKey) return false;
-    const index = Number(digit[1]) - 1;
-    if (event.altKey) {
-      const target = selected?.services[index];
-      if (selected && target) navigator.selectService(selected.id, target.id);
-    } else {
-      const target = view.projects[index];
-      if (target) navigator.selectProject(target.id);
-    }
+    if (!digit || event.shiftKey || event.altKey) return false;
+    const target = view.apps[Number(digit[1]) - 1];
+    if (target) navigator.selectApp(target.id);
   }
-  // A shortcut of the app's, even when there was nothing to do: not the webview's (Ctrl+R reloads).
   return true;
 }
 
-/**
- * The row `offset` rows away in the Project's list ("All services", then its
- * Services), stopping at either end. With none selected, steps in from the
- * first or last.
- */
-export function adjacentRow(project: Project, selection: ServiceSelection, offset: number): ServiceSelection {
-  const rows: Exclude<ServiceSelection, { kind: "none" }>[] = [
+/** The row `offset` rows away in the Apps list ("All apps", then each App), stopping at either end. */
+export function adjacentRow(apps: App[], selection: AppSelection, offset: number): AppSelection {
+  const rows: Exclude<AppSelection, { kind: "none" }>[] = [
     { kind: "all" },
-    ...project.services.map((service) => ({ kind: "service", serviceId: service.id }) as const),
+    ...apps.map((app) => ({ kind: "app", appId: app.id }) as const),
   ];
   const current = rows.findIndex((row) =>
-    row.kind === "all" ? selection.kind === "all" : selection.kind === "service" && selection.serviceId === row.serviceId,
+    row.kind === "all" ? selection.kind === "all" : selection.kind === "app" && selection.appId === row.appId,
   );
   if (current < 0) return offset > 0 ? rows[0] : rows[rows.length - 1];
   return rows[Math.min(Math.max(current + offset, 0), rows.length - 1)];
 }
 
-/** Arrow keys, ↩ and Escape across and within the columns. */
 function navigate(event: KeyboardEvent): boolean {
   if (event.altKey || event.shiftKey || event.metaKey || event.ctrlKey) return false;
   const focused = document.activeElement;

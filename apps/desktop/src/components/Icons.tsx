@@ -108,7 +108,7 @@ export const ArrowUpRightIcon = (props: Props) => (
   </Icon>
 );
 
-/** `gauge.medium`: a running Service's CPU and memory. */
+/** `gauge.medium`: a running App's CPU and memory. */
 export const GaugeIcon = (props: Props) => (
   <Icon {...props}>
     <path d="M2.3 11.5a6.3 6.3 0 1 1 11.4 0" />
@@ -117,7 +117,7 @@ export const GaugeIcon = (props: Props) => (
   </Icon>
 );
 
-/** `folder`: no Projects. */
+/** `folder`: no Apps. */
 export const FolderIcon = (props: Props) => (
   <Icon {...props} strokeWidth={1.1}>
     <path d="M1.8 4.2c0-.7.5-1.2 1.2-1.2h3.2l1.4 1.5h5.4c.7 0 1.2.5 1.2 1.2v6.6c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2Z" />
@@ -140,14 +140,14 @@ export const ArrowUpIcon = (props: Props) => (
   </Icon>
 );
 
-/** `text.alignleft`: no Service selected. */
+/** `text.alignleft`: no App selected. */
 export const LinesIcon = (props: Props) => (
   <Icon {...props} strokeWidth={1.1}>
     <path d="M2.5 3.5h11M2.5 6.5h7.5M2.5 9.5h11M2.5 12.5h7.5" />
   </Icon>
 );
 
-/** `terminal`: no Services. */
+/** `terminal`: no Apps. */
 export const TerminalIcon = (props: Props) => (
   <Icon {...props} strokeWidth={1.1}>
     <rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.6" />
@@ -241,7 +241,7 @@ export const LayersIcon = (props: Props) => (
   </Icon>
 );
 
-/** `sparkle.magnifyingglass`: Detect Services. */
+/** `sparkle.magnifyingglass`: Detect Apps. */
 export const DetectIcon = (props: Props) => (
   <Icon {...props} strokeWidth={1.3}>
     <circle cx="6.8" cy="6.8" r="4.6" />
@@ -249,7 +249,7 @@ export const DetectIcon = (props: Props) => (
   </Icon>
 );
 
-/** `square.and.arrow.down`: Import Project. */
+/** `square.and.arrow.down`: Import Configuration. */
 export const ImportIcon = (props: Props) => (
   <Icon {...props} strokeWidth={1.3}>
     <path d="M5.5 5.5H4a1.2 1.2 0 0 0-1.2 1.2v6.1A1.2 1.2 0 0 0 4 14h8a1.2 1.2 0 0 0 1.2-1.2V6.7A1.2 1.2 0 0 0 12 5.5h-1.5M8 1.8v8M5.3 7.3 8 10l2.7-2.7" />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ServiceSuggestion } from "./bindings";
+import type { AppSuggestion } from "./bindings";
 import {
   directoryLabel,
   draftStartsAfter,
@@ -11,11 +11,7 @@ import {
   variableEdits,
 } from "./editors";
 
-function suggestion(
-  name: string,
-  isRecommended: boolean,
-  port: number | null = null,
-): ServiceSuggestion {
+function suggestion(name: string, isRecommended: boolean, port: number | null = null): AppSuggestion {
   return {
     name,
     key: name.toLowerCase(),
@@ -35,12 +31,7 @@ describe("editors", () => {
       secretNames: ["TOKEN"],
     });
     expect(
-      drafts.map(({ name, value, isSecret, isValueKnown }) => [
-        name,
-        value,
-        isSecret,
-        isValueKnown,
-      ]),
+      drafts.map(({ name, value, isSecret, isValueKnown }) => [name, value, isSecret, isValueKnown]),
     ).toEqual([
       ["API", "http://localhost", false, true],
       ["MODE", "dev", false, true],
@@ -49,10 +40,7 @@ describe("editors", () => {
   });
 
   it("keeps a Secret's value masked and drops empty rows", () => {
-    const [mode, a, b, c] = variableDrafts({
-      values: { MODE: "dev" },
-      secretNames: ["A", "B", "C"],
-    });
+    const [mode, a, b, c] = variableDrafts({ values: { MODE: "dev" }, secretNames: ["A", "B", "C"] });
     const empty = { ...mode, id: -1, name: "", value: "" };
     const edits = variableEdits([
       mode,
@@ -70,33 +58,22 @@ describe("editors", () => {
   });
 
   it("checks the likely Suggestions and adds only the checked ones, as edited", () => {
-    const [dev, build] = suggestionDrafts([
-      suggestion("Dev", true, 5173),
-      suggestion("Build", false),
-    ]);
+    const [dev, build] = suggestionDrafts([suggestion("Dev", true, 5173), suggestion("Build", false)]);
     expect([dev.isChecked, build.isChecked]).toEqual([true, false]);
     expect(dev.port).toBe("5173");
-    expect(
-      suggestionEdits([{ ...dev, key: "web" }, build]),
-    ).toEqual([
-      {
-        key: "web",
-        workingDirectory: ".",
-        commandLine: "pnpm dev",
-        port: "5173",
-        dependencyKeys: [],
-      },
+    expect(suggestionEdits([{ ...dev, key: "web" }, build])).toEqual([
+      { key: "web", workingDirectory: ".", commandLine: "pnpm dev", port: "5173", dependencyKeys: [] },
     ]);
   });
 
-  it("saves Starts after as the Keys of the checked drafts only", () => {
+  it("saves Starts after as the Keys of the checked drafts only plus existing Apps", () => {
     const [api, infra, docs] = suggestionDrafts([
       suggestion("API", true),
       suggestion("Infra", true),
       suggestion("Docs", false),
     ]);
     const edits = suggestionEdits([
-      { ...api, startsAfter: [infra.id, docs.id], startsAfterServices: ["db"] },
+      { ...api, startsAfter: [infra.id, docs.id], startsAfterApps: ["db"] },
       { ...infra, key: "containers" },
       docs,
     ]);
@@ -124,25 +101,22 @@ describe("editors", () => {
   it("merges drafts into one where the first was, and splits it back", () => {
     const [api, postgres, temporal] = suggestionDrafts([
       suggestion("API", true),
-      { ...suggestion("postgres", false), composeServices: ["postgres"] },
-      { ...suggestion("temporal", false), composeServices: ["temporal"] },
+      suggestion("postgres", false),
+      suggestion("temporal", false),
     ]);
     const before = [
       { ...api, startsAfter: [postgres.id, temporal.id] },
-      { ...postgres, startsAfterServices: ["db"] },
+      { ...postgres, startsAfterApps: ["db"] },
       temporal,
     ];
-    const merged = {
-      ...suggestion("Infra", true),
-      commandLine: "docker compose up postgres temporal",
-    };
+    const merged = { ...suggestion("Infra", true), commandLine: "pnpm dev" };
     const after = mergingDrafts(before, [postgres.id, temporal.id], merged);
     expect(after.map((draft) => [draft.key, draft.isChecked])).toEqual([
       ["api", true],
       ["infra", true],
     ]);
     expect(after[0].startsAfter).toEqual([after[1].id]);
-    expect(after[1].startsAfterServices).toEqual(["db"]);
+    expect(after[1].startsAfterApps).toEqual(["db"]);
 
     const split = splittingDraft(after, after[1].id);
     expect(split.map((draft) => [draft.key, draft.isChecked])).toEqual([
@@ -151,38 +125,6 @@ describe("editors", () => {
       ["temporal", true],
     ]);
     expect(split[0].startsAfter).toEqual([postgres.id, temporal.id]);
-  });
-
-  it("splits a whole Compose file into the drafts for its containers", () => {
-    const [infra, postgres, temporal, api] = suggestionDrafts([
-      {
-        ...suggestion("Infra", true),
-        composeServices: ["postgres", "temporal"],
-        foundIn: "compose.yaml",
-      },
-      {
-        ...suggestion("postgres", false),
-        composeServices: ["postgres"],
-        foundIn: "compose.yaml",
-      },
-      {
-        ...suggestion("temporal", false),
-        composeServices: ["temporal"],
-        foundIn: "compose.yaml",
-      },
-      suggestion("API", true),
-    ]);
-    const split = splittingDraft(
-      [infra, postgres, temporal, { ...api, startsAfter: [infra.id] }],
-      infra.id,
-    );
-    expect(split.map((draft) => draft.isChecked)).toEqual([
-      false,
-      true,
-      true,
-      true,
-    ]);
-    expect(split[3].startsAfter).toEqual([postgres.id, temporal.id]);
   });
 
   it("shows working directories as full paths", () => {

@@ -1,8 +1,8 @@
-//! `appd up <project> [service…]`: runs Services in the foreground,
-//! printing their output, until Ctrl-C (or SIGTERM, or the terminal closing)
-//! stops them all, or until every one has ended on its own.
+//! `appd up [app…]`: runs Apps in the foreground, printing their output,
+//! until Ctrl-C (or SIGTERM, or the terminal closing) stops them all, or
+//! until every one has ended on its own.
 //!
-//! The Services run in this process's own ServiceManager, so they start in
+//! The Apps run in this process's own AppManager, so they start in
 //! dependency order, move off a taken Port, and stop SIGINT → SIGTERM →
 //! SIGKILL exactly as they do in the app.
 
@@ -13,8 +13,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine::{
-    Id, LogStore, Origin, Project, ProjectLibrary, RunRegistry, ServiceEvent, ServiceManager, ServiceManagerOptions,
-    ServiceOutputLine, ServiceState, ServiceStatus, default_storage_root,
+    AppEvent, AppLibrary, AppManager, AppManagerOptions, AppOutputLine, AppRunState, AppStatus, Id, LogStore, Origin,
+    RunRegistry, default_storage_root,
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::task::JoinSet;
@@ -28,31 +28,30 @@ use crate::terminal::Terminal;
 /// Only a process that left the Run's process group can hold it up.
 const OUTPUT_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 
-pub fn run(library: ProjectLibrary, query: &str, queries: &[String], terminal: &Terminal) -> Result<ExitCode, String> {
-    let project = resolve::project(&library.projects(), query)?;
+pub fn run(library: AppLibrary, queries: &[String], terminal: &Terminal) -> Result<ExitCode, String> {
+    let apps = library.apps();
     let mut requested: Vec<Id> = Vec::new();
     for query in queries {
-        let service = resolve::service(&project, query)?;
-        if !requested.contains(&service.id) {
-            requested.push(service.id);
+        let app = resolve::app(&apps, query)?;
+        if !requested.contains(&app.id) {
+            requested.push(app.id);
         }
     }
-    let starting = if requested.is_empty() {
-        let included: Vec<Id> =
-            project.services.iter().filter(|service| !service.is_excluded_from_start_all).map(|s| s.id).collect();
-        with_dependencies(&project, included)
+    let included: Vec<Id> = if requested.is_empty() {
+        apps.iter().filter(|app| !app.is_excluded_from_start_all).map(|app| app.id).collect()
     } else {
-        with_dependencies(&project, requested.clone())
+        requested.clone()
     };
+    let starting = with_dependencies(&library, included);
     if starting.is_empty() {
-        return Err(format!("{} has no Services to start.", project.name));
+        return Err(if apps.is_empty() { "No Apps yet. Add one in appd.".into() } else { "No Apps to start.".into() });
     }
 
     let storage_root = default_storage_root();
     let registry = Arc::new(RunRegistry::new(&storage_root));
-    // Running a Service twice would only fight over its Port and its files.
-    if let Some(run) = crate::status::live_runs(&storage_root).iter().find(|run| starting.contains(&run.service_id)) {
-        let key = project.service(run.service_id).map(|service| service.key.to_string()).unwrap_or_default();
+    // Running an App twice would only fight over its Port and its files.
+    if let Some(run) = crate::status::live_runs(&storage_root).iter().find(|run| starting.contains(&run.app_id)) {
+        let key = apps.iter().find(|app| app.id == run.app_id).map(|app| app.key.to_string()).unwrap_or_default();
         return Err(format!(
             "{key} is already running (pid {}) in another appd session. Stop it there first.",
             run.process_group_id
@@ -60,31 +59,31 @@ pub fn run(library: ProjectLibrary, query: &str, queries: &[String], terminal: &
     }
 
     let names: Vec<String> =
-        starting.iter().filter_map(|id| project.service(*id)).map(|service| service.key.to_string()).collect();
-    terminal.error(&format!("Starting {}: {}. Ctrl-C stops them.", project.name, names.join(", ")));
+        starting.iter().filter_map(|id| apps.iter().find(|app| app.id == *id)).map(|app| app.key.to_string()).collect();
+    terminal.error(&format!("Starting {}. Ctrl-C stops them.", names.join(", ")));
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|error| format!("Couldn't start: {error}"))?;
     let logs = Arc::new(LogStore::new(&storage_root));
+    let library = Arc::new(library);
     runtime.block_on(async move {
-        let manager = ServiceManager::new(Arc::new(library), logs.clone(), registry, ServiceManagerOptions::default());
-        let mut session = Session::new(terminal, &project, &manager, &logs);
+        let manager = AppManager::new(library.clone(), logs.clone(), registry, AppManagerOptions::default());
+        let mut session = Session::new(terminal, &library, &manager, &logs);
         let mut signals = Signals::new().map_err(|error| format!("Couldn't watch for Ctrl-C: {error}"))?;
 
         let start = {
             let manager = manager.clone();
-            let project_id = project.id;
             tokio::spawn(async move {
                 if requested.is_empty() {
-                    let _ = manager.start_all(project_id, Origin::Cli).await;
+                    let _ = manager.start_all(Origin::Cli).await;
                     return;
                 }
                 let mut starts = JoinSet::new();
-                for service_id in requested {
+                for app_id in requested {
                     let manager = manager.clone();
-                    starts.spawn(async move { manager.start(service_id, None, Origin::Cli).await });
+                    starts.spawn(async move { manager.start(app_id, None, Origin::Cli).await });
                 }
                 starts.join_all().await;
             })
@@ -98,7 +97,7 @@ pub fn run(library: ProjectLibrary, query: &str, queries: &[String], terminal: &
                     _ = async {
                         let _ = start.as_mut().unwrap().await;
                         start = None;
-                        wait_until_nothing_is_active(&manager, &project).await;
+                        wait_until_nothing_is_active(&manager, &library).await;
                     } => true,
                 }
             })
@@ -123,53 +122,44 @@ pub fn run(library: ProjectLibrary, query: &str, queries: &[String], terminal: &
     })
 }
 
-/// `service_ids` and every Service they depend on, directly or not, in
+/// `app_ids` and every App they depend on, directly or not, in
 /// dependency order.
-pub(crate) fn with_dependencies(project: &Project, mut service_ids: Vec<Id>) -> Vec<Id> {
-    let mut index = 0;
-    while index < service_ids.len() {
-        if let Some(service) = project.service(service_ids[index]) {
-            for dependency in &service.dependencies {
-                if !service_ids.contains(dependency) {
-                    service_ids.push(*dependency);
-                }
-            }
-        }
-        index += 1;
-    }
-    project.dependency_order(&service_ids)
+pub(crate) fn with_dependencies(library: &AppLibrary, app_ids: Vec<Id>) -> Vec<Id> {
+    let included: Vec<Id> = library.with_dependencies(&app_ids).into_iter().collect();
+    library.dependency_order(&included)
 }
 
-async fn wait_until_nothing_is_active(manager: &ServiceManager, project: &Project) {
-    while project.services.iter().any(|service| manager.status(service.id).state.is_active()) {
+async fn wait_until_nothing_is_active(manager: &AppManager, library: &AppLibrary) {
+    while library.apps().iter().any(|app| manager.status(app.id).state.is_active()) {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
-/// Prints the Project's output and state changes while `up` runs.
+/// Prints the Apps' output and state changes while `up` runs.
 struct Session<'a> {
     terminal: &'a Terminal,
-    project: &'a Project,
+    library: &'a AppLibrary,
     logs: &'a LogStore,
     width: usize,
-    output: UnboundedReceiver<ServiceOutputLine>,
-    events: UnboundedReceiver<ServiceEvent>,
-    /// The last note about each Service, so none is printed twice in a row.
+    output: UnboundedReceiver<AppOutputLine>,
+    events: UnboundedReceiver<AppEvent>,
+    /// The last note about each App, so none is printed twice in a row.
     notes: HashMap<Id, Option<String>>,
     runs: Vec<Id>,
     has_failure: bool,
 }
 
 impl<'a> Session<'a> {
-    fn new(terminal: &'a Terminal, project: &'a Project, manager: &ServiceManager, logs: &'a LogStore) -> Session<'a> {
-        let service_ids: HashSet<Id> = project.services.iter().map(|service| service.id).collect();
-        let (_, output) = logs.subscribe_to_services(service_ids);
+    fn new(terminal: &'a Terminal, library: &'a AppLibrary, manager: &AppManager, logs: &'a LogStore) -> Session<'a> {
+        let apps = library.apps();
+        let app_ids: HashSet<Id> = apps.iter().map(|app| app.id).collect();
+        let (_, output) = logs.subscribe_to_apps(app_ids);
         let (_, events) = manager.subscribe();
         Session {
             terminal,
-            project,
+            library,
             logs,
-            width: prefix_width(&project.services),
+            width: prefix_width(&apps),
             output,
             events,
             notes: HashMap::new(),
@@ -211,60 +201,59 @@ impl<'a> Session<'a> {
         }
     }
 
-    fn prefix(&self, service_id: Id, separator: &str) -> String {
-        let key = self.project.service(service_id).map(|service| service.key.as_str()).unwrap_or("?");
+    fn prefix(&self, app_id: Id, separator: &str) -> String {
+        let key = self.library.app(app_id).map(|app| app.key.to_string()).unwrap_or_else(|_| "?".into());
         format!("{key:<width$} {separator}", width = self.width)
     }
 
-    fn print_output(&self, line: &ServiceOutputLine) {
+    fn print_output(&self, line: &AppOutputLine) {
         let text = self.terminal.output(&line.line.text);
         let text = if line.line.channel == engine::OutputChannel::Appd { self.terminal.dim(&text) } else { text };
-        self.terminal.print(&format!("{} {text}", self.terminal.dim(&self.prefix(line.service_id, "|"))));
+        self.terminal.print(&format!("{} {text}", self.terminal.dim(&self.prefix(line.app_id, "|"))));
     }
 
-    fn report(&mut self, event: ServiceEvent) {
+    fn report(&mut self, event: AppEvent) {
         match event {
-            ServiceEvent::RunStarted(run) => self.runs.push(run.id),
-            ServiceEvent::RunEnded(_) => {}
-            ServiceEvent::ServiceStateChanged(status) => {
+            AppEvent::RunStarted(run) => self.runs.push(run.id),
+            AppEvent::RunEnded(_) => {}
+            AppEvent::AppStateChanged(status) => {
                 // The same state is announced again when its details change
                 // (the Dependencies still awaited, a restart becoming needed).
                 let note = self.note(&status);
-                if self.notes.insert(status.service_id, note.clone()) == Some(note.clone()) {
+                if self.notes.insert(status.app_id, note.clone()) == Some(note.clone()) {
                     return;
                 }
                 if let Some(note) = note {
-                    let prefix = self.terminal.bold(&self.prefix(status.service_id, "▸"));
+                    let prefix = self.terminal.bold(&self.prefix(status.app_id, "▸"));
                     self.terminal.print(&format!("{prefix} {note}"));
                 }
             }
         }
     }
 
-    /// What to say about a Service entering its state, if anything. Exits
+    /// What to say about an App entering its state, if anything. Exits
     /// need nothing: the Run's log already says how it ended.
-    fn note(&mut self, status: &ServiceStatus) -> Option<String> {
-        let service = self.project.service(status.service_id)?;
+    fn note(&mut self, status: &AppStatus) -> Option<String> {
+        self.library.app(status.app_id).ok()?;
         match status.state {
-            ServiceState::Starting if !status.awaited_dependencies.is_empty() => {
+            AppRunState::Starting if !status.awaited_dependencies.is_empty() => {
                 let keys: Vec<String> = status
                     .awaited_dependencies
                     .iter()
-                    .filter_map(|id| self.project.service(*id))
+                    .filter_map(|id| self.library.app(*id).ok())
                     .map(|dependency| dependency.key.to_string())
                     .collect();
                 Some(format!("waiting for {}", keys.join(", ")))
             }
-            ServiceState::Running => {
+            AppRunState::Running => {
                 let run = status.run.as_ref();
                 let moved = run
                     .and_then(|run| Some((run.port?, run.port_change.as_ref()?)))
                     .map(|(port, change)| format!(" on port {port} instead of {}", change.configured_port))
                     .unwrap_or_default();
-                let _ = service;
                 Some(format!("running{moved}"))
             }
-            ServiceState::Failed => {
+            AppRunState::Failed => {
                 self.has_failure = true;
                 let run = status.run.as_ref();
                 let reason = run

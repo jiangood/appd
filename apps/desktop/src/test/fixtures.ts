@@ -1,31 +1,41 @@
-import type { Project, Run, Service, ServiceState, StatusView } from "../bindings";
+import type { App, AppRunState, Run, StatusView } from "../bindings";
 
 let next = 0;
 const id = () => `00000000-0000-4000-8000-${String(++next).padStart(12, "0")}`;
 
-export function service(name: string, port: number | null = null): Service {
+export function app(key: string, port: number | null = null, changes: Partial<App> = {}): App {
   return {
     id: id(),
-    key: name,
+    key,
+    executionTarget: { kind: "thisMachine" },
+    sortOrder: 0,
     workingDirectory: "/tmp",
-    commandLine: `run ${name}`,
+    commandLine: `run ${key}`,
     environment: {},
+    secretNames: [],
+    dependencies: [],
+    isExcludedFromStartAll: false,
     port,
+    ...changes,
   };
 }
 
-export function project(name: string, sortOrder: number, services: Service[] = []): Project {
-  return { id: id(), name, sortOrder, services };
+export function status(appId: string, state: AppRunState, changes: Partial<StatusView> = {}): StatusView {
+  return {
+    appId,
+    state,
+    run: null,
+    awaitedDependencies: [],
+    isRestartNeeded: false,
+    failureMessage: null,
+    ...changes,
+  };
 }
 
-export function status(serviceId: string, state: ServiceState, changes: Partial<StatusView> = {}): StatusView {
-  return { serviceId, state, run: null, awaitedDependencies: [], isRestartNeeded: false, failureMessage: null, ...changes };
-}
-
-export function run(serviceId: string, changes: Partial<Run> = {}): Run {
+export function run(appId: string, changes: Partial<Run> = {}): Run {
   return {
     id: id(),
-    serviceId,
+    appId,
     origin: "mainWindow",
     startedAt: { secs_since_epoch: 1_000, nanos_since_epoch: 0 },
     endedAt: null,
@@ -40,4 +50,11 @@ export function run(serviceId: string, changes: Partial<Run> = {}): Run {
   };
 }
 
-
+export const emptyVariables = { values: {}, secretNames: [] };
+export const emptySnapshot = {
+  apps: [],
+  variables: emptyVariables,
+  profiles: [],
+  activeProfileID: null,
+  statuses: [],
+};

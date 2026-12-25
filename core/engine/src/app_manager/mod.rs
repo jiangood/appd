@@ -1,8 +1,8 @@
-//! Runs Services: owns each Service's state and its at most one active Run.
+//! Runs Apps: owns each App's state and its at most one active Run.
 //!
 //! Start, Stop and Restart are safe to call in any state and from anywhere:
-//! operations on one Service run one at a time, in call order, and each
-//! returns the Service's status once it has taken effect.
+//! operations on one App run one at a time, in call order, and each
+//! returns the App's status once it has taken effect.
 //!
 //! State lives behind a mutex that is only ever held for short synchronous
 //! sections, never across an `.await`, so state may change while an
@@ -23,22 +23,16 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
-pub use run::{PortChange, PortChangeReason, Run, ServiceEvent, ServiceState, ServiceStatus};
+pub use run::{AppEvent, AppRunState, AppStatus, PortChange, PortChangeReason, Run};
 
 use crate::listener::{self, Listener, ListenerKind, ListenerOwner};
 use crate::logs::LogStore;
 use crate::output::{OutputChannel, OutputLine};
-use crate::platform::{self, ProcessStartTime};
+use crate::platform::ProcessStartTime;
 use crate::process::{LaunchConfiguration, ProcessTree, ProcessTreeExit, RUN_BEFORE_FAILED, StopPolicy, Termination};
 use crate::run_registry::RunRegistry;
 use crate::run_stats::{self, RunStats};
-use crate::{AppdError, Id, Key, Origin, Project, ProjectLibrary, ProjectLibraryEvent, RunEnvironment, Service};
-
-/// What Docker's CLI prints when its daemon isn't running: older versions,
-/// then current ones (`failed to connect to the docker API at unix://…;
-/// check if the path is correct and if the daemon is running`).
-const DOCKER_DAEMON_ERROR_TEXTS: [&str; 2] =
-    ["Cannot connect to the Docker daemon", "failed to connect to the docker API"];
+use crate::{App, AppLibrary, AppLibraryEvent, AppdError, Id, Key, Origin, RunEnvironment};
 
 /// What `cmd.exe` prints to stderr for a command it can't find. `cmd /c`
 /// then exits with 1, so the message is the only sign: on an English Windows
@@ -46,11 +40,8 @@ const DOCKER_DAEMON_ERROR_TEXTS: [&str; 2] =
 const COMMAND_NOT_RECOGNIZED_TEXT: &str = "is not recognized as an internal or external command";
 
 /// The failure a Run's output line diagnoses, if any. `command_line` is the
-/// Service's, as launched.
+/// App's, as launched.
 fn diagnosis(line: &OutputLine, command_line: &str) -> Option<AppdError> {
-    if DOCKER_DAEMON_ERROR_TEXTS.iter().any(|text| line.text.contains(text)) {
-        return Some(AppdError::DockerDaemonUnavailable);
-    }
     diagnoses_missing_command(line, command_line).then_some(AppdError::CommandNotFound)
 }
 
@@ -75,9 +66,9 @@ fn diagnoses_missing_command(line: &OutputLine, command_line: &str) -> bool {
     !quoted.is_empty() && command_line.to_lowercase().starts_with(&quoted.to_lowercase())
 }
 
-/// How a ServiceManager runs Services.
+/// How a AppManager runs Apps.
 #[derive(Clone, Debug)]
-pub struct ServiceManagerOptions {
+pub struct AppManagerOptions {
     /// The environment every Run starts from (see `RunEnvironment`). On
     /// Windows, variables put on top of the user's environment, which is read
     /// fresh at every start (`RunEnvironment::base`).
@@ -92,9 +83,9 @@ pub struct ServiceManagerOptions {
     pub stop_policy: StopPolicy,
 }
 
-impl Default for ServiceManagerOptions {
+impl Default for AppManagerOptions {
     fn default() -> Self {
-        ServiceManagerOptions {
+        AppManagerOptions {
             base_environment: if cfg!(windows) { BTreeMap::new() } else { RunEnvironment::current() },
             grace_period: Duration::from_millis(1500),
             port_timeout: Duration::from_secs(30),
@@ -104,38 +95,38 @@ impl Default for ServiceManagerOptions {
     }
 }
 
-/// Runs Services. Cheap to clone; every clone is the same manager. Must be
+/// Runs Apps. Cheap to clone; every clone is the same manager. Must be
 /// created inside a multi-threaded tokio runtime.
 #[derive(Clone)]
-pub struct ServiceManager {
+pub struct AppManager {
     inner: Arc<Inner>,
 }
 
 struct Inner {
-    library: Arc<ProjectLibrary>,
+    library: Arc<AppLibrary>,
     logs: Arc<LogStore>,
     run_registry: Arc<RunRegistry>,
-    options: ServiceManagerOptions,
+    options: AppManagerOptions,
     state: Mutex<State>,
 }
 
 #[derive(Default)]
 struct State {
-    statuses: HashMap<Id, ServiceStatus>,
-    /// The process tree of each Service's active Run. It outlives the
-    /// Service's Starting/Running states while leftovers are being cleaned up.
+    statuses: HashMap<Id, AppStatus>,
+    /// The process tree of each App's active Run. It outlives the
+    /// App's Starting/Running states while leftovers are being cleaned up.
     trees: HashMap<Id, ProcessTree>,
-    /// The completion of each Service's last queued operation.
+    /// The completion of each App's last queued operation.
     operation_tails: HashMap<Id, oneshot::Receiver<()>>,
-    subscribers: Vec<mpsc::UnboundedSender<ServiceEvent>>,
-    /// Services that are Starting but still waiting for their Dependencies,
+    subscribers: Vec<mpsc::UnboundedSender<AppEvent>>,
+    /// Apps that are Starting but still waiting for their Dependencies,
     /// with a token identifying that start request.
     pending_starts: HashMap<Id, Id>,
-    /// Waiting for the next status update of a Service.
+    /// Waiting for the next status update of an App.
     update_waiters: HashMap<Id, Vec<oneshot::Sender<()>>>,
-    /// The port of each Service's active Run, from launch until its tree has ended.
+    /// The port of each App's active Run, from launch until its tree has ended.
     run_ports: HashMap<Id, u16>,
-    /// The launch configuration each Service's latest Run was started with,
+    /// The launch configuration each App's latest Run was started with,
     /// hashed (it includes Secret values, so it is never stored or sent).
     launch_fingerprints: HashMap<Id, u64>,
     /// Failures diagnosed from a Run's output (`diagnosis`), the first per Run.
@@ -151,13 +142,13 @@ enum DependencyOutcome {
 
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
-impl ServiceManager {
+impl AppManager {
     pub fn new(
-        library: Arc<ProjectLibrary>,
+        library: Arc<AppLibrary>,
         logs: Arc<LogStore>,
         run_registry: Arc<RunRegistry>,
-        options: ServiceManagerOptions,
-    ) -> ServiceManager {
+        options: AppManagerOptions,
+    ) -> AppManager {
         let mut events = library.events();
         let inner = Arc::new(Inner { library, logs, run_registry, options, state: Mutex::new(State::default()) });
         // Marks live Runs whose configuration changed. Weak, so the manager
@@ -166,26 +157,26 @@ impl ServiceManager {
         tokio::spawn(async move {
             while let Some(event) = events.recv().await {
                 let Some(inner) = weak.upgrade() else { return };
-                if let ProjectLibraryEvent::ProjectUpdated { project, .. } = event {
-                    inner.configuration_changed(&project).await;
+                if let AppLibraryEvent::AppUpdated { app, .. } = event {
+                    inner.configuration_changed(&app).await;
                 }
             }
         });
         // Daily scheduled restarts, while the manager lives.
         tokio::spawn(schedule::run(Arc::downgrade(&inner)));
-        ServiceManager { inner }
+        AppManager { inner }
     }
 
     // MARK: Observing
 
-    pub fn status(&self, service_id: Id) -> ServiceStatus {
-        self.inner.status(service_id)
+    pub fn status(&self, app_id: Id) -> AppStatus {
+        self.inner.status(app_id)
     }
 
-    /// The status of every Service that has run, plus a stream of every
+    /// The status of every App that has run, plus a stream of every
     /// change after that snapshot. Taking both at once means no change falls
     /// between them.
-    pub fn subscribe(&self) -> (HashMap<Id, ServiceStatus>, mpsc::UnboundedReceiver<ServiceEvent>) {
+    pub fn subscribe(&self) -> (HashMap<Id, AppStatus>, mpsc::UnboundedReceiver<AppEvent>) {
         let mut state = self.inner.lock();
         let (sender, receiver) = mpsc::unbounded_channel();
         state.subscribers.push(sender);
@@ -194,121 +185,116 @@ impl ServiceManager {
 
     // MARK: Lifecycle
 
-    /// Starts a Run unless one is Starting or Running. If the Service is
+    /// Starts a Run unless one is Starting or Running. If the App is
     /// Stopping, waits for that to finish first. A Run that cannot launch
-    /// leaves the Service Failed, with the reason in `run.failure`.
+    /// leaves the App Failed, with the reason in `run.failure`.
     ///
     /// Dependencies that are not Running or Exited are started first, and the
-    /// Service stays Starting until they are. If one Fails, the Service Fails
+    /// App stays Starting until they are. If one Fails, the App Fails
     /// with `DependencyFailed`; if one is stopped meanwhile, it ends Stopped.
     ///
-    /// A Service with a Port whose Port is taken Fails with `PortConflict`.
+    /// An App with a Port whose Port is taken Fails with `PortConflict`.
     ///
-    /// `on_port`: start on this port instead of the Service's Port, for this
-    /// Run only. Ignored for a Service without a Port.
-    pub async fn start(
-        &self,
-        service_id: Id,
-        on_port: Option<u16>,
-        origin: Origin,
-    ) -> Result<ServiceStatus, AppdError> {
-        let (project, service) = self.inner.library.service(service_id)?;
+    /// `on_port`: start on this port instead of the App's Port, for this
+    /// Run only. Ignored for an App without a Port.
+    pub async fn start(&self, app_id: Id, on_port: Option<u16>, origin: Origin) -> Result<AppStatus, AppdError> {
+        let app = self.inner.library.app(app_id)?;
         if on_port == Some(0) {
             return Err(AppdError::InvalidPort(0));
         }
         let inner = &self.inner;
-        if service.dependencies.is_empty() {
-            let operation = { inner.clone() }.perform_start(service_id, on_port, origin);
-            return Ok(inner.serialized(service_id, operation).await);
+        if app.dependencies.is_empty() {
+            let operation = { inner.clone() }.perform_start(app_id, on_port, origin);
+            return Ok(inner.serialized(app_id, operation).await);
         }
-        inner.clone().start_with_dependencies(service_id, project, on_port, origin).await;
-        Ok(inner.status(service_id))
+        inner.clone().start_with_dependencies(app_id, on_port, origin).await;
+        Ok(inner.status(app_id))
     }
 
     /// Stops the active Run, if any, and returns once its whole process tree
     /// has ended. A requested stop always ends Stopped, including a start
-    /// still waiting for its Dependencies, and a Service that already Exited
+    /// still waiting for its Dependencies, and an App that already Exited
     /// or Failed (which is how that outcome is dismissed).
-    pub async fn stop(&self, service_id: Id, origin: Origin) -> Result<ServiceStatus, AppdError> {
-        self.inner.library.service(service_id)?;
-        if self.inner.lock_and(|inner, state| inner.cancel_pending_start(state, service_id)) {
-            return Ok(self.inner.status(service_id));
+    pub async fn stop(&self, app_id: Id, origin: Origin) -> Result<AppStatus, AppdError> {
+        self.inner.library.app(app_id)?;
+        if self.inner.lock_and(|inner, state| inner.cancel_pending_start(state, app_id)) {
+            return Ok(self.inner.status(app_id));
         }
-        let operation = self.inner.clone().perform_stop(service_id, origin);
-        Ok(self.inner.serialized(service_id, operation).await)
+        let operation = self.inner.clone().perform_stop(app_id, origin);
+        Ok(self.inner.serialized(app_id, operation).await)
     }
 
     /// Stops the active Run, if any, then starts a new one (with its
     /// Dependencies, like `start`). Dependents are left alone.
-    pub async fn restart(&self, service_id: Id, origin: Origin) -> Result<ServiceStatus, AppdError> {
-        let (_, service) = self.inner.library.service(service_id)?;
-        let is_pending = self.inner.lock().pending_starts.contains_key(&service_id);
-        if service.dependencies.is_empty() && !is_pending {
+    pub async fn restart(&self, app_id: Id, origin: Origin) -> Result<AppStatus, AppdError> {
+        let app = self.inner.library.app(app_id)?;
+        let is_pending = self.inner.lock().pending_starts.contains_key(&app_id);
+        if app.dependencies.is_empty() && !is_pending {
             let inner = self.inner.clone();
             let operation = async move {
-                inner.clone().perform_stop(service_id, origin).await;
-                inner.perform_start(service_id, None, origin).await
+                inner.clone().perform_stop(app_id, origin).await;
+                inner.perform_start(app_id, None, origin).await
             };
-            return Ok(self.inner.serialized(service_id, operation).await);
+            return Ok(self.inner.serialized(app_id, operation).await);
         }
-        self.stop(service_id, origin).await?;
-        self.start(service_id, None, origin).await
+        self.stop(app_id, origin).await?;
+        self.start(app_id, None, origin).await
     }
 
-    /// Starts every Service of the Project except those excluded from Start
-    /// All, each after its Dependencies. Returns once every start has taken
-    /// effect (launched, Failed, or cancelled).
-    pub async fn start_all(&self, project_id: Id, origin: Origin) -> Result<(), AppdError> {
-        let project = self.inner.library.project(project_id)?;
-        let service_ids: Vec<Id> =
-            project.services.iter().filter(|service| !service.is_excluded_from_start_all).map(|s| s.id).collect();
-        // Mark every Service Starting before any of them checks its
+    /// Starts every App except those excluded from Start All, each after
+    /// its Dependencies. Returns once every start has taken effect (launched,
+    /// Failed, or cancelled).
+    pub async fn start_all(&self, origin: Origin) -> Result<(), AppdError> {
+        let apps = self.inner.library.apps();
+        let app_ids: Vec<Id> = apps.iter().filter(|app| !app.is_excluded_from_start_all).map(|app| app.id).collect();
+        // Mark every App Starting before any of them checks its
         // Dependencies, so none mistakes an earlier Run's Exited for this one.
         let begun: Vec<(Id, Id)> = self.inner.lock_and(|inner, state| {
-            service_ids.iter().filter_map(|&id| inner.begin_pending_start(state, id).map(|token| (id, token))).collect()
+            app_ids.iter().filter_map(|&id| inner.begin_pending_start(state, id).map(|token| (id, token))).collect()
         });
         let mut starts = JoinSet::new();
-        for &(service_id, token) in &begun {
-            let operation =
-                self.inner.clone().complete_pending_start(service_id, token, project.clone(), None, origin, false);
+        for &(app_id, token) in &begun {
+            let operation = self.inner.clone().complete_pending_start(app_id, token, None, origin, false);
             starts.spawn(operation);
         }
-        for &service_id in &service_ids {
-            if !begun.iter().any(|(id, _)| *id == service_id) {
-                starts.spawn(self.inner.clone().start_with_dependencies(service_id, project.clone(), None, origin));
+        for &app_id in &app_ids {
+            if !begun.iter().any(|(id, _)| *id == app_id) {
+                starts.spawn(self.inner.clone().start_with_dependencies(app_id, None, origin));
             }
         }
         starts.join_all().await;
         Ok(())
     }
 
-    /// Stops every Service of the Project, each after the Services that
-    /// depend on it. Starts still waiting for their Dependencies are cancelled.
-    pub async fn stop_all(&self, project_id: Id, origin: Origin) -> Result<(), AppdError> {
-        let project = self.inner.library.project(project_id)?;
+    /// Stops every App, each after the Apps that depend on it. Starts still
+    /// waiting for their Dependencies are cancelled.
+    pub async fn stop_all(&self, origin: Origin) -> Result<(), AppdError> {
+        let apps = self.inner.library.apps();
         self.inner.lock_and(|inner, state| {
-            for service in &project.services {
-                inner.cancel_pending_start(state, service.id);
+            for app in &apps {
+                inner.cancel_pending_start(state, app.id);
             }
         });
-        let all: Vec<Id> = project.services.iter().map(|service| service.id).collect();
+        let all: Vec<Id> = apps.iter().map(|app| app.id).collect();
         let mut stopped: HashMap<Id, watch::Receiver<bool>> = HashMap::new();
         let mut stops = JoinSet::new();
-        for service_id in project.dependency_order(&all).into_iter().rev() {
-            let dependents: Vec<watch::Receiver<bool>> = project
-                .dependents(service_id)
+        for app_id in self.inner.library.dependency_order(&all).into_iter().rev() {
+            let dependents: Vec<watch::Receiver<bool>> = self
+                .inner
+                .library
+                .dependents(app_id)
                 .iter()
                 .filter_map(|dependent| stopped.get(&dependent.id).cloned())
                 .collect();
             let (done, receiver) = watch::channel(false);
-            stopped.insert(service_id, receiver);
+            stopped.insert(app_id, receiver);
             let inner = self.inner.clone();
             stops.spawn(async move {
                 for mut dependent in dependents {
                     let _ = dependent.wait_for(|done| *done).await;
                 }
-                let operation = inner.clone().perform_stop(service_id, origin);
-                inner.serialized(service_id, operation).await;
+                let operation = inner.clone().perform_stop(app_id, origin);
+                inner.serialized(app_id, operation).await;
                 done.send_replace(true);
             });
         }
@@ -319,17 +305,17 @@ impl ServiceManager {
     /// Stops every live process tree in parallel, e.g. before quitting.
     /// Returns once all of them have ended.
     pub async fn stop_every_run(&self, origin: Origin) {
-        let service_ids: Vec<Id> = self.inner.lock_and(|inner, state| {
+        let app_ids: Vec<Id> = self.inner.lock_and(|inner, state| {
             let pending: Vec<Id> = state.pending_starts.keys().copied().collect();
-            for service_id in pending {
-                inner.cancel_pending_start(state, service_id);
+            for app_id in pending {
+                inner.cancel_pending_start(state, app_id);
             }
             state.trees.keys().copied().collect()
         });
         let mut stops = JoinSet::new();
-        for service_id in service_ids {
-            let operation = self.inner.clone().perform_stop_for_quit(service_id, origin);
-            stops.spawn(self.inner.serialized(service_id, operation));
+        for app_id in app_ids {
+            let operation = self.inner.clone().perform_stop_for_quit(app_id, origin);
+            stops.spawn(self.inner.serialized(app_id, operation));
         }
         stops.join_all().await;
     }
@@ -337,21 +323,20 @@ impl ServiceManager {
     // MARK: Listeners
 
     /// Every Listener on this machine, by first port, attributed to the Run
-    /// whose process tree it is in, else to the Project whose folder holds
-    /// its working directory (the deepest one), else to no one.
+    /// whose process tree it is in, else to no one.
     pub async fn listeners(&self) -> Vec<Listener> {
         self.inner.listeners().await
     }
 
     /// Stops a Listener and returns once it has ended. One that belongs to a
-    /// Run stops that Service. Any other gets SIGINT → SIGTERM → SIGKILL on
+    /// Run stops that App. Any other gets SIGINT → SIGTERM → SIGKILL on
     /// its process group (or, if the group is led by a session leader such as
     /// a terminal's shell, on its process and descendants). appd itself,
-    /// launchd jobs and Docker's backend are refused.
+    /// launchd jobs are refused.
     pub async fn stop_listener(&self, listener: &Listener, origin: Origin) -> Result<(), AppdError> {
-        if let ListenerOwner::Run { service_id, run_id } = listener.owner {
-            if self.inner.status(service_id).run.is_some_and(|run| run.id == run_id) {
-                self.stop(service_id, origin).await?;
+        if let ListenerOwner::Run { app_id, run_id } = listener.owner {
+            if self.inner.status(app_id).run.is_some_and(|run| run.id == run_id) {
+                self.stop(app_id, origin).await?;
             }
             return Ok(());
         }
@@ -364,15 +349,15 @@ impl ServiceManager {
 
     // MARK: Stats
 
-    /// What the Service's active Run uses now: its processes, memory and,
+    /// What the App's active Run uses now: its processes, memory and,
     /// given the previous sample of the same Run, its CPU use since then.
-    /// `None` if the Service has no active Run. Nothing is sampled between
+    /// `None` if the App has no active Run. Nothing is sampled between
     /// calls: a client asks again (every second or two) while it shows them.
-    pub async fn run_stats(&self, service_id: Id, previous: Option<RunStats>) -> Result<Option<RunStats>, AppdError> {
-        self.inner.library.service(service_id)?;
+    pub async fn run_stats(&self, app_id: Id, previous: Option<RunStats>) -> Result<Option<RunStats>, AppdError> {
+        self.inner.library.app(app_id)?;
         let active = self.inner.lock_and(|_, state| {
-            let run = state.statuses.get(&service_id)?.run.as_ref().filter(|run| run.ended_at.is_none())?;
-            let tree = state.trees.get(&service_id).filter(|tree| tree.exit().is_none())?;
+            let run = state.statuses.get(&app_id)?.run.as_ref().filter(|run| run.ended_at.is_none())?;
+            let tree = state.trees.get(&app_id).filter(|tree| tree.exit().is_none())?;
             Some((run.id, tree.clone()))
         });
         let Some((run_id, tree)) = active else { return Ok(None) };
@@ -382,14 +367,14 @@ impl ServiceManager {
         Ok(Some(RunStats::new(run_id, usage, sampled_at, previous.as_ref())))
     }
 
-    /// The port a start of the Service would move to if its Port were taken:
+    /// The port a start of the App would move to if its Port were taken:
     /// the first free port above it, up to +100, that is not another
-    /// Service's Port. `None` if the Service has no Port or none is free.
-    pub async fn next_free_port(&self, service_id: Id) -> Result<Option<u16>, AppdError> {
-        let (_, service) = self.inner.library.service(service_id)?;
-        let Some(port) = service.port else { return Ok(None) };
+    /// App's Port. `None` if the App has no Port or none is free.
+    pub async fn next_free_port(&self, app_id: Id) -> Result<Option<u16>, AppdError> {
+        let app = self.inner.library.app(app_id)?;
+        let Some(port) = app.port else { return Ok(None) };
         let listeners = self.inner.listeners().await;
-        Ok(self.inner.next_free_port(port, service_id, &listeners).await)
+        Ok(self.inner.next_free_port(port, app_id, &listeners).await)
     }
 }
 
@@ -402,21 +387,21 @@ impl Inner {
         body(self, &mut self.lock())
     }
 
-    fn status(&self, service_id: Id) -> ServiceStatus {
-        status_in(&self.lock(), service_id)
+    fn status(&self, app_id: Id) -> AppStatus {
+        status_in(&self.lock(), app_id)
     }
 
-    /// Runs `operation` after the Service's previously queued ones. The
+    /// Runs `operation` after the App's previously queued ones. The
     /// place in the queue is taken when this is called, not when the result
     /// is awaited; the operation runs to completion even if the caller stops
     /// waiting.
     fn serialized<T: Send + 'static>(
         &self,
-        service_id: Id,
+        app_id: Id,
         operation: impl Future<Output = T> + Send + 'static,
     ) -> impl Future<Output = T> + Send + 'static {
         let (done, tail) = oneshot::channel();
-        let previous = self.lock().operation_tails.insert(service_id, tail);
+        let previous = self.lock().operation_tails.insert(app_id, tail);
         let task = tokio::spawn(async move {
             if let Some(previous) = previous {
                 let _ = previous.await;
@@ -425,19 +410,19 @@ impl Inner {
             let _ = done.send(());
             result
         });
-        async move { task.await.expect("a Service operation panicked") }
+        async move { task.await.expect("an App operation panicked") }
     }
 
-    /// Waits while `condition` holds for the Service's status. The check and
+    /// Waits while `condition` holds for the App's status. The check and
     /// the wait are registered together, so no update falls between them.
-    async fn wait_while(&self, service_id: Id, condition: impl Fn(&ServiceStatus) -> bool) {
+    async fn wait_while(&self, app_id: Id, condition: impl Fn(&AppStatus) -> bool) {
         loop {
             let update = {
                 let mut state = self.lock();
-                if !condition(&status_in(&state, service_id)) {
+                if !condition(&status_in(&state, app_id)) {
                     return;
                 }
-                next_update(&mut state, service_id)
+                next_update(&mut state, app_id)
             };
             let _ = update.await;
         }
@@ -447,26 +432,13 @@ impl Inner {
 
     async fn listeners(&self) -> Vec<Listener> {
         let (processes, jobs) = tokio::task::spawn_blocking(listener::scan).await.unwrap_or_default();
-        // The kernel reports working directories with symlinks resolved.
-        let project_folders: Vec<(Id, String)> = self
-            .library
-            .projects()
-            .into_iter()
-            .flat_map(|project| {
-                let id = project.id;
-                project
-                    .services
-                    .into_iter()
-                    .map(move |service| (id, platform::resolved_path(&service.working_directory)))
-            })
-            .collect();
         let runs: Vec<(ProcessTree, Id, Id)> = self.lock_and(|_, state| {
             state
                 .trees
                 .iter()
-                .filter_map(|(service_id, tree)| {
-                    let run_id = state.statuses.get(service_id)?.run.as_ref()?.id;
-                    Some((tree.clone(), *service_id, run_id))
+                .filter_map(|(app_id, tree)| {
+                    let run_id = state.statuses.get(app_id)?.run.as_ref()?.id;
+                    Some((tree.clone(), *app_id, run_id))
                 })
                 .collect()
         });
@@ -474,15 +446,8 @@ impl Inner {
             .into_iter()
             .map(|process| {
                 let run = runs.iter().find(|(tree, _, _)| tree.contains(&process));
-                let owner = if let Some(&(_, service_id, run_id)) = run {
-                    ListenerOwner::Run { service_id, run_id }
-                } else if let Some((project_id, _)) = process.working_directory.as_deref().and_then(|directory| {
-                    project_folders
-                        .iter()
-                        .filter(|(_, folder)| platform::is_inside(directory, folder))
-                        .max_by_key(|(_, folder)| folder.len())
-                }) {
-                    ListenerOwner::Project { project_id: *project_id }
+                let owner = if let Some(&(_, app_id, run_id)) = run {
+                    ListenerOwner::Run { app_id, run_id }
                 } else {
                     ListenerOwner::Unmanaged
                 };
@@ -507,16 +472,16 @@ impl Inner {
         listeners
     }
 
-    /// The port a Run of `service` gets, and why it is not the Port if it isn't.
+    /// The port a Run of `app` gets, and why it is not the Port if it isn't.
     async fn port_for_run(
         &self,
-        service: &Service,
+        app: &App,
         configured_port: u16,
         requested_port: Option<u16>,
     ) -> Result<(u16, Option<PortChange>), AppdError> {
         let listeners = self.listeners().await;
         if let Some(requested) = requested_port {
-            let (is_taken, holder) = self.holder(requested, service.id, &listeners).await;
+            let (is_taken, holder) = self.holder(requested, app.id, &listeners).await;
             if is_taken {
                 return Err(AppdError::PortConflict { port: requested, owner: holder.map(Box::new) });
             }
@@ -524,7 +489,7 @@ impl Inner {
                 .then_some(PortChange { configured_port, reason: PortChangeReason::Requested });
             return Ok((requested, change));
         }
-        let (is_taken, holder) = self.holder(configured_port, service.id, &listeners).await;
+        let (is_taken, holder) = self.holder(configured_port, app.id, &listeners).await;
         if is_taken {
             return Err(AppdError::PortConflict { port: configured_port, owner: holder.map(Box::new) });
         }
@@ -532,32 +497,26 @@ impl Inner {
     }
 
     /// Whether `port` is taken, and by which Listener if appd can see it.
-    async fn holder(&self, port: u16, service_id: Id, listeners: &[Listener]) -> (bool, Option<Listener>) {
+    async fn holder(&self, port: u16, app_id: Id, listeners: &[Listener]) -> (bool, Option<Listener>) {
         if let Some(listener) = listeners.iter().find(|listener| listener.ports.contains(&port)) {
             return (true, Some(listener.clone()));
         }
         // Another Run launched on it that isn't listening yet.
-        let launched = self.lock().run_ports.iter().any(|(id, run_port)| *id != service_id && *run_port == port);
+        let launched = self.lock().run_ports.iter().any(|(id, run_port)| *id != app_id && *run_port == port);
         if launched {
             return (true, None);
         }
         (crate::port_probe::is_accepting(port).await, None)
     }
 
-    async fn next_free_port(&self, port: u16, service_id: Id, listeners: &[Listener]) -> Option<u16> {
+    async fn next_free_port(&self, port: u16, app_id: Id, listeners: &[Listener]) -> Option<u16> {
         if port == u16::MAX {
             return None;
         }
-        let mut taken: HashSet<u16> = self
-            .library
-            .projects()
-            .iter()
-            .flat_map(|project| &project.services)
-            .filter(|service| service.id != service_id)
-            .filter_map(|service| service.port)
-            .collect();
+        let mut taken: HashSet<u16> =
+            self.library.apps().iter().filter(|app| app.id != app_id).filter_map(|app| app.port).collect();
         taken.extend(listeners.iter().flat_map(|listener| listener.ports.iter().copied()));
-        taken.extend(self.lock().run_ports.iter().filter(|(id, _)| **id != service_id).map(|(_, port)| *port));
+        taken.extend(self.lock().run_ports.iter().filter(|(id, _)| **id != app_id).map(|(_, port)| *port));
         let last = port.saturating_add(100);
         for candidate in port + 1..=last {
             if !taken.contains(&candidate) && !crate::port_probe::is_accepting(candidate).await {
@@ -571,30 +530,29 @@ impl Inner {
 
     fn start_with_dependencies(
         self: Arc<Self>,
-        service_id: Id,
-        project: Project,
+        app_id: Id,
         requested_port: Option<u16>,
         origin: Origin,
     ) -> BoxFuture<()> {
         Box::pin(async move {
-            self.wait_while(service_id, |status| status.state == ServiceState::Stopping).await;
-            let Some(token) = self.lock_and(|inner, state| inner.begin_pending_start(state, service_id)) else {
+            self.wait_while(app_id, |status| status.state == AppRunState::Stopping).await;
+            let Some(token) = self.lock_and(|inner, state| inner.begin_pending_start(state, app_id)) else {
                 return;
             };
-            self.complete_pending_start(service_id, token, project, requested_port, origin, false).await;
+            self.complete_pending_start(app_id, token, requested_port, origin, false).await;
         })
     }
 
-    /// Marks the Service Starting, waiting for its Dependencies. Returns
+    /// Marks the App Starting, waiting for its Dependencies. Returns
     /// `None` if it is already Starting, Running or Stopping.
-    fn begin_pending_start(&self, state: &mut State, service_id: Id) -> Option<Id> {
-        let mut status = status_in(state, service_id);
-        if status.state.is_active() || state.pending_starts.contains_key(&service_id) {
+    fn begin_pending_start(&self, state: &mut State, app_id: Id) -> Option<Id> {
+        let mut status = status_in(state, app_id);
+        if status.state.is_active() || state.pending_starts.contains_key(&app_id) {
             return None;
         }
         let token = Id::new();
-        state.pending_starts.insert(service_id, token);
-        status.state = ServiceState::Starting;
+        state.pending_starts.insert(app_id, token);
+        status.state = AppRunState::Starting;
         update(state, status);
         Some(token)
     }
@@ -603,30 +561,29 @@ impl Inner {
     /// unless the start was cancelled meanwhile.
     fn complete_pending_start(
         self: Arc<Self>,
-        service_id: Id,
+        app_id: Id,
         token: Id,
-        project: Project,
         requested_port: Option<u16>,
         origin: Origin,
         inside_operation: bool,
     ) -> BoxFuture<()> {
         Box::pin(async move {
-            let dependencies = project.service(service_id).map(|s| s.dependencies.clone()).unwrap_or_default();
+            let dependencies = self.library.app(app_id).map(|app| app.dependencies).unwrap_or_default();
             self.lock_and(|_, state| {
-                if state.pending_starts.get(&service_id) == Some(&token) {
-                    let mut status = status_in(state, service_id);
+                if state.pending_starts.get(&app_id) == Some(&token) {
+                    let mut status = status_in(state, app_id);
                     status.awaited_dependencies = dependencies.clone();
                     update(state, status);
                 }
             });
             let mut waits = JoinSet::new();
             for dependency in dependencies {
-                let (inner, project) = (self.clone(), project.clone());
+                let inner = self.clone();
                 waits.spawn(async move {
-                    let outcome = inner.clone().await_dependency(dependency, project, origin).await;
+                    let outcome = inner.clone().await_dependency(dependency, origin).await;
                     inner.lock_and(|_, state| {
-                        if state.pending_starts.get(&service_id) == Some(&token) {
-                            let mut status = status_in(state, service_id);
+                        if state.pending_starts.get(&app_id) == Some(&token) {
+                            let mut status = status_in(state, app_id);
                             status.awaited_dependencies.retain(|id| *id != dependency);
                             update(state, status);
                         }
@@ -642,26 +599,26 @@ impl Inner {
             });
             let stopped = outcomes.iter().any(|outcome| matches!(outcome, DependencyOutcome::Stopped));
             let should_launch = self.lock_and(|inner, state| {
-                if state.pending_starts.get(&service_id) != Some(&token) {
+                if state.pending_starts.get(&app_id) != Some(&token) {
                     return false;
                 }
                 if let Some(key) = failed {
-                    state.pending_starts.remove(&service_id);
-                    record_failed_launch(state, service_id, origin, AppdError::DependencyFailed(key));
+                    state.pending_starts.remove(&app_id);
+                    record_failed_launch(state, app_id, origin, AppdError::DependencyFailed(key));
                     return false;
                 }
                 if stopped {
-                    inner.cancel_pending_start(state, service_id);
+                    inner.cancel_pending_start(state, app_id);
                     return false;
                 }
                 true
             });
             if should_launch {
                 if inside_operation {
-                    self.clone().launch_pending_start(service_id, token, requested_port, origin).await;
+                    self.clone().launch_pending_start(app_id, token, requested_port, origin).await;
                 } else {
-                    let operation = self.clone().launch_pending_start(service_id, token, requested_port, origin);
-                    self.serialized(service_id, operation).await;
+                    let operation = self.clone().launch_pending_start(app_id, token, requested_port, origin);
+                    self.serialized(app_id, operation).await;
                 }
             }
         })
@@ -669,36 +626,31 @@ impl Inner {
 
     async fn launch_pending_start(
         self: Arc<Self>,
-        service_id: Id,
+        app_id: Id,
         token: Id,
         requested_port: Option<u16>,
         origin: Origin,
-    ) -> ServiceStatus {
-        // Leftovers of the previous Run end while the Service is still pending.
-        self.wait_for_active_run_to_end(service_id).await;
+    ) -> AppStatus {
+        // Leftovers of the previous Run end while the App is still pending.
+        self.wait_for_active_run_to_end(app_id).await;
         let is_current = self.lock_and(|_, state| {
-            let is_current = state.pending_starts.get(&service_id) == Some(&token);
+            let is_current = state.pending_starts.get(&app_id) == Some(&token);
             if is_current {
-                state.pending_starts.remove(&service_id);
+                state.pending_starts.remove(&app_id);
             }
             is_current
         });
         if !is_current {
-            return self.status(service_id);
+            return self.status(app_id);
         }
-        self.launch(service_id, requested_port, origin).await
+        self.launch(app_id, requested_port, origin).await
     }
 
     /// Waits until a Dependency is Running or Exited, starting it if needed.
-    fn await_dependency(
-        self: Arc<Self>,
-        service_id: Id,
-        project: Project,
-        origin: Origin,
-    ) -> BoxFuture<DependencyOutcome> {
+    fn await_dependency(self: Arc<Self>, app_id: Id, origin: Origin) -> BoxFuture<DependencyOutcome> {
         Box::pin(async move {
-            // A Dependency removed from the Project no longer holds anything up.
-            let Some(key) = project.service(service_id).map(|service| service.key.clone()) else {
+            // A removed Dependency no longer holds anything up.
+            let Some(key) = self.library.app(app_id).ok().map(|app| app.key) else {
                 return DependencyOutcome::Satisfied;
             };
             // Once the Dependency is (being) started for us, its ending Failed
@@ -710,20 +662,20 @@ impl Inner {
                     Wait(oneshot::Receiver<()>),
                     Start(Id),
                 }
-                let next = self.lock_and(|inner, state| match status_in(state, service_id).state {
-                    ServiceState::Running | ServiceState::Exited => Next::Done(DependencyOutcome::Satisfied),
-                    ServiceState::Starting => {
+                let next = self.lock_and(|inner, state| match status_in(state, app_id).state {
+                    AppRunState::Running | AppRunState::Exited => Next::Done(DependencyOutcome::Satisfied),
+                    AppRunState::Starting => {
                         is_engaged = true;
-                        Next::Wait(next_update(state, service_id))
+                        Next::Wait(next_update(state, app_id))
                     }
-                    ServiceState::Stopping => Next::Wait(next_update(state, service_id)),
-                    ServiceState::Failed if is_engaged => Next::Done(DependencyOutcome::Failed(key.clone())),
-                    ServiceState::Stopped if is_engaged => Next::Done(DependencyOutcome::Stopped),
-                    ServiceState::Stopped | ServiceState::Failed => {
+                    AppRunState::Stopping => Next::Wait(next_update(state, app_id)),
+                    AppRunState::Failed if is_engaged => Next::Done(DependencyOutcome::Failed(key.clone())),
+                    AppRunState::Stopped if is_engaged => Next::Done(DependencyOutcome::Stopped),
+                    AppRunState::Stopped | AppRunState::Failed => {
                         is_engaged = true;
-                        match inner.begin_pending_start(state, service_id) {
+                        match inner.begin_pending_start(state, app_id) {
                             Some(token) => Next::Start(token),
-                            None => Next::Wait(next_update(state, service_id)),
+                            None => Next::Wait(next_update(state, app_id)),
                         }
                     }
                 });
@@ -733,14 +685,7 @@ impl Inner {
                         let _ = update.await;
                     }
                     Next::Start(token) => {
-                        let operation = self.clone().complete_pending_start(
-                            service_id,
-                            token,
-                            project.clone(),
-                            None,
-                            origin,
-                            false,
-                        );
+                        let operation = self.clone().complete_pending_start(app_id, token, None, origin, false);
                         tokio::spawn(operation);
                     }
                 }
@@ -750,12 +695,12 @@ impl Inner {
 
     /// Ends a start that is still waiting for its Dependencies as Stopped.
     /// Returns whether there was one.
-    fn cancel_pending_start(&self, state: &mut State, service_id: Id) -> bool {
-        if state.pending_starts.remove(&service_id).is_none() {
+    fn cancel_pending_start(&self, state: &mut State, app_id: Id) -> bool {
+        if state.pending_starts.remove(&app_id).is_none() {
             return false;
         }
-        let mut status = status_in(state, service_id);
-        status.state = ServiceState::Stopped;
+        let mut status = status_in(state, app_id);
+        status.state = AppRunState::Stopped;
         status.awaited_dependencies.clear();
         update(state, status);
         true
@@ -763,67 +708,62 @@ impl Inner {
 
     // MARK: Operations
 
-    async fn perform_start(
-        self: Arc<Self>,
-        service_id: Id,
-        requested_port: Option<u16>,
-        origin: Origin,
-    ) -> ServiceStatus {
-        let status = self.status(service_id);
-        if matches!(status.state, ServiceState::Starting | ServiceState::Running) {
+    async fn perform_start(self: Arc<Self>, app_id: Id, requested_port: Option<u16>, origin: Origin) -> AppStatus {
+        let status = self.status(app_id);
+        if matches!(status.state, AppRunState::Starting | AppRunState::Running) {
             return status;
         }
-        self.launch(service_id, requested_port, origin).await
+        self.launch(app_id, requested_port, origin).await
     }
 
     /// Launches a new Run once the previous one has fully ended.
-    async fn launch(self: Arc<Self>, service_id: Id, requested_port: Option<u16>, origin: Origin) -> ServiceStatus {
+    async fn launch(self: Arc<Self>, app_id: Id, requested_port: Option<u16>, origin: Origin) -> AppStatus {
         // A Run that ended on its own may still be stopping its leftovers.
-        self.wait_for_active_run_to_end(service_id).await;
+        self.wait_for_active_run_to_end(app_id).await;
 
-        let mut run = Run::new(service_id, origin);
+        let mut run = Run::new(app_id, origin);
         let mut launch_notes: Vec<String> = Vec::new();
         let launched: Result<(ProcessTree, String), AppdError> = async {
-            let (project, service) = self.library.service(service_id)?;
-            let variables = self.library.resolved_variables(service_id)?;
-            let fingerprint = launch_fingerprint(&service, &project, &variables);
-            self.lock().launch_fingerprints.insert(service_id, fingerprint);
-            if let Some(port) = service.port {
-                let (port, change) = self.port_for_run(&service, port, requested_port).await?;
+            let app = self.library.app(app_id)?;
+            let variables = self.library.resolved_variables(app_id)?;
+            let fingerprint = launch_fingerprint(&app, &variables);
+            self.lock().launch_fingerprints.insert(app_id, fingerprint);
+            if let Some(port) = app.port {
+                let (port, change) = self.port_for_run(&app, port, requested_port).await?;
                 (run.port, run.port_change) = (Some(port), change);
             }
             let environment =
                 RunEnvironment::merged(&RunEnvironment::base(&self.options.base_environment), &variables, run.port);
-            let working_directory = project.working_directory(&service);
+            let working_directory = app.working_directory();
             let mut configuration =
-                LaunchConfiguration::new(service.command_line.clone(), working_directory.clone(), environment);
-            if let Some(run_before) = &service.run_before {
+                LaunchConfiguration::new(app.command_line.clone(), working_directory.clone(), environment);
+            if let Some(run_before) = &app.run_before {
                 launch_notes.push(format!("Run before: {run_before}"));
                 configuration = configuration.running_first(run_before);
             }
             let tree = ProcessTree::launch(&configuration, self.options.stop_policy)?;
-            Ok((tree, service.command_line.clone()))
+            Ok((tree, app.command_line.clone()))
         }
         .await;
         let (tree, command_line) = match launched {
             Ok(launched) => launched,
             Err(failure) => {
-                self.lock_and(|_, state| record_failed_launch(state, service_id, origin, failure));
-                return self.status(service_id);
+                self.lock_and(|_, state| record_failed_launch(state, app_id, origin, failure));
+                return self.status(app_id);
             }
         };
 
         self.lock_and(|_, state| {
-            state.trees.insert(service_id, tree.clone());
+            state.trees.insert(app_id, tree.clone());
             match run.port {
-                Some(port) => state.run_ports.insert(service_id, port),
-                None => state.run_ports.remove(&service_id),
+                Some(port) => state.run_ports.insert(app_id, port),
+                None => state.run_ports.remove(&app_id),
             };
         });
         if let Some(start_time) = ProcessStartTime::of(tree.pid()) {
-            self.run_registry.record(run.id, service_id, run.started_at, tree.pid(), start_time);
+            self.run_registry.record(run.id, app_id, run.started_at, tree.pid(), start_time);
         }
-        self.logs.begin_run(run.id, service_id);
+        self.logs.begin_run(run.id, app_id);
         if let (Some(port), Some(change)) = (run.port, &run.port_change) {
             launch_notes.insert(0, log_note_for_port(port, change));
         }
@@ -833,12 +773,12 @@ impl Inner {
             self.logs.append(&notes, run.id);
         }
         self.lock_and(|_, state| {
-            broadcast(state, ServiceEvent::RunStarted(run.clone()));
+            broadcast(state, AppEvent::RunStarted(run.clone()));
             update(
                 state,
-                ServiceStatus {
-                    service_id,
-                    state: ServiceState::Starting,
+                AppStatus {
+                    app_id,
+                    state: AppRunState::Starting,
                     run: Some(run.clone()),
                     awaited_dependencies: Vec::new(),
                     is_restart_needed: false,
@@ -847,19 +787,19 @@ impl Inner {
         });
 
         let run_id = run.id;
-        tokio::spawn(self.clone().follow_output(service_id, run_id, tree.clone(), command_line));
+        tokio::spawn(self.clone().follow_output(app_id, run_id, tree.clone(), command_line));
         match run.port {
             Some(port) => {
-                tokio::spawn(self.clone().watch_port(port, service_id, run_id));
+                tokio::spawn(self.clone().watch_port(port, app_id, run_id));
             }
             None => {
                 let inner = self.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(inner.options.grace_period).await;
                     inner.lock_and(|_, state| {
-                        let mut status = status_in(state, service_id);
-                        if is_run(&status, run_id) && status.state == ServiceState::Starting {
-                            status.state = ServiceState::Running;
+                        let mut status = status_in(state, app_id);
+                        if is_run(&status, run_id) && status.state == AppRunState::Starting {
+                            status.state = AppRunState::Running;
                             update(state, status);
                         }
                     });
@@ -869,16 +809,16 @@ impl Inner {
         let inner = self.clone();
         tokio::spawn(async move {
             let termination = tree.wait_for_shell_exit().await;
-            inner.shell_exited(service_id, run_id, termination);
+            inner.shell_exited(app_id, run_id, termination);
             let exit = tree.wait_for_exit().await;
-            inner.run_ended(service_id, run_id, exit);
+            inner.run_ended(app_id, run_id, exit);
         });
-        self.status(service_id)
+        self.status(app_id)
     }
 
     /// Logs the Run's output, watching it for errors that explain a failure
     /// (`diagnosis`), then how it ended.
-    async fn follow_output(self: Arc<Self>, service_id: Id, run_id: Id, tree: ProcessTree, command_line: String) {
+    async fn follow_output(self: Arc<Self>, app_id: Id, run_id: Id, tree: ProcessTree, command_line: String) {
         let mut has_diagnosed_failure = false;
         while let Some(mut lines) = tree.next_output().await {
             for line in &mut lines {
@@ -890,7 +830,7 @@ impl Inner {
             for line in lines.iter().filter(|line| line.channel != OutputChannel::Appd) {
                 if !has_diagnosed_failure && let Some(failure) = diagnosis(line, &command_line) {
                     has_diagnosed_failure = true;
-                    self.failure_diagnosed(service_id, run_id, failure);
+                    self.failure_diagnosed(app_id, run_id, failure);
                 }
             }
         }
@@ -901,18 +841,18 @@ impl Inner {
         self.logs.end_run(run_id);
     }
 
-    async fn perform_stop(self: Arc<Self>, service_id: Id, origin: Origin) -> ServiceStatus {
+    async fn perform_stop(self: Arc<Self>, app_id: Id, origin: Origin) -> AppStatus {
         let target = self.lock_and(|_, state| {
-            let mut status = status_in(state, service_id);
-            if matches!(status.state, ServiceState::Exited | ServiceState::Failed) {
-                return state.trees.get(&service_id).map(|tree| (tree.clone(), None));
+            let mut status = status_in(state, app_id);
+            if matches!(status.state, AppRunState::Exited | AppRunState::Failed) {
+                return state.trees.get(&app_id).map(|tree| (tree.clone(), None));
             }
-            if !matches!(status.state, ServiceState::Starting | ServiceState::Running) {
+            if !matches!(status.state, AppRunState::Starting | AppRunState::Running) {
                 return None;
             }
-            let tree = state.trees.get(&service_id)?.clone();
+            let tree = state.trees.get(&app_id)?.clone();
             let run_id = status.run.as_ref()?.id;
-            status.state = ServiceState::Stopping;
+            status.state = AppRunState::Stopping;
             if let Some(run) = &mut status.run {
                 run.stop_origin = Some(origin);
             }
@@ -922,90 +862,82 @@ impl Inner {
         if let Some((tree, run_id)) = target {
             let exit = tree.stop().await;
             if let Some(run_id) = run_id {
-                self.run_ended(service_id, run_id, exit);
-                return self.status(service_id);
+                self.run_ended(app_id, run_id, exit);
+                return self.status(app_id);
             }
             // The Run already Exited or Failed; only its leftovers were still alive.
-            let run_id = self.lock_and(|_, state| Some(state.statuses.get(&service_id)?.run.as_ref()?.id));
+            let run_id = self.lock_and(|_, state| Some(state.statuses.get(&app_id)?.run.as_ref()?.id));
             if let Some(run_id) = run_id {
-                self.run_ended(service_id, run_id, exit);
+                self.run_ended(app_id, run_id, exit);
             }
         }
-        self.dismiss_ended_run(service_id);
-        self.status(service_id)
+        self.dismiss_ended_run(app_id);
+        self.status(app_id)
     }
 
     /// A stop requested after the Run ended on its own (Exited or Failed)
     /// still ends Stopped: it is how the user dismisses that outcome. The
     /// Run, its failure and its logs are kept.
-    fn dismiss_ended_run(&self, service_id: Id) {
+    fn dismiss_ended_run(&self, app_id: Id) {
         self.lock_and(|_, state| {
-            let mut status = status_in(state, service_id);
-            if !matches!(status.state, ServiceState::Exited | ServiceState::Failed)
-                || state.trees.contains_key(&service_id)
-            {
+            let mut status = status_in(state, app_id);
+            if !matches!(status.state, AppRunState::Exited | AppRunState::Failed) || state.trees.contains_key(&app_id) {
                 return;
             }
-            status.state = ServiceState::Stopped;
+            status.state = AppRunState::Stopped;
             update(state, status);
         });
     }
 
     /// Like `perform_stop`, but also ends a Run whose shell already exited and
     /// whose leftovers are still being cleaned up.
-    async fn perform_stop_for_quit(self: Arc<Self>, service_id: Id, origin: Origin) -> ServiceStatus {
-        let state = self.status(service_id).state;
-        if matches!(state, ServiceState::Starting | ServiceState::Running) {
-            return self.perform_stop(service_id, origin).await;
+    async fn perform_stop_for_quit(self: Arc<Self>, app_id: Id, origin: Origin) -> AppStatus {
+        let state = self.status(app_id).state;
+        if matches!(state, AppRunState::Starting | AppRunState::Running) {
+            return self.perform_stop(app_id, origin).await;
         }
         let target = self.lock_and(|_, state| {
-            let tree = state.trees.get(&service_id)?.clone();
-            Some((tree, state.statuses.get(&service_id)?.run.as_ref()?.id))
+            let tree = state.trees.get(&app_id)?.clone();
+            Some((tree, state.statuses.get(&app_id)?.run.as_ref()?.id))
         });
-        let Some((tree, run_id)) = target else { return self.status(service_id) };
+        let Some((tree, run_id)) = target else { return self.status(app_id) };
         let exit = tree.stop().await;
-        self.run_ended(service_id, run_id, exit);
-        self.status(service_id)
+        self.run_ended(app_id, run_id, exit);
+        self.status(app_id)
     }
 
-    async fn wait_for_active_run_to_end(&self, service_id: Id) {
+    async fn wait_for_active_run_to_end(&self, app_id: Id) {
         let target = self.lock_and(|_, state| {
-            let tree = state.trees.get(&service_id)?.clone();
-            Some((tree, state.statuses.get(&service_id)?.run.as_ref()?.id))
+            let tree = state.trees.get(&app_id)?.clone();
+            Some((tree, state.statuses.get(&app_id)?.run.as_ref()?.id))
         });
         let Some((tree, run_id)) = target else { return };
         let exit = tree.wait_for_exit().await;
-        self.run_ended(service_id, run_id, exit);
+        self.run_ended(app_id, run_id, exit);
     }
 
     // MARK: Restart to apply
 
-    /// Marks each live Run of the Project whose launch configuration changed.
-    async fn configuration_changed(&self, project: &Project) {
-        for service in &project.services {
-            let launched = self.lock_and(|_, state| {
-                if !state.trees.contains_key(&service.id) {
-                    return None;
-                }
-                let fingerprint = *state.launch_fingerprints.get(&service.id)?;
-                Some((fingerprint, state.statuses.get(&service.id)?.run.as_ref()?.id))
-            });
-            let Some((launched, run_id)) = launched else { continue };
-            // A Secret that can't be read any more is a change, too.
-            let current = self
-                .library
-                .resolved_variables(service.id)
-                .ok()
-                .map(|variables| launch_fingerprint(service, project, &variables));
-            self.lock_and(|_, state| {
-                let mut status = status_in(state, service.id);
-                if !is_run(&status, run_id) || !matches!(status.state, ServiceState::Starting | ServiceState::Running) {
-                    return;
-                }
-                status.is_restart_needed = current != Some(launched);
-                update(state, status);
-            });
-        }
+    /// Marks each live Run whose launch configuration changed.
+    async fn configuration_changed(&self, app: &App) {
+        let launched = self.lock_and(|_, state| {
+            if !state.trees.contains_key(&app.id) {
+                return None;
+            }
+            let fingerprint = *state.launch_fingerprints.get(&app.id)?;
+            Some((fingerprint, state.statuses.get(&app.id)?.run.as_ref()?.id))
+        });
+        let Some((launched, run_id)) = launched else { return };
+        // A Secret that can't be read any more is a change, too.
+        let current = self.library.resolved_variables(app.id).ok().map(|variables| launch_fingerprint(app, &variables));
+        self.lock_and(|_, state| {
+            let mut status = status_in(state, app.id);
+            if !is_run(&status, run_id) || !matches!(status.state, AppRunState::Starting | AppRunState::Running) {
+                return;
+            }
+            status.is_restart_needed = current != Some(launched);
+            update(state, status);
+        });
     }
 
     // MARK: Transitions
@@ -1013,19 +945,18 @@ impl Inner {
     /// Keeps a Run Starting until its Port accepts connections. After the
     /// timeout it is Running with `is_port_unresponsive`, and the Port is still
     /// watched so the warning clears once it opens.
-    async fn watch_port(self: Arc<Self>, port: u16, service_id: Id, run_id: Id) {
+    async fn watch_port(self: Arc<Self>, port: u16, app_id: Id, run_id: Id) {
         let deadline = Instant::now() + self.options.port_timeout;
         loop {
-            let status = self.status(service_id);
-            if !is_run(&status, run_id) || !matches!(status.state, ServiceState::Starting | ServiceState::Running) {
+            let status = self.status(app_id);
+            if !is_run(&status, run_id) || !matches!(status.state, AppRunState::Starting | AppRunState::Running) {
                 return;
             }
             if crate::port_probe::is_accepting(port).await {
                 self.lock_and(|_, state| {
-                    let mut status = status_in(state, service_id);
-                    if is_run(&status, run_id) && matches!(status.state, ServiceState::Starting | ServiceState::Running)
-                    {
-                        status.state = ServiceState::Running;
+                    let mut status = status_in(state, app_id);
+                    if is_run(&status, run_id) && matches!(status.state, AppRunState::Starting | AppRunState::Running) {
+                        status.state = AppRunState::Running;
                         if let Some(run) = &mut status.run {
                             run.is_port_unresponsive = false;
                         }
@@ -1036,9 +967,9 @@ impl Inner {
             }
             if Instant::now() >= deadline {
                 self.lock_and(|_, state| {
-                    let mut status = status_in(state, service_id);
-                    if is_run(&status, run_id) && status.state == ServiceState::Starting {
-                        status.state = ServiceState::Running;
+                    let mut status = status_in(state, app_id);
+                    if is_run(&status, run_id) && status.state == AppRunState::Starting {
+                        status.state = AppRunState::Running;
                         if let Some(run) = &mut status.run {
                             run.is_port_unresponsive = true;
                         }
@@ -1050,11 +981,11 @@ impl Inner {
         }
     }
 
-    /// The Run printed an error that explains a failure (e.g. Docker's "daemon
-    /// not running"). If it fails (or already has), that is the reason given.
-    fn failure_diagnosed(&self, service_id: Id, run_id: Id, failure: AppdError) {
+    /// The Run printed an error that explains a failure (e.g. a missing
+    /// command). If it fails (or already has), that is the reason given.
+    fn failure_diagnosed(&self, app_id: Id, run_id: Id, failure: AppdError) {
         self.lock_and(|_, state| {
-            let mut status = status_in(state, service_id);
+            let mut status = status_in(state, app_id);
             let Some(run) = &mut status.run else { return };
             if run.id != run_id {
                 return;
@@ -1062,7 +993,7 @@ impl Inner {
             if run.ended_at.is_none() {
                 state.diagnosed_failures.insert(run_id, failure.clone());
             }
-            if status.state != ServiceState::Failed || run.failure.is_some() {
+            if status.state != AppRunState::Failed || run.failure.is_some() {
                 return;
             }
             run.failure = Some(failure);
@@ -1070,16 +1001,16 @@ impl Inner {
         });
     }
 
-    /// The shell exited: the Service is no longer up, even if leftovers in its
+    /// The shell exited: the App is no longer up, even if leftovers in its
     /// process group are still being stopped.
-    fn shell_exited(&self, service_id: Id, run_id: Id, termination: Termination) {
+    fn shell_exited(&self, app_id: Id, run_id: Id, termination: Termination) {
         self.lock_and(|_, state| {
-            let mut status = status_in(state, service_id);
+            let mut status = status_in(state, app_id);
             if !status.run.as_ref().is_some_and(|run| run.id == run_id && run.ended_at.is_none()) {
                 return;
             }
             status.state = state_after_ending(status.state, termination);
-            let failure = if status.state == ServiceState::Failed {
+            let failure = if status.state == AppRunState::Failed {
                 failure_of(state, run_id, Some(termination))
             } else {
                 termination.launch_error()
@@ -1093,30 +1024,30 @@ impl Inner {
     }
 
     /// The whole process tree has ended. Safe to call more than once per Run.
-    fn run_ended(&self, service_id: Id, run_id: Id, exit: ProcessTreeExit) {
+    fn run_ended(&self, app_id: Id, run_id: Id, exit: ProcessTreeExit) {
         self.lock_and(|inner, state| {
-            let mut status = status_in(state, service_id);
+            let mut status = status_in(state, app_id);
             let mut run = status.run.clone().filter(|run| run.id == run_id && run.ended_at.is_none())?;
             run.ended_at = Some(SystemTime::now());
             run.termination = Some(exit.termination);
             run.was_force_killed = exit.was_force_killed();
             // A pending start stays Starting while the previous Run's leftovers end.
-            if !state.pending_starts.contains_key(&service_id) {
+            if !state.pending_starts.contains_key(&app_id) {
                 status.state = state_after_ending(status.state, exit.termination);
             }
-            run.failure = if status.state == ServiceState::Failed {
+            run.failure = if status.state == AppRunState::Failed {
                 failure_of(state, run_id, Some(exit.termination))
             } else {
                 exit.termination.launch_error()
             };
             state.diagnosed_failures.remove(&run_id);
             status.run = Some(run.clone());
-            state.trees.remove(&service_id);
-            state.run_ports.remove(&service_id);
+            state.trees.remove(&app_id);
+            state.run_ports.remove(&app_id);
             // Before anyone hears of the end, so no one finds the record of an ended Run.
             inner.run_registry.remove(run_id);
             update(state, status);
-            broadcast(state, ServiceEvent::RunEnded(run));
+            broadcast(state, AppEvent::RunEnded(run));
             Some(())
         });
     }
@@ -1124,30 +1055,30 @@ impl Inner {
 
 // MARK: State helpers (called with the state locked)
 
-fn status_in(state: &State, service_id: Id) -> ServiceStatus {
-    state.statuses.get(&service_id).cloned().unwrap_or_else(|| ServiceStatus::never_run(service_id))
+fn status_in(state: &State, app_id: Id) -> AppStatus {
+    state.statuses.get(&app_id).cloned().unwrap_or_else(|| AppStatus::never_run(app_id))
 }
 
-fn is_run(status: &ServiceStatus, run_id: Id) -> bool {
+fn is_run(status: &AppStatus, run_id: Id) -> bool {
     status.run.as_ref().is_some_and(|run| run.id == run_id)
 }
 
-/// A receiver that completes at the Service's next status update.
-fn next_update(state: &mut State, service_id: Id) -> oneshot::Receiver<()> {
+/// A receiver that completes at the App's next status update.
+fn next_update(state: &mut State, app_id: Id) -> oneshot::Receiver<()> {
     let (sender, receiver) = oneshot::channel();
-    state.update_waiters.entry(service_id).or_default().push(sender);
+    state.update_waiters.entry(app_id).or_default().push(sender);
     receiver
 }
 
-/// Stores `status`, broadcasting `ServiceStateChanged` if its state, Run,
+/// Stores `status`, broadcasting `AppStateChanged` if its state, Run,
 /// awaited Dependencies, Port warning, detected URL, failure or restart need changed.
-fn update(state: &mut State, mut status: ServiceStatus) {
-    if !matches!(status.state, ServiceState::Starting | ServiceState::Running) {
+fn update(state: &mut State, mut status: AppStatus) {
+    if !matches!(status.state, AppRunState::Starting | AppRunState::Running) {
         status.is_restart_needed = false;
     }
-    let service_id = status.service_id;
-    let previous = state.statuses.get(&service_id);
-    let run_field = |status: Option<&ServiceStatus>| {
+    let app_id = status.app_id;
+    let previous = state.statuses.get(&app_id);
+    let run_field = |status: Option<&AppStatus>| {
         status.and_then(|status| status.run.as_ref()).map(|run| (run.id, run.is_port_unresponsive, run.failure.clone()))
     };
     let changed = previous.is_none_or(|previous| {
@@ -1156,35 +1087,35 @@ fn update(state: &mut State, mut status: ServiceStatus) {
             || previous.is_restart_needed != status.is_restart_needed
     }) || run_field(previous) != run_field(Some(&status));
     if changed {
-        broadcast(state, ServiceEvent::ServiceStateChanged(status.clone()));
+        broadcast(state, AppEvent::AppStateChanged(status.clone()));
     }
-    state.statuses.insert(service_id, status);
-    for waiter in state.update_waiters.remove(&service_id).unwrap_or_default() {
+    state.statuses.insert(app_id, status);
+    for waiter in state.update_waiters.remove(&app_id).unwrap_or_default() {
         let _ = waiter.send(());
     }
 }
 
-fn broadcast(state: &mut State, event: ServiceEvent) {
+fn broadcast(state: &mut State, event: AppEvent) {
     state.subscribers.retain(|subscriber| subscriber.send(event.clone()).is_ok());
 }
 
-/// Records a Run that could not be launched at all, leaving the Service Failed.
-fn record_failed_launch(state: &mut State, service_id: Id, origin: Origin, failure: AppdError) {
-    let mut run = Run::new(service_id, origin);
+/// Records a Run that could not be launched at all, leaving the App Failed.
+fn record_failed_launch(state: &mut State, app_id: Id, origin: Origin, failure: AppdError) {
+    let mut run = Run::new(app_id, origin);
     run.failure = Some(failure);
     run.ended_at = Some(SystemTime::now());
-    broadcast(state, ServiceEvent::RunStarted(run.clone()));
+    broadcast(state, AppEvent::RunStarted(run.clone()));
     update(
         state,
-        ServiceStatus {
-            service_id,
-            state: ServiceState::Failed,
+        AppStatus {
+            app_id,
+            state: AppRunState::Failed,
             run: Some(run.clone()),
             awaited_dependencies: Vec::new(),
             is_restart_needed: false,
         },
     );
-    broadcast(state, ServiceEvent::RunEnded(run));
+    broadcast(state, AppEvent::RunEnded(run));
 }
 
 /// Why a Run that ended with `termination` failed, if there is a typed reason.
@@ -1194,29 +1125,29 @@ fn failure_of(state: &State, run_id: Id, termination: Option<Termination>) -> Op
         .or_else(|| state.diagnosed_failures.get(&run_id).cloned())
 }
 
-/// The state a Service moves to when its command ends while in `state`.
-fn state_after_ending(state: ServiceState, termination: Termination) -> ServiceState {
+/// The state an App moves to when its command ends while in `state`.
+fn state_after_ending(state: AppRunState, termination: Termination) -> AppRunState {
     match state {
-        ServiceState::Stopping => ServiceState::Stopped,
+        AppRunState::Stopping => AppRunState::Stopped,
         // A one-shot command (e.g. a migration) may finish within Starting.
-        ServiceState::Starting | ServiceState::Running => {
+        AppRunState::Starting | AppRunState::Running => {
             if termination == (Termination::Exited { code: 0 }) {
-                ServiceState::Exited
+                AppRunState::Exited
             } else {
-                ServiceState::Failed
+                AppRunState::Failed
             }
         }
         other => other,
     }
 }
 
-fn launch_fingerprint(service: &Service, project: &Project, variables: &BTreeMap<String, String>) -> u64 {
+fn launch_fingerprint(app: &App, variables: &BTreeMap<String, String>) -> u64 {
     let mut hasher = DefaultHasher::new();
-    service.command_line.hash(&mut hasher);
-    project.working_directory(service).hash(&mut hasher);
+    app.command_line.hash(&mut hasher);
+    app.working_directory().hash(&mut hasher);
     variables.hash(&mut hasher);
-    service.port.hash(&mut hasher);
-    service.run_before.hash(&mut hasher);
+    app.port.hash(&mut hasher);
+    app.run_before.hash(&mut hasher);
     hasher.finish()
 }
 

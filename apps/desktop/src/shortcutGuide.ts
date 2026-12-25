@@ -1,11 +1,10 @@
-import { isMac, projectShortcut, SHORTCUTS, type Shortcut, serviceShortcut, shortcutLabel } from "./keyboard";
+import { appShortcut, isMac, SHORTCUTS, type Shortcut, shortcutLabel } from "./keyboard";
 
 // The Keyboard Shortcuts dialog's content (Ctrl+/): what this window's
 // keyboard does, grouped.
 
 export type GuideEntry = {
   title: string;
-  /** Each drawn as a key cap, e.g. ["Ctrl+[", "Ctrl+]"]. */
   keys: string[];
 };
 
@@ -16,14 +15,11 @@ const entry = (title: string, ...shortcuts: (Shortcut | string)[]): GuideEntry =
   keys: shortcuts.map((shortcut) => (typeof shortcut === "string" ? shortcut : shortcutLabel(shortcut))),
 });
 
-/** e.g. "Ctrl+1–9". */
-const range = (first: Shortcut) => `${shortcutLabel(first)}–9`;
+const range = (first: Shortcut) => `${shortcutLabel(first)}…`;
 
-/** Ctrl+L clears the log on macOS too, as ⌃L does in the macOS app. */
 export const CLEAR_LOG = isMac ? "⌃L" : "Ctrl+L";
 
-/** The modifiers that show the rows' number badges while held. */
-export const BADGE_MODIFIERS = isMac ? ["⌘", "⌥⌘"] : ["Ctrl", "Ctrl+Alt"];
+export const BADGE_MODIFIERS = isMac ? ["⌘", "⌘"] : ["Ctrl", "Ctrl"];
 
 /** Two columns of groups. */
 export function shortcutGuide(): GuideGroup[][] {
@@ -33,26 +29,24 @@ export function shortcutGuide(): GuideGroup[][] {
         title: "Go",
         entries: [
           entry("Command Palette", SHORTCUTS.palette),
-          entry("Project 1–9", range(projectShortcut(0)!)),
-          entry("Service 1–9 of the project", range(serviceShortcut(0)!)),
-          entry("Previous / Next Service", SHORTCUTS.previousService, SHORTCUTS.nextService),
+          entry("App 1…9", range(appShortcut(0)!)),
+          entry("Previous / Next App", SHORTCUTS.previousApp, SHORTCUTS.nextApp),
           entry("Ports", SHORTCUTS.ports),
         ],
       },
       {
-        title: "Service",
+        title: "App",
         entries: [
           entry("Start or Restart", SHORTCUTS.startOrRestart),
           entry("Stop", SHORTCUTS.stop),
-          entry("New Service", SHORTCUTS.newService),
+          entry("New App", SHORTCUTS.newApp),
         ],
       },
       {
-        title: "Project",
+        title: "All Apps",
         entries: [
           entry("Start All", SHORTCUTS.startAll),
           entry("Stop All", SHORTCUTS.stopAll),
-          entry("New Project", SHORTCUTS.newProject),
         ],
       },
     ],
@@ -72,11 +66,11 @@ export function shortcutGuide(): GuideGroup[][] {
         entries: [
           entry("Next / Previous column", "→", "←"),
           entry("Move in a list", "↑", "↓"),
-          entry("From the log to the services", "Esc"),
+          entry("From the log to the apps", "Esc"),
         ],
       },
       {
-        title: "App",
+        title: "Window",
         entries: [
           entry("Keyboard Shortcuts", SHORTCUTS.keyboardShortcuts),
           entry("Close Window", SHORTCUTS.closeWindow),

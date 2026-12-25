@@ -1,9 +1,10 @@
 import { type Dispatch, type SetStateAction, useState } from "react";
-import type { Id, Project } from "../bindings";
+import type { CoreView } from "../core";
+import type { Id } from "../bindings";
 import { editorCommands, type MachineRef } from "../editing";
 import { type VariableDraft, variableDrafts, variableEdits } from "../editors";
 import { closeSheet } from "../ui";
-import { ChipList, ChipToggle, Field, FieldHint, FieldLabel, FormSheet, ProjectContext } from "./Form";
+import { ChipList, ChipToggle, Field, FieldHint, FieldLabel, FormSheet } from "./Form";
 import { LayersIcon, PlusIcon, TrashIcon } from "./Icons";
 import { VariableEditor } from "./VariableEditor";
 import styles from "./EnvironmentForm.module.css";
@@ -13,11 +14,11 @@ type ProfileDraft = { id: number; profileId: Id | null; name: string; variables:
 
 let nextProfileId = 0;
 
-/** Edits a Project's variables and its Environment Profiles, and which Profile is active. */
-export function EnvironmentForm({ project, machine }: { project: Project; machine?: MachineRef }) {
-  const [variables, setVariables] = useState(() => variableDrafts(project.variables));
+/** Edits the shared variables and Environment Profiles, and which Profile is active. */
+export function EnvironmentForm({ view, machine }: { view: CoreView; machine?: MachineRef }) {
+  const [variables, setVariables] = useState(() => variableDrafts(view.variables));
   const [profiles, setProfiles] = useState<ProfileDraft[]>(() =>
-    (project.profiles ?? []).map((profile) => ({
+    view.profiles.map((profile) => ({
       id: ++nextProfileId,
       profileId: profile.id,
       name: profile.name,
@@ -25,7 +26,7 @@ export function EnvironmentForm({ project, machine }: { project: Project; machin
     })),
   );
   const [activeId, setActiveId] = useState<number | null>(
-    () => profiles.find((draft) => draft.profileId !== null && draft.profileId === project.activeProfileID)?.id ?? null,
+    () => profiles.find((draft) => draft.profileId !== null && draft.profileId === view.activeProfileID)?.id ?? null,
   );
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -41,7 +42,6 @@ export function EnvironmentForm({ project, machine }: { project: Project; machin
   const updateProfile = (id: number, change: Partial<ProfileDraft>) =>
     setProfiles((profiles) => profiles.map((profile) => (profile.id === id ? { ...profile, ...change } : profile)));
 
-  /** A setter for one Profile's variables, for its VariableEditor. */
   const profileVariables =
     (id: number): Dispatch<SetStateAction<VariableDraft[]>> =>
     (action) =>
@@ -58,7 +58,6 @@ export function EnvironmentForm({ project, machine }: { project: Project; machin
     setError(null);
     const active = profiles.findIndex((profile) => profile.id === activeId);
     const result = await editorCommands(machine ?? null).saveEnvironment(
-      project.id,
       variableEdits(variables),
       profiles.map((profile) => ({
         profileId: profile.profileId,
@@ -76,16 +75,8 @@ export function EnvironmentForm({ project, machine }: { project: Project; machin
     <FormSheet
       icon={<LayersIcon size={16} />}
       title="Environment"
-      subtitle={
-        machine ? (
-          <ProjectContext preposition="for" name={project.name} machine={machine.name} />
-        ) : (
-          <>
-            for <strong>{project.name}</strong>
-          </>
-        )
-      }
-      hint="Running services show “restart to apply” when their environment changes."
+      subtitle="for every app"
+      hint="Running apps show “restart to apply” when their environment changes."
       error={error}
       primaryTitle="Save"
       isPrimaryDisabled={isSaving}
@@ -93,14 +84,8 @@ export function EnvironmentForm({ project, machine }: { project: Project; machin
       onCancel={closeSheet}
       onSubmit={() => void save()}
     >
-      <Field title="Project variables" note="every service gets these" hint="A service’s own variables override them.">
-        {() => (
-          <VariableEditor
-            variables={variables}
-            setVariables={setVariables}
-            label="Project variables"
-          />
-        )}
+      <Field title="Environment variables" note="every app gets these" hint="An app’s own variables override them.">
+        {() => <VariableEditor variables={variables} setVariables={setVariables} label="Environment variables" />}
       </Field>
       <section className={styles.profiles} aria-label="Profiles">
         <div className={styles.profilesHeader}>
@@ -118,8 +103,8 @@ export function EnvironmentForm({ project, machine }: { project: Project; machin
         </div>
         {profiles.length === 0 ? (
           <FieldHint>
-            A profile is a named set of variables, like “Testing”, that overrides the project’s and each service’s while
-            it is active.
+            A profile is a named set of variables, like “Testing”, that overrides the shared and each app’s variables
+            while it is active.
           </FieldHint>
         ) : (
           <>

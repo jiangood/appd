@@ -1,11 +1,11 @@
-//! What crosses to the UI: a snapshot of the Projects and Service statuses,
-//! then the core's own events as diffs over a channel. Statuses carry their
-//! failure in the core's words, so the UI never words errors itself.
+//! What crosses to the UI: a snapshot of the Apps, environment and App
+//! statuses, then the core's own events as diffs over a channel. Statuses
+//! carry their failure in the core's words, so the UI never words errors
+//! itself.
 
-use std::collections::HashMap;
 use std::sync::Mutex;
 
-use engine::{AppdError, Id, Project, ProjectLibraryEvent, ServiceEvent, ServiceState, ServiceStatus};
+use engine::{App, AppEvent, AppLibraryEvent, AppStatus, AppdError, EnvironmentProfile, Id, Variables};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::async_runtime::JoinHandle;
@@ -17,35 +17,29 @@ use crate::{AppState, Core};
 #[derive(Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
-    projects: Vec<Project>,
-    /// Services that never ran have no status: they are Stopped.
+    apps: Vec<App>,
+    variables: Variables,
+    profiles: Vec<EnvironmentProfile>,
+    #[serde(rename = "activeProfileID", skip_serializing_if = "Option::is_none")]
+    active_profile_id: Option<Id>,
+    /// Apps that never ran have no status: they are Stopped.
     statuses: Vec<StatusView>,
-    project_states: Vec<ProjectState>,
 }
 
-/// A Service's status with the message of its Run's failure, if any.
+/// An App's status with the message of its Run's failure, if any.
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct StatusView {
     #[serde(flatten)]
-    pub(crate) status: ServiceStatus,
+    pub(crate) status: AppStatus,
     failure_message: Option<String>,
 }
 
 impl StatusView {
-    fn new(status: ServiceStatus) -> StatusView {
+    fn new(status: AppStatus) -> StatusView {
         let failure_message = status.run.as_ref().and_then(|run| run.failure.as_ref()).map(AppdError::message);
         StatusView { status, failure_message }
     }
-}
-
-/// A Project's most significant Service state (the sidebar glyph); `None`
-/// for a Project without Services.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectState {
-    project_id: Id,
-    pub(crate) state: Option<ServiceState>,
 }
 
 /// A command's failure: the core's typed error, and its message for the user.
@@ -73,11 +67,9 @@ impl From<AppdError> for CommandError {
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", content = "event", rename_all = "camelCase")]
 pub enum CoreEvent {
-    Library(ProjectLibraryEvent),
-    /// A Service's state changed (Runs starting and ending show up here too).
+    Library(AppLibraryEvent),
+    /// An App's state changed (Runs starting and ending show up here too).
     Status(StatusView),
-    /// Sent after the event that changed it.
-    ProjectState(ProjectState),
 }
 
 /// The windows' subscriptions, stopped once the window is gone: a send to
@@ -130,37 +122,28 @@ pub(crate) fn subscribe_task(
     core: &Core,
     mut send: impl FnMut(CoreEvent) -> bool + Send + 'static,
 ) -> (Snapshot, JoinHandle<()>) {
-    let (projects, mut library_events) = core.library.subscribe();
-    let (statuses, mut service_events) = core.targets.subscribe();
-    let mut view = View::new(projects, statuses);
+    let (library, mut library_events) = core.library.subscribe();
+    let (statuses, mut app_events) = core.targets.subscribe();
     let snapshot = Snapshot {
-        projects: view.projects.clone(),
-        statuses: view.status_views(),
-        project_states: view.project_states(),
+        apps: library.apps,
+        variables: library.variables,
+        profiles: library.profiles,
+        active_profile_id: library.active_profile_id,
+        statuses: statuses.values().map(|status| StatusView::new(status.clone())).collect(),
     };
 
     let task = tauri::async_runtime::spawn(async move {
         loop {
-            let (mut sent, project_id) = tokio::select! {
-                Some(event) = library_events.recv() => {
-                    let project_id = view.apply_library(&event);
-                    let mut sent = vec![CoreEvent::Library(event)];
-                    // Its Services' statuses may have changed with them.
-                    sent.extend(project_id.into_iter().flat_map(|id| view.project_statuses(id)).map(CoreEvent::Status));
-                    (sent, project_id)
-                }
-                Some(event) = service_events.recv() => {
-                    let ServiceEvent::ServiceStateChanged(status) = event else { continue };
-                    let project_id = view.apply_status(&status);
-                    (vec![CoreEvent::Status(view.status_view(&status))], project_id)
+            let event = tokio::select! {
+                Some(event) = library_events.recv() => CoreEvent::Library(event),
+                Some(event) = app_events.recv() => {
+                    let AppEvent::AppStateChanged(status) = event else { continue };
+                    CoreEvent::Status(StatusView::new(status))
                 }
                 else => return,
             };
-            sent.extend(project_id.and_then(|id| view.refresh_state(id)).map(CoreEvent::ProjectState));
-            for event in sent {
-                if !send(event) {
-                    return;
-                }
+            if !send(event) {
+                return;
             }
         }
     });
@@ -172,84 +155,4 @@ pub(crate) fn snapshot(core: &Core) -> Snapshot {
     let (snapshot, task) = subscribe_task(core, |_| false);
     task.abort();
     snapshot
-}
-
-/// One subscriber's copy of the state, for the derived Project states: of
-/// The window's view of this computer's Projects.
-pub(crate) struct View {
-    pub(crate) projects: Vec<Project>,
-    statuses: HashMap<Id, ServiceStatus>,
-    states: HashMap<Id, Option<ServiceState>>,
-}
-
-impl View {
-    pub(crate) fn new(projects: Vec<Project>, statuses: HashMap<Id, ServiceStatus>) -> View {
-        let mut view = View { projects, statuses, states: HashMap::new() };
-        view.states = view.project_states().into_iter().map(|state| (state.project_id, state.state)).collect();
-        view
-    }
-
-    pub(crate) fn status_views(&self) -> Vec<StatusView> {
-        self.statuses.values().map(|status| self.status_view(status)).collect()
-    }
-
-    pub(crate) fn project_states(&self) -> Vec<ProjectState> {
-        self.projects.iter().map(|project| self.project_state(project)).collect()
-    }
-
-    /// Applies the event; returns the Project whose state may have changed.
-    fn apply_library(&mut self, event: &ProjectLibraryEvent) -> Option<Id> {
-        match event {
-            ProjectLibraryEvent::ProjectAdded { project, .. } => {
-                self.projects.push(project.clone());
-                Some(project.id)
-            }
-            ProjectLibraryEvent::ProjectUpdated { project, .. } => {
-                if let Some(existing) = self.projects.iter_mut().find(|existing| existing.id == project.id) {
-                    *existing = project.clone();
-                }
-                Some(project.id)
-            }
-            ProjectLibraryEvent::ProjectRemoved { id, .. } => {
-                self.projects.retain(|project| project.id != *id);
-                self.states.remove(id);
-                None
-            }
-        }
-    }
-
-    pub(crate) fn status_view(&self, status: &ServiceStatus) -> StatusView {
-        StatusView::new(status.clone())
-    }
-
-    /// The statuses of the Project's Services that have one.
-    fn project_statuses(&self, project_id: Id) -> Vec<StatusView> {
-        let Some(project) = self.projects.iter().find(|project| project.id == project_id) else { return Vec::new() };
-        project
-            .services
-            .iter()
-            .filter_map(|service| self.statuses.get(&service.id))
-            .map(|s| self.status_view(s))
-            .collect()
-    }
-
-    pub(crate) fn apply_status(&mut self, status: &ServiceStatus) -> Option<Id> {
-        self.statuses.insert(status.service_id, status.clone());
-        self.projects.iter().find(|project| project.service(status.service_id).is_some()).map(|project| project.id)
-    }
-
-    /// The Project's state if it differs from the last one sent.
-    pub(crate) fn refresh_state(&mut self, project_id: Id) -> Option<ProjectState> {
-        let project = self.projects.iter().find(|project| project.id == project_id)?;
-        let state = self.project_state(project);
-        (self.states.insert(project_id, state.state) != Some(state.state)).then_some(state)
-    }
-
-    fn project_state(&self, project: &Project) -> ProjectState {
-        let states = project
-            .services
-            .iter()
-            .map(|service| self.statuses.get(&service.id).map_or(ServiceState::Stopped, |status| status.state));
-        ProjectState { project_id: project.id, state: ServiceState::most_significant(states) }
-    }
 }

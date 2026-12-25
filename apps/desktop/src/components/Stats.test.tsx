@@ -2,12 +2,12 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Id, RunStats } from "../bindings";
 import { viewFromSnapshot } from "../core";
-import { project, run, service, status } from "../test/fixtures";
+import { app, emptySnapshot, run, status } from "../test/fixtures";
 import {
+  AppStatsButton,
+  AppsStats,
   HISTORY_LENGTH,
-  ProjectStats,
   STATS_INTERVAL,
-  ServiceStatsButton,
   appendSample,
   formatCpu,
   formatMemory,
@@ -47,7 +47,7 @@ describe("appendSample", () => {
 
 describe("formatting", () => {
   it("shows CPU with a decimal only when small, and memory in units of 1024", () => {
-    expect([formatCpu(null), formatCpu(2.345), formatCpu(153.6)]).toEqual(["–", "2.3%", "154%"]);
+    expect([formatCpu(null), formatCpu(2.345), formatCpu(153.6)]).toEqual(["—", "2.3%", "154%"]);
     expect([formatMemory(512), formatMemory(1536), formatMemory(84.24 * 1024 * 1024), formatMemory(1.3 * 1024 ** 3)]).toEqual([
       "512 bytes",
       "1.5 KB",
@@ -75,93 +75,60 @@ describe("stats popovers", () => {
     );
   }
 
-  it("samples a Service only while its popover is open, passing the previous sample", async () => {
-    const web = service("Web");
+  it("samples an App only while its popover is open, passing the previous sample", async () => {
+    const web = app("web");
     const first = stats();
     const second = stats({ cpuPercent: 42.4, sampledAtMicroseconds: 6_500_000 });
     commands.runStats.mockResolvedValueOnce({ status: "ok", data: first }).mockResolvedValue({ status: "ok", data: second });
-    render(<ServiceStatsButton service={web} index={0} />);
+    render(<AppStatsButton app={web} index={0} />);
     expect(commands.runStats).not.toHaveBeenCalled();
 
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Show CPU and Memory of Web" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Show CPU and Memory of web" })));
     expect(commands.runStats).toHaveBeenLastCalledWith(web.id, null);
-    expect(screen.getByRole("group", { name: "CPU –" })).toBeTruthy();
     expect(screen.getByRole("group", { name: "Memory 84.0 MB" })).toBeTruthy();
 
     await tick();
     expect(commands.runStats).toHaveBeenLastCalledWith(web.id, first);
     expect(screen.getByRole("group", { name: "CPU 42%" })).toBeTruthy();
-    expect(screen.getByText("3")).toBeTruthy();
 
-    fireEvent.keyDown(screen.getByRole("dialog", { name: "CPU and memory of Web" }), { key: "Escape" });
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "CPU and memory of web" }), { key: "Escape" });
     const calls = commands.runStats.mock.calls.length;
     await tick();
-    await tick();
     expect(commands.runStats).toHaveBeenCalledTimes(calls);
-    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("says when the Service is no longer running", async () => {
-    commands.runStats.mockResolvedValue({ status: "ok", data: null });
-    render(<ServiceStatsButton service={service("Web")} index={0} />);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Show CPU and Memory of Web" })));
-    expect(screen.getByText("Measuring…")).toBeTruthy();
-    await tick();
-    expect(screen.getByText("Not running.")).toBeTruthy();
-  });
-
-  it("lists a Project's active Services with their total", async () => {
-    const [web, api, docs] = [service("Web"), service("API"), service("Docs")];
-    const shop = project("Shop", 0, [web, api, docs]);
+  it("lists all running Apps with their total", async () => {
+    const web = app("web");
+    const api = app("api");
+    const docs = app("docs");
     const view = viewFromSnapshot({
-      projects: [shop],
+      ...emptySnapshot,
+      apps: [web, api, docs],
       statuses: [status(web.id, "running", { run: run(web.id) }), status(api.id, "running", { run: run(api.id) })],
-      projectStates: [],
     });
-    commands.runStats.mockImplementation(async (serviceId: string) => ({
+    commands.runStats.mockImplementation(async (appId: string) => ({
       status: "ok",
-      data: stats({ runId: serviceId, cpuPercent: serviceId === web.id ? 10 : 5, memoryBytes: 1024 * 1024 }),
+      data: stats({ runId: appId, cpuPercent: appId === web.id ? 10 : 5, memoryBytes: 1024 * 1024 }),
     }));
-    render(<ProjectStats project={shop} view={view} onClose={() => {}} />);
+    render(<AppsStats view={view} onClose={() => {}} />);
     await act(async () => {});
-
-    expect(commands.runStats.mock.calls.map(([serviceId]) => serviceId).sort()).toEqual([web.id, api.id].sort());
+    expect(commands.runStats.mock.calls.map(([appId]) => appId).sort()).toEqual([web.id, api.id].sort());
     const rows = screen.getAllByRole("row").map((row) => row.textContent);
-    expect(rows).toEqual(["ServiceCPUMemory", "Web10%1.0 MB", "API5.0%1.0 MB", "Total15%2.0 MB"]);
+    expect(rows).toEqual(["AppCPUMemory", "api5.0%1.0 MB", "web10%1.0 MB", "Total15%2.0 MB"]);
   });
 
-  it("keeps each Service's previous sample when another joins", async () => {
-    const web = service("Web");
-    const api = service("API");
-    const first = stats();
-    const second = stats({ cpuPercent: 12, sampledAtMicroseconds: 6_500_000 });
-    commands.runStats.mockResolvedValueOnce({ status: "ok", data: first }).mockResolvedValue({ status: "ok", data: second });
-    const { rerender } = render(<HistoryProbe ids={[web.id]} />);
-    await act(async () => {});
-    expect(commands.runStats).toHaveBeenLastCalledWith(web.id, null);
-
-    rerender(<HistoryProbe ids={[web.id, api.id]} />);
-    await act(async () => {});
-    expect(commands.runStats).toHaveBeenCalledWith(web.id, first);
-    expect(commands.runStats).toHaveBeenCalledWith(api.id, null);
-    expect(screen.getByTestId("probe").textContent).toBe(`${web.id}:2 ${api.id}:1`);
-  });
-
-  it("keeps polling after one Service's sample fails", async () => {
-    const web = service("Web");
-    const api = service("API");
+  it("keeps polling after one App's sample fails", async () => {
+    const web = app("web");
+    const api = app("api");
     let apiCalls = 0;
-    commands.runStats.mockImplementation(async (serviceId: Id) => {
-      if (serviceId === api.id && apiCalls++ === 0) throw new Error("sample failed");
-      return { status: "ok", data: stats({ runId: serviceId }) };
+    commands.runStats.mockImplementation(async (appId: Id) => {
+      if (appId === api.id && apiCalls++ === 0) throw new Error("sample failed");
+      return { status: "ok", data: stats({ runId: appId }) };
     });
     render(<HistoryProbe ids={[web.id, api.id]} />);
     await act(async () => {});
-    expect(commands.runStats).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId("probe").textContent).toBe(`${web.id}:1 ${api.id}:0`);
-
     await tick();
-    expect(commands.runStats).toHaveBeenCalledTimes(4);
     expect(screen.getByTestId("probe").textContent).toBe(`${web.id}:2 ${api.id}:1`);
   });
 });

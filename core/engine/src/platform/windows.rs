@@ -178,7 +178,7 @@ pub(super) fn scan_listeners() -> Vec<ListeningProcess> {
                 name,
                 executable_path,
                 ports: normalized(ports),
-                // Long names and links resolved, as Project folders are: a
+                // Long names and links resolved, as working directories are: a
                 // process started in `C:\Users\RUNNER~1` is in `C:\Users\runneradmin`.
                 working_directory: working_directory
                     .map(|directory| super::resolved_path(&without_trailing_separator(&directory))),
@@ -373,11 +373,11 @@ pub(super) fn parents() -> HashMap<Pid, Pid> {
 }
 
 /// What Windows runs and would start again, which appd never stops:
-/// every Windows service's process, labelled with its services' names, and
+/// every Windows app's process, labelled with its apps' names, and
 /// (unless appd itself runs there) every other process
-/// of session 0, where services live, labelled with its executable's name.
+/// of session 0, where apps live, labelled with its executable's name.
 pub(super) fn managed_jobs() -> HashMap<Pid, String> {
-    let mut jobs = services();
+    let mut jobs = apps();
     let own_session = session_of(unsafe { GetCurrentProcessId() } as Pid);
     if own_session != Some(0) {
         for process in processes() {
@@ -389,15 +389,15 @@ pub(super) fn managed_jobs() -> HashMap<Pid, String> {
     jobs
 }
 
-/// The running Windows services, by process: their names, comma-separated
+/// The running Windows apps, by process: their names, comma-separated
 /// (one `svchost.exe` may host several).
-fn services() -> HashMap<Pid, String> {
+fn apps() -> HashMap<Pid, String> {
     let mut names: HashMap<Pid, Vec<String>> = HashMap::new();
     let manager = unsafe { OpenSCManagerW(ptr::null(), ptr::null(), SC_MANAGER_ENUMERATE_SERVICE) };
     if manager.is_null() {
         return HashMap::new();
     }
-    // 64 KiB holds a few hundred services; more come in further calls.
+    // 64 KiB holds a few hundred apps; more come in further calls.
     let mut buffer = vec![0u64; 8 * 1024];
     let mut resume = 0u32;
     loop {
@@ -417,12 +417,12 @@ fn services() -> HashMap<Pid, String> {
             )
         } != 0;
         let more = !succeeded && unsafe { windows_sys::Win32::Foundation::GetLastError() } == ERROR_MORE_DATA;
-        let services = buffer.as_ptr().cast::<ENUM_SERVICE_STATUS_PROCESSW>();
+        let apps = buffer.as_ptr().cast::<ENUM_SERVICE_STATUS_PROCESSW>();
         for index in 0..count as usize {
-            let service = unsafe { &*services.add(index) };
-            let pid = service.ServiceStatusProcess.dwProcessId;
+            let app = unsafe { &*apps.add(index) };
+            let pid = app.ServiceStatusProcess.dwProcessId;
             if pid != 0 {
-                names.entry(pid as Pid).or_default().push(unsafe { wide_at(service.lpServiceName) });
+                names.entry(pid as Pid).or_default().push(unsafe { wide_at(app.lpServiceName) });
             }
         }
         if !more {

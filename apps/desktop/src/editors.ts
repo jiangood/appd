@@ -1,19 +1,46 @@
 import {
   commands,
+  type App,
+  type AppSuggestion,
   type Id,
-  type Service,
-  type ServiceSuggestion,
   type SuggestionEdit,
   type VariableEdit,
   type Variables,
 } from "./bindings";
 import { report } from "./actions";
 import type { MachineRef } from "./editing";
-import { showAlert, showSheet } from "./ui";
+import { showAlert } from "./ui";
+
+/** Writes the whole configuration to a `config.json` the user picks. */
+export async function exportConfig() {
+  const file = await commands.chooseExportConfigFile();
+  if (file) report(await commands.exportConfig(file));
+}
+
+/** Replaces the whole configuration from a `config.json`, after confirming. */
+export async function importConfig() {
+  const file = await commands.chooseConfigFile();
+  if (!file) return;
+  showAlert({
+    kind: "confirm",
+    title: "Replace configuration?",
+    message: "Every App, Environment Profile and setting will be replaced by the chosen config.json. Running apps are stopped first.",
+    confirmLabel: "Replace",
+    isDestructive: true,
+    onConfirm: async () => {
+      const result = await commands.importConfig(file);
+      if (result.status === "ok") {
+        window.location.reload();
+      } else {
+        report(result);
+      }
+    },
+  });
+}
 
 // What the editors work on before saving: variable rows and reviewed
-// Suggestions, and the actions around them (import, export, the active
-// Profile). Parsing and validation happen in the core, on save.
+// Suggestions, and the actions around them (removal, the active Profile).
+// Parsing and validation happen in the core, on save.
 
 let nextDraftId = 0;
 const draftId = () => ++nextDraftId;
@@ -24,7 +51,7 @@ export type VariableDraft = {
   name: string;
   value: string;
   isSecret: boolean;
-  /** Whether the configuration has a value: a Secret a Project file named without one has none. */
+  /** Whether the configuration has a value. */
   isValueKnown: boolean;
   isRevealed: boolean;
 };
@@ -63,11 +90,11 @@ export function variableDrafts(
   return [...plain, ...secrets];
 }
 
-/** The service's variables, as its layer. */
-export function serviceVariables(service: Service): Variables {
+/** The app's variables, as its layer. */
+export function appVariables(app: App): Variables {
   return {
-    values: service.environment,
-    secretNames: service.secretNames ?? [],
+    values: app.environment,
+    secretNames: app.secretNames ?? [],
   };
 }
 
@@ -86,7 +113,7 @@ export function variableEdits(drafts: VariableDraft[]): VariableEdit[] {
 /** A Suggestion as reviewed before saving: checked or not, and edited. */
 export type SuggestionDraft = {
   id: number;
-  suggestion: ServiceSuggestion;
+  suggestion: AppSuggestion;
   isChecked: boolean;
   key: string;
   workingDirectory: string;
@@ -94,13 +121,13 @@ export type SuggestionDraft = {
   port: string;
   /** The drafts it starts after; only the checked ones are saved. */
   startsAfter: number[];
-  /** The Keys of the Project's Services it starts after. */
-  startsAfterServices: string[];
+  /** The Keys of existing Apps it starts after. */
+  startsAfterApps: string[];
   /** The drafts merged into this one, to split it again. */
   mergedFrom: SuggestionDraft[];
 };
 
-function suggestionDraft(suggestion: ServiceSuggestion): SuggestionDraft {
+function suggestionDraft(suggestion: AppSuggestion): SuggestionDraft {
   return {
     id: draftId(),
     suggestion,
@@ -110,18 +137,18 @@ function suggestionDraft(suggestion: ServiceSuggestion): SuggestionDraft {
     commandLine: suggestion.commandLine,
     port: suggestion.port === null ? "" : String(suggestion.port),
     startsAfter: [],
-    startsAfterServices: [],
+    startsAfterApps: [],
     mergedFrom: [],
   };
 }
 
 export function suggestionDrafts(
-  suggestions: ServiceSuggestion[],
+  suggestions: AppSuggestion[],
 ): SuggestionDraft[] {
   return suggestions.map(suggestionDraft);
 }
 
-/** The checked drafts, to add, each starting after the checked drafts and the Project's Services it picked. */
+/** The checked drafts, to add, each starting after the checked drafts and existing Apps it picked. */
 export function suggestionEdits(drafts: SuggestionDraft[]): SuggestionEdit[] {
   const checked = drafts.filter((draft) => draft.isChecked);
   const keys = new Map(checked.map((draft) => [draft.id, draft.key]));
@@ -132,14 +159,14 @@ export function suggestionEdits(drafts: SuggestionDraft[]): SuggestionEdit[] {
       commandLine,
       port,
       startsAfter,
-      startsAfterServices,
+      startsAfterApps,
     }) => ({
       key,
       workingDirectory,
       commandLine,
       port,
       dependencyKeys: [
-        ...startsAfterServices,
+        ...startsAfterApps,
         ...startsAfter.flatMap((id) => keys.get(id) ?? []),
       ],
     }),
@@ -147,7 +174,7 @@ export function suggestionEdits(drafts: SuggestionDraft[]): SuggestionEdit[] {
 }
 
 /** A draft as the Suggestion it now is, with the user's edits, to merge it. */
-export function editedSuggestion(draft: SuggestionDraft): ServiceSuggestion {
+export function editedSuggestion(draft: SuggestionDraft): AppSuggestion {
   const port = /^\d+$/.test(draft.port.trim())
     ? Number(draft.port.trim())
     : null;
@@ -160,15 +187,11 @@ export function editedSuggestion(draft: SuggestionDraft): ServiceSuggestion {
   };
 }
 
-/**
- * Replaces the drafts `ids` with one, checked, for `merged` (the core's merge
- * of them), where the first of them was. Drafts that started after any of
- * them start after the merged one.
- */
+/** Replaces the drafts `ids` with one, checked, for `merged`. */
 export function mergingDrafts(
   drafts: SuggestionDraft[],
   ids: number[],
-  merged: ServiceSuggestion,
+  merged: AppSuggestion,
 ): SuggestionDraft[] {
   const parts = drafts.filter((draft) => ids.includes(draft.id));
   if (parts.length === 0) return drafts;
@@ -178,8 +201,8 @@ export function mergingDrafts(
     startsAfter: unique(parts.flatMap((part) => part.startsAfter)).filter(
       (id) => !ids.includes(id),
     ),
-    startsAfterServices: [
-      ...new Set(parts.flatMap((part) => part.startsAfterServices)),
+    startsAfterApps: [
+      ...new Set(parts.flatMap((part) => part.startsAfterApps)),
     ],
     mergedFrom: parts,
   };
@@ -193,85 +216,36 @@ export function mergingDrafts(
   );
 }
 
-/** The drafts running one Compose service each that `draft` (running several) could split into. */
-export function containerDrafts(
-  drafts: SuggestionDraft[],
-  draft: SuggestionDraft,
-): SuggestionDraft[] {
-  const services = draft.suggestion.composeServices ?? [];
-  if (services.length < 2) return [];
-  return drafts.filter((other) => {
-    const own = other.suggestion.composeServices ?? [];
-    return (
-      other.id !== draft.id &&
-      own.length === 1 &&
-      services.includes(own[0]) &&
-      other.suggestion.foundIn === draft.suggestion.foundIn &&
-      other.workingDirectory === draft.workingDirectory
-    );
-  });
+/** Whether `draft` was merged here and can be split back. */
+export function canSplit(draft: SuggestionDraft): boolean {
+  return draft.mergedFrom.length > 0;
 }
 
-/** Whether `draft` can be split again: merged here, or one running a whole Compose file found with its containers. */
-export function canSplit(
-  drafts: SuggestionDraft[],
-  draft: SuggestionDraft,
-): boolean {
-  return (
-    draft.mergedFrom.length > 0 || containerDrafts(drafts, draft).length > 0
-  );
-}
-
-/**
- * Undoes a merge, or checks the one-per-container drafts instead of one
- * running the whole Compose file (which they start after what it started
- * after). Drafts that started after it start after all of them.
- */
+/** Undoes a merge. Drafts that started after it start after all of its parts. */
 export function splittingDraft(
   drafts: SuggestionDraft[],
   id: number,
 ): SuggestionDraft[] {
   const draft = drafts.find((draft) => draft.id === id);
-  if (draft === undefined) return drafts;
-  if (draft.mergedFrom.length > 0) {
-    const parts = draft.mergedFrom.map((part) => ({
-      ...part,
-      isChecked: true,
-    }));
-    const partIds = parts.map((part) => part.id);
-    return drafts.flatMap((other) =>
-      other.id === id
-        ? parts
-        : [
-            {
-              ...other,
-              startsAfter: replacing(other.startsAfter, [id], partIds),
-            },
-          ],
-    );
-  }
-  const partIds = containerDrafts(drafts, draft).map((part) => part.id);
-  if (partIds.length === 0) return drafts;
-  return drafts.map((other) => {
-    if (other.id === id) return { ...other, isChecked: false };
-    const startsAfter = replacing(other.startsAfter, [id], partIds);
-    return partIds.includes(other.id)
-      ? {
-          ...other,
-          isChecked: true,
-          startsAfter: unique([...startsAfter, ...draft.startsAfter]),
-          startsAfterServices: [
-            ...new Set([
-              ...other.startsAfterServices,
-              ...draft.startsAfterServices,
-            ]),
-          ],
-        }
-      : { ...other, startsAfter };
-  });
+  if (draft === undefined || draft.mergedFrom.length === 0) return drafts;
+  const parts = draft.mergedFrom.map((part) => ({
+    ...part,
+    isChecked: true,
+  }));
+  const partIds = parts.map((part) => part.id);
+  return drafts.flatMap((other) =>
+    other.id === id
+      ? parts
+      : [
+          {
+            ...other,
+            startsAfter: replacing(other.startsAfter, [id], partIds),
+          },
+        ],
+  );
 }
 
-/** Whether `draft` starts after `other`, directly or through other checked drafts: then `other` can't start after it. */
+/** Whether `draft` starts after `other`, directly or through other checked drafts. */
 export function draftStartsAfter(
   drafts: SuggestionDraft[],
   draft: SuggestionDraft,
@@ -309,53 +283,23 @@ export function directoryLabel(workingDirectory: string): string {
   return workingDirectory || ".";
 }
 
-/**
- * Asks for a Project file, reads it, and opens its review sheet, or says why
- * it can't be imported.
- */
-export async function importProject(_machine: MachineRef | null = null) {
-  const file = await commands.chooseProjectFile();
-  if (!file) return;
-  const result = await commands.readProjectFile(file);
-  if (result.status === "ok") {
-    showSheet({ kind: "importProject", file, preview: result.data });
-  } else {
-    showAlert({
-      kind: "importFailure",
-      fileName: file.split("/").pop() ?? file,
-      message: result.error.message,
-    });
-  }
-}
-
-/** Asks where to save the Project's file, then writes it. */
-export async function exportProject(projectId: Id) {
-  const file = await commands.chooseExportFile(projectId);
-  if (file.status === "error") return report(file);
-  if (file.data) report(await commands.exportProject(projectId, file.data));
-}
-
 // Each on this computer.
 
-export async function setActiveProfile(projectId: Id, profileId: Id | null, _machineId: Id | null = null) {
-  report(await commands.setActiveProfile(projectId, profileId));
+export async function setActiveProfile(profileId: Id | null, _machineId: Id | null = null) {
+  report(await commands.setActiveProfile(profileId));
 }
 
-export async function removeProject(projectId: Id, _machineId: Id | null = null) {
-  report(await commands.removeProject(projectId));
-}
-
-/** Asks before removing the Service, naming the Services that depend on it. */
-export async function requestRemoveService(serviceId: Id, _machine: MachineRef | null = null) {
-  const relations = await commands.serviceRelations(serviceId);
+/** Asks before removing the App, naming the Apps that depend on it. */
+export async function requestRemoveApp(appId: Id, _machine: MachineRef | null = null) {
+  const relations = await commands.appRelations(appId);
   if (relations.status === "error") return report(relations);
   showAlert({
-    kind: "removeService",
-    serviceId,
+    kind: "removeApp",
+    appId,
     dependents: relations.data.dependents,
   });
 }
 
-export async function removeService(serviceId: Id, _machineId: Id | null = null) {
-  report(await commands.removeService(serviceId));
+export async function removeApp(appId: Id, _machineId: Id | null = null) {
+  report(await commands.removeApp(appId));
 }

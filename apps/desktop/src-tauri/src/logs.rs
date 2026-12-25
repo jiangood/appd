@@ -28,20 +28,20 @@ pub const MAX_LINES: usize = 10_000;
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum LogSource {
-    /// One Run's output: a Service's log.
+    /// One Run's output: an App's log.
     #[serde(rename_all = "camelCase")]
     Run { run_id: Id },
-    /// The latest Runs of these Services, and any they start later, in one stream.
+    /// The latest Runs of these Apps, and any they start later, in one stream.
     #[serde(rename_all = "camelCase")]
-    Services { service_ids: Vec<Id> },
+    Apps { app_ids: Vec<Id> },
 }
 
 /// A line ready to draw.
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LogLine {
-    /// Which Service it came from, in a combined stream.
-    service_id: Option<Id>,
+    /// Which App it came from, in a combined stream.
+    app_id: Option<Id>,
     channel: OutputChannel,
     spans: Vec<Span>,
     /// The local URLs in the line's text, to open on click.
@@ -58,10 +58,10 @@ pub struct LogLink {
 }
 
 impl LogLine {
-    fn new(line: &OutputLine, service_id: Option<Id>) -> LogLine {
+    fn new(line: &OutputLine, app_id: Option<Id>) -> LogLine {
         let spans = Ansi::parse(&line.text).spans;
         let links = if line.channel == OutputChannel::Appd { Vec::new() } else { links(&spans) };
-        LogLine { service_id, channel: line.channel, spans, links }
+        LogLine { app_id, channel: line.channel, spans, links }
     }
 }
 
@@ -139,12 +139,12 @@ async fn subscribe_lines(
             forward(receiver, sender, |line| LogLine::new(&line, None));
             Ok((lines, combined))
         }
-        LogSource::Services { service_ids } => {
-            let ids: HashSet<Id> = service_ids.into_iter().collect();
-            let (lines, receiver) = core.targets.subscribe_to_services(ids).await?;
-            let lines = lines.iter().map(|line| LogLine::new(&line.line, Some(line.service_id))).collect();
+        LogSource::Apps { app_ids } => {
+            let ids: HashSet<Id> = app_ids.into_iter().collect();
+            let (lines, receiver) = core.targets.subscribe_to_apps(ids).await?;
+            let lines = lines.iter().map(|line| LogLine::new(&line.line, Some(line.app_id))).collect();
             let (sender, combined) = mpsc::unbounded_channel();
-            forward(receiver, sender, |line| LogLine::new(&line.line, Some(line.service_id)));
+            forward(receiver, sender, |line| LogLine::new(&line.line, Some(line.app_id)));
             Ok((lines, combined))
         }
     }
@@ -165,19 +165,17 @@ pub(crate) async fn remote_batches(
     stream_batches(buffered, receiver, send).await;
 }
 
-/// Clears the Services' buffers (the log files are kept). Open logs of them
+/// Clears the Apps' buffers (the log files are kept). Open logs of them
 /// show only what comes next once reopened.
 #[tauri::command]
 #[specta::specta]
-pub async fn clear_logs(state: tauri::State<'_, AppState>, service_ids: Vec<Id>) -> CommandResult {
-    if let Some(result) =
-        crate::lan::call(&state, "clear_logs", serde_json::json!({ "service_ids": &service_ids })).await
-    {
+pub async fn clear_logs(state: tauri::State<'_, AppState>, app_ids: Vec<Id>) -> CommandResult {
+    if let Some(result) = crate::lan::call(&state, "clear_logs", serde_json::json!({ "app_ids": &app_ids })).await {
         return result;
     }
     let targets = &state.core()?.targets;
-    for service_id in service_ids {
-        targets.clear_buffer(service_id).await?;
+    for app_id in app_ids {
+        targets.clear_buffer(app_id).await?;
     }
     Ok(())
 }

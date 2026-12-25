@@ -6,6 +6,7 @@
 //! can later be hosted behind IPC without a rewrite.
 
 mod ansi;
+mod app_manager;
 mod dependencies;
 mod detection;
 pub mod editing;
@@ -25,50 +26,49 @@ mod paths;
 mod platform;
 mod port_probe;
 mod process;
-mod project_document;
 pub mod remote;
 mod run_environment;
 mod run_registry;
 mod run_stats;
-mod service_manager;
 mod storage;
 mod targets;
 mod validate;
 mod yaml;
 
 pub use ansi::{Ansi, AnsiColor, Span, StyledLine, TextStyle};
+pub use app_manager::{
+    AppEvent, AppManager, AppManagerOptions, AppRunState, AppStatus, PortChange, PortChangeReason, Run,
+};
 pub use detection::{
-    CargoDetector, CommandSyntax, ComposeDetector, NodeDetector, ProjectScanner, PythonDetector, ScannedDirectory,
-    ServiceDetector, ServiceSuggestion, merge_suggestions,
+    AppDetector, AppScanner, AppSuggestion, CargoDetector, CommandSyntax, NodeDetector, PythonDetector,
+    ScannedDirectory, merge_suggestions,
 };
 pub use editing::{DirectoryEntry, DirectoryListing, ProfileInput};
 pub use error::AppdError;
 pub use fuzzy::FuzzyMatch;
 pub use id::Id;
 pub use key::Key;
-pub use library::{KeyClash, ProfileChanges, ProjectChanges, ProjectLibrary, ProjectLibraryEvent, ServiceChanges};
+pub use library::{AppChanges, AppLibrary, AppLibraryEvent, LibrarySnapshot, ProfileChanges};
 pub use listener::{Listener, ListenerKind, ListenerOwner, PortWarning, port_warnings};
 pub use local_url::LocalUrl;
 pub use logs::{LogBuffer, LogStore};
 pub use model::{
-    EnvironmentProfile, ExecutionTarget, NewService, Project, Service, VariableInput, VariableValue, Variables,
-    free_project_key, service_label, suggested_project_key,
+    App, EnvironmentProfile, ExecutionTarget, NewApp, VariableInput, VariableValue, Variables, app_label, free_app_key,
+    suggested_app_key,
 };
 pub use origin::Origin;
-pub use output::{OutputChannel, OutputLine, ServiceOutputLine};
+pub use output::{AppOutputLine, OutputChannel, OutputLine};
 pub use paths::default_storage_root;
 pub use platform::ProcessStartTime;
 pub use process::{
     LaunchConfiguration, MAX_LINE_LENGTH, ProcessTree, ProcessTreeExit, StopPolicy, Termination, signal_name,
 };
-pub use project_document::{DocumentProfile, DocumentService, ProjectDocument, ProjectFileProblem, ValueKind};
 pub use run_environment::RunEnvironment;
 pub use run_registry::{Orphan, RunRegistry};
 pub use run_stats::{RunStats, sample_process_group};
-pub use service_manager::{
-    PortChange, PortChangeReason, Run, ServiceEvent, ServiceManager, ServiceManagerOptions, ServiceState, ServiceStatus,
+pub use storage::{
+    UnreadableConfigFile, config_path, export_config_text, import_config_text, read_settings, write_settings,
 };
-pub use storage::UnreadableProjectFile;
 pub use targets::{Connecting, FoundOrphans, Launcher, Link, Targets};
 
 /// How serde writes a `SystemTime`, for the TypeScript types: specta's own

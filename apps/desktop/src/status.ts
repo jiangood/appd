@@ -1,19 +1,18 @@
-import type { LogLine, Project, Run, Service, ServiceState, StatusView, SystemTime, Termination } from "./bindings";
+import type { App, AppRunState, LogLine, Run, StatusView, SystemTime, Termination } from "./bindings";
 
-// The words a Service's status shows, as in the macOS app (StateIndicator.swift,
-// ProjectDetailView.swift, LogPane.swift). Errors come worded by the core.
+// The words an App's status shows. Errors come worded by the core.
 
 /** Starting, Running or Stopping: a process may be alive. */
-export function isActive(state: ServiceState): boolean {
+export function isActive(state: AppRunState): boolean {
   return state === "starting" || state === "running" || state === "stopping";
 }
 
-/** Active or Failed: Stop applies. Stopping a Failed Service dismisses its failure, leaving it Stopped. */
-export function isStoppable(state: ServiceState): boolean {
+/** Active or Failed: Stop applies. Stopping a Failed App dismisses its failure, leaving it Stopped. */
+export function isStoppable(state: AppRunState): boolean {
   return isActive(state) || state === "failed";
 }
 
-const STATE_LABELS: Record<ServiceState, string> = {
+const STATE_LABELS: Record<AppRunState, string> = {
   stopped: "Stopped",
   starting: "Starting",
   running: "Running",
@@ -22,9 +21,8 @@ const STATE_LABELS: Record<ServiceState, string> = {
   failed: "Failed",
 };
 
-/** "Running", …; "No services" for a Project without any. */
-export function stateLabel(state: ServiceState | null): string {
-  return state ? STATE_LABELS[state] : "No services";
+export function stateLabel(state: AppRunState | null): string {
+  return state ? STATE_LABELS[state] : "No apps";
 }
 
 /** Running although its Port has not accepted connections in time. */
@@ -33,7 +31,7 @@ export function hasPortWarning(status: StatusView): boolean {
 }
 
 /**
- * Why the active Run is not on the Service's Port, e.g. "Port 3000 is in use
+ * Why the active Run is not on the App's Port, e.g. "Port 3000 is in use
  * by python3 (PID 123), so this run uses port 3001."
  */
 export function portChangeExplanation(status: StatusView): string | null {
@@ -76,65 +74,51 @@ export function statusSummary(status: StatusView): string {
   }
 }
 
-/** What a Service row says: "Manual", "Waiting for API…", the summary, and "restart to apply". */
-export function rowSummary(project: Project, service: Service, status: StatusView): string {
-  if (isManual(service, status)) return "Manual";
+/** What an App row says: "Manual", "Waiting for api…", the summary, and "restart to apply". */
+export function rowSummary(app: App, status: StatusView, apps: App[]): string {
+  if (isManual(app, status)) return "Manual";
   if (status.isRestartNeeded) return `${statusSummary(status)} · restart to apply`;
   if (status.state === "starting" && status.awaitedDependencies.length > 0) {
-    const keys = status.awaitedDependencies.flatMap((id) => project.services.find((s) => s.id === id)?.key ?? []);
-    if (keys.length > 0) return `Waiting for ${listFormat.format(keys)}…`;
+    const keys = status.awaitedDependencies.flatMap((id) => apps.find((other) => other.id === id)?.key ?? []);
+    if (keys.length > 0) return `Waiting for ${formatList(keys)}…`;
   }
   return statusSummary(status);
 }
 
-// MARK: Screen readers (AGENTS.md, Accessibility)
+// MARK: Screen readers
 
-/**
- * The text as a screen reader should say it: "Running · port 3000" →
- * "Running, port 3000", "Shop › Web" → "Shop, Web".
- */
+/** The text as a screen reader should say it: "Running · port 3000" → "Running, port 3000". */
 export function spoken(text: string): string {
-  return text.replaceAll(" · ", ", ").replaceAll(" › ", ", ").replaceAll("…", "");
+  return text.replaceAll(" · ", ", ").replaceAll(" → ", ", ").replaceAll("…", "");
 }
 
-/** What a screen reader says about a Service besides its name, e.g. "Running, moved to port 3001". */
+/** What a screen reader says about an App besides its name, e.g. "Running, moved to port 3001". */
 export function spokenSummary(status: StatusView): string {
   return withState(status.state, spoken(statusSummary(status)));
 }
 
-/**
- * A Service row as one sentence: its name, then state and summary, Port
- * and command, e.g. "Web, Running, port 3000, pnpm dev".
- */
-export function serviceRowLabel(
-  project: Project,
-  service: Service,
+/** An App row as one sentence: its Key, state and summary, Port and command. */
+export function appRowLabel(
+  app: App,
   status: StatusView,
+  apps: App[],
   port?: number | null,
 ): string {
-  const summary = withState(status.state, spoken(rowSummary(project, service, status)));
-  const parts = [service.key, summary];
+  const summary = withState(status.state, spoken(rowSummary(app, status, apps)));
+  const parts = [app.key, summary];
   if (port != null && !summary.includes(`port ${port}`)) parts.push(`port ${port}`);
-  parts.push(service.commandLine);
+  parts.push(app.commandLine);
   return parts.join(", ");
 }
 
-/** A Project's Services for a screen reader, e.g. "2 of 3 running, 1 failed", or "No services". */
-export function projectServicesSummary(project: Project, states: readonly ServiceState[]): string {
-  if (project.services.length === 0) return "No services";
-  const failed = states.filter((state) => state === "failed").length;
-  const active = states.filter(isActive).length;
-  return `${active} of ${states.length} running${failed > 0 ? `, ${failed} failed` : ""}`;
-}
-
-function withState(state: ServiceState, summary: string): string {
+function withState(state: AppRunState, summary: string): string {
   const label = stateLabel(state);
   return summary.startsWith(label) ? summary : `${label}, ${summary}`;
 }
 
 /** The row summary's tooltip: why it says what it says. */
-export function rowSummaryHelp(service: Service, status: StatusView): string {
-  if (isManual(service, status)) return "Start All skips this service. Start it on its own.";
+export function rowSummaryHelp(app: App, status: StatusView): string {
+  if (isManual(app, status)) return "Start All skips this app. Start it on its own.";
   if (status.isRestartNeeded) return "Its configuration changed since it started. Restart it to apply.";
   const run = status.run;
   return (
@@ -146,8 +130,8 @@ export function rowSummaryHelp(service: Service, status: StatusView): string {
 }
 
 /** Stopped and left out of Start All. */
-export function isManual(service: Service, status: StatusView): boolean {
-  return service.isExcludedFromStartAll === true && status.state === "stopped";
+export function isManual(app: App, status: StatusView): boolean {
+  return app.isExcludedFromStartAll === true && status.state === "stopped";
 }
 
 /** Whether the summary should draw attention without being a failure. */
@@ -163,16 +147,15 @@ export function terminationSummary(termination: Termination): string {
 }
 
 /** The failure banner's title, e.g. "Worker exited with code 1", or the typed reason. */
-export function failureTitle(service: Service, run: Run, failureMessage: string | null): string {
+export function failureTitle(app: App, run: Run, failureMessage: string | null): string {
   if (failureMessage) return failureMessage;
-  if (run.termination?.kind === "exited") return `${service.key} exited with code ${run.termination.code}`;
-  if (run.termination?.kind === "signaled") return `${service.key} was ended by ${signalName(run.termination.signal)}`;
-  return `${service.key} failed`;
+  if (run.termination?.kind === "exited") return `${app.key} exited with code ${run.termination.code}`;
+  if (run.termination?.kind === "signaled") return `${app.key} was ended by ${signalName(run.termination.signal)}`;
+  return `${app.key} failed`;
 }
 
 /** How long a Run that ended ran, e.g. "after 1.2s", "after 3m 5s". */
 export function runDuration(run: Run): string | null {
-  // A Run that never launched (e.g. a port conflict) didn't run at all.
   if (!run.endedAt || !run.termination) return null;
   const seconds = Math.max(0, toSeconds(run.endedAt) - toSeconds(run.startedAt));
   if (seconds < 60) return `after ${seconds.toFixed(1)}s`;
@@ -182,16 +165,10 @@ export function runDuration(run: Run): string | null {
   return hours > 0 ? `after ${hours}h ${minutes}m` : `after ${minutes}m ${rest}s`;
 }
 
-/** With no more output lines than this, the log shows the error already. */
 export const SHORT_RUN_LINE_COUNT = 30;
 const EXCERPT_LINE_COUNT = 4;
 const ERROR_PATTERN = /\b(error|exception|fatal|panic|traceback|failed)\b/i;
 
-/**
- * The failure banner's excerpt of a Failed Run's output: in its last 40
- * output lines, the first that reads like an error and the few after it,
- * else the last few. Nothing for short output, which the log shows whole.
- */
 export function failureExcerpt(lines: readonly LogLine[]): string[] {
   const output: string[] = [];
   for (let index = lines.length - 1; index >= 0 && output.length < 40; index--) {
@@ -214,7 +191,6 @@ export function formatList(items: string[]): string {
   return listFormat.format(items);
 }
 
-/** Signal numbers shared by Linux and macOS; others are shown as numbers. */
 const SIGNALS: Record<number, string> = {
   1: "SIGHUP",
   2: "SIGINT",

@@ -19,7 +19,7 @@
   list-style: none;
 }
 
-/* A rail in the Service's colour on the left. */
+/* A rail in the App's colour on the left. */
 .row {
   position: relative;
   display: grid;
@@ -37,7 +37,7 @@
   left: 3px;
   width: 3px;
   border-radius: 2px;
-  background: var(--service, transparent);
+  background: var(--app, transparent);
 }
 
 .manual {
@@ -103,7 +103,7 @@
 }
 
 /* Below the list, always visible. */
-.column > .addService {
+.column > .addAppButton {
   display: flex;
   flex: none;
   align-items: center;
@@ -116,15 +116,15 @@
   text-align: left;
 }
 
-.addService:hover {
+.addAppButton:hover {
   color: var(--text);
 }
 
-.addServiceTitle {
+.addAppButtonTitle {
   flex: 1;
 }
 
-/* Where the Project's stats popover hangs, below its toolbar button. */
+/* Where the stats popover hangs, below its toolbar button. */
 .statsAnchor {
   position: relative;
   display: inline-flex;

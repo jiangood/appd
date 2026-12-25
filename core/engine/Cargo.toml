@@ -1,6 +1,6 @@
 [package]
 name = "engine"
-description = "The UI-free core of appd: Projects, Services, Runs, logs, environment."
+description = "The UI-free core of appd: Apps, configuration, Runs, logs, environment."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

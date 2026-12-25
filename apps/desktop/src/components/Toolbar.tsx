@@ -11,7 +11,7 @@ type Props = {
 };
 
 /**
- * The window's toolbar: one strip across the Services column and the log,
+ * The window's toolbar: one strip across the Apps column and the log,
  * its title over the column and its actions over the log, with Settings at
  * the window's top right.
  */

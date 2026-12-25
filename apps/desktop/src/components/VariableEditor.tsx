@@ -7,7 +7,7 @@ import styles from "./VariableEditor.module.css";
 type Props = {
   variables: VariableDraft[];
   setVariables: Dispatch<SetStateAction<VariableDraft[]>>;
-  /** Names the table for screen readers, e.g. "Project variables". */
+  /** Names the table for screen readers, e.g. "Environment variables". */
   label: string;
 };
 
@@ -63,7 +63,7 @@ export function VariableEditor({ variables, setVariables, label }: Props) {
                 aria-pressed={draft.isSecret}
                 title={
                   draft.isSecret
-                    ? "Secret: masked here, stored with the other variables in the Project Configuration and Project files. Click to make it a plain variable."
+                    ? "Secret: masked here, stored with the other variables in config.json. Click to make it a plain variable."
                     : "Make it a secret"
                 }
                 onClick={() =>

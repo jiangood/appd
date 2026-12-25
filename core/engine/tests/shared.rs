@@ -1,5 +1,5 @@
 //! The shared core (`engine::remote::shared`): several clients on
-//! one socket (a named pipe on Windows) driving one Service manager, with
+//! one socket (a named pipe on Windows) driving one App manager, with
 //! real processes, and what each one disconnecting stops.
 
 mod common;
@@ -8,15 +8,15 @@ use std::time::Duration;
 
 use common::{Fixture, PATIENCE, key, test_options, wait_until};
 use engine::remote::{Client, Remote, shared};
-use engine::{Id, NewService, Origin, Project, ProjectLibrary, Service, ServiceState};
+use engine::{App, AppLibrary, AppRunState, Id, NewApp, Origin};
 use tokio::task::JoinHandle;
 
 const SLEEPING: &str = if cfg!(windows) { r#"python -c "import time; time.sleep(1000)""# } else { "sleep 1000" };
 
 struct Setup {
     fixture: Fixture,
-    library: ProjectLibrary,
-    project: Project,
+    library: AppLibrary,
+    folder: std::path::PathBuf,
     core: JoinHandle<()>,
 }
 
@@ -25,33 +25,33 @@ struct Setup {
 async fn setup(idle_timeout: Duration) -> Setup {
     let fixture = Fixture::new();
     let library = fixture.library();
-    let folder = fixture.path().join("project");
+    let folder = fixture.path().join("work");
     std::fs::create_dir_all(&folder).unwrap();
-    let project = library.add_project(key("shop"), vec![], Origin::MainWindow).unwrap();
     let root = fixture.path().to_path_buf();
     let listener = shared::bind(&root).unwrap();
     let core = tokio::spawn(async move {
         shared::serve(listener, &root, test_options(), idle_timeout, std::future::pending()).await;
     });
-    Setup { fixture, library, project, core }
+    Setup { fixture, library, folder, core }
 }
 
 impl Setup {
-    fn service(&self, key_text: &str, dependencies: Vec<Id>) -> Service {
-        let service = NewService::new(key(key_text), SLEEPING);
-        self.library.add_service(self.project.id, service, vec![], dependencies, Origin::MainWindow).unwrap()
+    fn app(&self, key_text: &str, dependencies: Vec<Id>) -> App {
+        let mut app = NewApp::new(key(key_text), SLEEPING);
+        app.working_directory = self.folder.to_string_lossy().into_owned();
+        self.library.add_app(app, vec![], dependencies, Origin::MainWindow).unwrap()
     }
 
-    /// A client of the core, with the Projects sent, as `Targets` sends them.
+    /// A client of the core, with the library sent, as `Targets` sends it.
     async fn connect(&self, client: Client) -> Remote {
         let remote = shared::connect(self.fixture.path(), client, None).await.unwrap();
-        remote.set_projects(self.library.projects()).await.unwrap();
+        remote.set_library(self.library.snapshot()).await.unwrap();
         remote
     }
 }
 
-async fn wait_for(remote: &Remote, service_id: Id, state: ServiceState) {
-    wait_until(|| remote.status(service_id).state == state).await;
+async fn wait_for(remote: &Remote, app_id: Id, state: AppRunState) {
+    wait_until(|| remote.status(app_id).state == state).await;
 }
 
 /// Runs a test on a runtime of its own, failing instead of hanging if the
@@ -77,18 +77,18 @@ async fn settle() {
 fn a_run_one_client_starts_is_the_run_every_client_sees_and_stops() {
     within_patience(async {
         let setup = setup(PATIENCE).await;
-        let web = setup.service("web", vec![]);
+        let web = setup.app("web", vec![]);
         let app = setup.connect(Client::App).await;
         let cli = setup.connect(Client::Cli).await;
 
         cli.start(web.id, None, Origin::Cli).await.unwrap();
-        wait_for(&app, web.id, ServiceState::Running).await;
+        wait_for(&app, web.id, AppRunState::Running).await;
         let run = app.status(web.id).run.unwrap();
         assert_eq!(run.origin, Origin::Cli);
         assert_eq!(cli.status(web.id).run.unwrap().id, run.id);
 
         app.stop(web.id, Origin::MainWindow).await.unwrap();
-        wait_for(&cli, web.id, ServiceState::Stopped).await;
+        wait_for(&cli, web.id, AppRunState::Stopped).await;
         assert_eq!(cli.status(web.id).run.unwrap().stop_origin, Some(Origin::MainWindow));
     });
 }
@@ -97,20 +97,20 @@ fn a_run_one_client_starts_is_the_run_every_client_sees_and_stops() {
 fn nothing_stops_while_an_app_is_connected_then_what_nobody_holds_does() {
     within_patience(async {
         let setup = setup(PATIENCE).await;
-        let web = setup.service("web", vec![]);
+        let web = setup.app("web", vec![]);
         let app = setup.connect(Client::App).await;
         let cli = setup.connect(Client::Cli).await;
         let watcher = setup.connect(Client::Cli).await;
 
         cli.start(web.id, None, Origin::Cli).await.unwrap();
-        wait_for(&app, web.id, ServiceState::Running).await;
+        wait_for(&app, web.id, AppRunState::Running).await;
         drop(cli);
         settle().await;
-        assert_eq!(app.status(web.id).state, ServiceState::Running);
+        assert_eq!(app.status(web.id).state, AppRunState::Running);
 
         // An app gone (quit without stopping, or crashed): no one holds it now.
         drop(app);
-        wait_for(&watcher, web.id, ServiceState::Stopped).await;
+        wait_for(&watcher, web.id, AppRunState::Stopped).await;
     });
 }
 
@@ -118,25 +118,25 @@ fn nothing_stops_while_an_app_is_connected_then_what_nobody_holds_does() {
 fn another_machine_holds_only_what_it_started_and_keeps_nothing_else_alive() {
     within_patience(async {
         let setup = setup(PATIENCE).await;
-        let web = setup.service("web", vec![]);
-        let api = setup.service("api", vec![]);
+        let web = setup.app("web", vec![]);
+        let api = setup.app("api", vec![]);
         let cli = setup.connect(Client::Cli).await;
         let machine = setup.connect(Client::Machine).await;
         let watcher = setup.connect(Client::Cli).await;
 
         cli.start(web.id, None, Origin::Cli).await.unwrap();
         machine.start(api.id, None, Origin::Machine).await.unwrap();
-        wait_for(&watcher, web.id, ServiceState::Running).await;
-        wait_for(&watcher, api.id, ServiceState::Running).await;
+        wait_for(&watcher, web.id, AppRunState::Running).await;
+        wait_for(&watcher, api.id, AppRunState::Running).await;
 
         // Unlike an app, a viewing Machine keeps nobody else's Runs.
         drop(cli);
-        wait_for(&watcher, web.id, ServiceState::Stopped).await;
-        assert_eq!(watcher.status(api.id).state, ServiceState::Running);
+        wait_for(&watcher, web.id, AppRunState::Stopped).await;
+        assert_eq!(watcher.status(api.id).state, AppRunState::Running);
 
         // A laptop that went away: what it started stops, as for any client.
         drop(machine);
-        wait_for(&watcher, api.id, ServiceState::Stopped).await;
+        wait_for(&watcher, api.id, AppRunState::Stopped).await;
     });
 }
 
@@ -144,15 +144,15 @@ fn another_machine_holds_only_what_it_started_and_keeps_nothing_else_alive() {
 fn an_app_on_the_machine_keeps_what_another_machine_started() {
     within_patience(async {
         let setup = setup(PATIENCE).await;
-        let web = setup.service("web", vec![]);
+        let web = setup.app("web", vec![]);
         let app = setup.connect(Client::App).await;
         let machine = setup.connect(Client::Machine).await;
 
         machine.start(web.id, None, Origin::Machine).await.unwrap();
-        wait_for(&app, web.id, ServiceState::Running).await;
+        wait_for(&app, web.id, AppRunState::Running).await;
         drop(machine);
         settle().await;
-        assert_eq!(app.status(web.id).state, ServiceState::Running);
+        assert_eq!(app.status(web.id).state, AppRunState::Running);
     });
 }
 
@@ -160,28 +160,28 @@ fn an_app_on_the_machine_keeps_what_another_machine_started() {
 fn a_client_keeps_what_it_started_and_its_dependencies() {
     within_patience(async {
         let setup = setup(PATIENCE).await;
-        let db = setup.service("db", vec![]);
-        let web = setup.service("web", vec![db.id]);
-        let worker = setup.service("worker", vec![]);
+        let db = setup.app("db", vec![]);
+        let web = setup.app("web", vec![db.id]);
+        let worker = setup.app("worker", vec![]);
         let app = setup.connect(Client::App).await;
         let cli = setup.connect(Client::Cli).await;
 
         app.start(db.id, None, Origin::MainWindow).await.unwrap();
         app.start(worker.id, None, Origin::MainWindow).await.unwrap();
         cli.start(web.id, None, Origin::Cli).await.unwrap();
-        wait_for(&cli, web.id, ServiceState::Running).await;
-        wait_for(&cli, worker.id, ServiceState::Running).await;
+        wait_for(&cli, web.id, AppRunState::Running).await;
+        wait_for(&cli, worker.id, AppRunState::Running).await;
 
         drop(app);
         // The app's worker stops; db stays, as the cli's web needs it.
-        wait_for(&cli, worker.id, ServiceState::Stopped).await;
-        assert_eq!(cli.status(db.id).state, ServiceState::Running);
-        assert_eq!(cli.status(web.id).state, ServiceState::Running);
+        wait_for(&cli, worker.id, AppRunState::Stopped).await;
+        assert_eq!(cli.status(db.id).state, AppRunState::Running);
+        assert_eq!(cli.status(web.id).state, AppRunState::Running);
 
         let watcher = setup.connect(Client::Cli).await;
         drop(cli);
-        wait_for(&watcher, web.id, ServiceState::Stopped).await;
-        wait_for(&watcher, db.id, ServiceState::Stopped).await;
+        wait_for(&watcher, web.id, AppRunState::Stopped).await;
+        wait_for(&watcher, db.id, AppRunState::Stopped).await;
     });
 }
 
@@ -189,19 +189,19 @@ fn a_client_keeps_what_it_started_and_its_dependencies() {
 fn a_stopped_run_is_held_by_whoever_starts_it_next() {
     within_patience(async {
         let setup = setup(PATIENCE).await;
-        let web = setup.service("web", vec![]);
+        let web = setup.app("web", vec![]);
         let first = setup.connect(Client::Cli).await;
         let second = setup.connect(Client::Cli).await;
 
         first.start(web.id, None, Origin::Cli).await.unwrap();
-        wait_for(&second, web.id, ServiceState::Running).await;
+        wait_for(&second, web.id, AppRunState::Running).await;
         second.stop(web.id, Origin::Cli).await.unwrap();
         second.start(web.id, None, Origin::Cli).await.unwrap();
-        wait_for(&second, web.id, ServiceState::Running).await;
+        wait_for(&second, web.id, AppRunState::Running).await;
 
         drop(first);
         settle().await;
-        assert_eq!(second.status(web.id).state, ServiceState::Running);
+        assert_eq!(second.status(web.id).state, AppRunState::Running);
     });
 }
 
@@ -213,11 +213,11 @@ fn the_core_exits_once_no_client_has_been_connected_for_a_while() {
         let started = std::time::Instant::now();
         let step = |what: &str| eprintln!("{:?}: {what}", started.elapsed());
         let setup = setup(idle_timeout).await;
-        let web = setup.service("web", vec![]);
+        let web = setup.app("web", vec![]);
         let app = setup.connect(Client::App).await;
         step("connected");
         app.start(web.id, None, Origin::MainWindow).await.unwrap();
-        wait_for(&app, web.id, ServiceState::Running).await;
+        wait_for(&app, web.id, AppRunState::Running).await;
         step("running");
 
         // Still serving while connected, however long.

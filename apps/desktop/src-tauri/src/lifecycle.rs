@@ -1,4 +1,4 @@
-//! The app's lifetime: closing the window keeps the app and its Services
+//! The app's lifetime: closing the window keeps the app and its Apps
 //! running; quitting asks first if anything is running, then stops
 //! everything.
 //!
@@ -31,11 +31,10 @@ pub const MAIN_WINDOW: &str = "main";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type, Event)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Reveal {
-    /// A Project, and one of its Services if given.
+    /// One App.
     #[serde(rename_all = "camelCase")]
-    Project {
-        project_id: Id,
-        service_id: Option<Id>,
+    App {
+        app_id: Id,
     },
     Ports,
 }
@@ -134,7 +133,7 @@ pub fn prepare(window: &WebviewWindow, show: bool) {
     let _ = window;
 }
 
-/// Quits, asking first if any Service is active. The stops that follow
+/// Quits, asking first if any App is active. The stops that follow
 /// carry `origin`.
 pub fn quit(app: &AppHandle, origin: Origin) {
     let state = app.state::<AppState>();
@@ -143,17 +142,14 @@ pub fn quit(app: &AppHandle, origin: Origin) {
         return;
     }
     let count = state.core().map_or(0, |core| {
-        let projects = core.library.projects();
-        let services = projects.iter().flat_map(|project| &project.services);
-        services.filter(|service| core.targets.status(service.id).state.is_active()).count()
+        core.library.apps().iter().filter(|app| core.targets.status(app.id).state.is_active()).count()
     });
     if count == 0 {
         exit(app, origin);
         return;
     }
-    let title =
-        if count == 1 { "Stop 1 service and quit?".to_string() } else { format!("Stop {count} services and quit?") };
-    let message = "Running services are stopped before appd quits.";
+    let title = if count == 1 { "Stop 1 app and quit?".to_string() } else { format!("Stop {count} apps and quit?") };
+    let message = "Running apps are stopped before appd quits.";
     let mut dialog = app
         .dialog()
         .message(message)
@@ -187,11 +183,11 @@ fn exit(app: &AppHandle, origin: Origin) {
 
 /// What the first close says: where appd is now, and how to quit it.
 #[cfg(windows)]
-const CLOSE_NOTE: &str = "Its services keep running. Open appd or quit it from its icon in the notification area \
+const CLOSE_NOTE: &str = "Its apps keep running. Open appd or quit it from its icon in the notification area \
      on the taskbar, which may be hidden under ^.";
 #[cfg(not(windows))]
 const CLOSE_NOTE: &str =
-    "Its services keep running. Open appd or quit it from its tray icon, or launch appd again to open it.";
+    "Its apps keep running. Open appd or quit it from its tray icon, or launch appd again to open it.";
 
 /// The first time the main window is closed, holds the close and says
 /// that appd keeps running, once. The window closes when the note is

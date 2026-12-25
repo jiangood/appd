@@ -1,71 +1,59 @@
 import { openFolder, restart, start, startAll, stop, stopAll } from "./actions";
-import { commands, type Id, type Project, type Service, type ServiceState } from "./bindings";
-import { type CoreView, serviceStatus } from "./core";
-import { projectShortcut, SHORTCUTS, type Shortcut, serviceShortcut, shortcutLabel } from "./keyboard";
-import type { ServiceSelection } from "./selection";
+import { commands, type App, type AppRunState, type Id } from "./bindings";
+import { type CoreView, appStatus } from "./core";
+import { appShortcut, SHORTCUTS, type Shortcut, shortcutLabel } from "./keyboard";
+import type { AppSelection } from "./selection";
 import { isStoppable } from "./status";
+import { exportConfig, importConfig } from "./editors";
 import { showAlert, showSheet } from "./ui";
 
-// What the command palette (Ctrl+K) offers: jumps to Projects and Services,
-// and actions on them.
+// What the command palette (Ctrl+K) offers: jumps to Apps, and actions on them.
 
 /** Where the palette's jumps go; the window's selection lives in App. */
 export type Navigator = {
   selectPorts: () => void;
-  selectProject: (projectId: Id) => void;
-  selectService: (projectId: Id, serviceId: Id) => void;
+  selectApp: (appId: Id) => void;
 };
 
 export type PaletteIcon =
   | {
       kind: "symbol";
-      name: "folder" | "service" | "play" | "stop" | "restart" | "terminal" | "ports" | "new" | "keyboard" | "help";
+      name: "app" | "play" | "stop" | "restart" | "terminal" | "ports" | "new" | "keyboard" | "help";
     }
-  /** A Service: its colour (by position) and state glyph. */
-  | { kind: "service"; index: number; state: ServiceState };
+  /** An App: its colour (by position) and state glyph. */
+  | { kind: "app"; index: number; state: AppRunState };
 
 export type PaletteItem = {
-  /** Stable across rebuilds, e.g. `start:<service id>`, so the selection survives typing. Ids starting `other:` only show when typed for. */
+  /** Stable across rebuilds, e.g. `start:<app id>`. */
   id: string;
   title: string;
   subtitle?: string;
   icon: PaletteIcon;
-  /** What does the same outside the palette, e.g. "Ctrl+R". */
   shortcut?: string;
-  /** Extra words it matches, e.g. the Service's Key and its Project's name. */
   keywords?: string;
-  /** Ranks it above equally good matches (jumps over actions, the selection over the rest). */
   boost?: number;
   run: () => void;
 };
 
 const label = (shortcut: Shortcut | null) => (shortcut ? shortcutLabel(shortcut) : undefined);
 
-/** How many items an empty query shows: the ones about the selection, and the jumps. */
 export const EMPTY_QUERY_LIMIT = 30;
 
-/**
- * Everything the palette offers for the current state. An empty query shows
- * the first ones: the selected Service's actions, the selected Project's
- * Services and actions, the other Projects, Ports and New Project. The rest
- * (ids starting `other:`) are reachable by typing.
- */
+/** Everything the palette offers for the current state. */
 export function paletteItems(
   view: CoreView,
-  selected: Project | undefined,
-  selection: ServiceSelection,
+  selection: AppSelection,
   navigator: Navigator,
 ): PaletteItem[] {
   const items: PaletteItem[] = [];
-  const selectedService =
-    selection.kind === "service" ? selected?.services.find((service) => service.id === selection.serviceId) : undefined;
-  if (selected && selectedService) items.push(...serviceActions(view, selectedService, selected, true));
-  if (selected) {
-    items.push(...selected.services.map((service, index) => serviceJump(view, service, selected, index, true, navigator)));
-    items.push(...projectActions(view, selected, true));
-  }
-  view.projects.forEach((project, index) => {
-    if (project.id !== selected?.id) items.push(projectJump(project, index, navigator));
+  const selectedApp =
+    selection.kind === "app" ? view.apps.find((app) => app.id === selection.appId) : undefined;
+  if (selectedApp) items.push(...appActions(view, selectedApp, true));
+  view.apps.forEach((app, index) => {
+    if (app.id !== selectedApp?.id) {
+      items.push(appJump(view, app, index, view.apps.indexOf(app) === index, navigator));
+      items.push(...appActions(view, app, false));
+    }
   });
   items.push({
     id: "ports",
@@ -77,12 +65,40 @@ export function paletteItems(
     run: navigator.selectPorts,
   });
   items.push({
-    id: "new-project",
-    title: "New Project…",
+    id: "new-app",
+    title: "New App…",
     icon: { kind: "symbol", name: "new" },
-    shortcut: label(SHORTCUTS.newProject),
-    keywords: "add",
-    run: () => showSheet({ kind: "addProject" }),
+    shortcut: label(SHORTCUTS.newApp),
+    keywords: "add create",
+    run: () => showSheet({ kind: "addApp" }),
+  });
+  items.push({
+    id: "detect-apps",
+    title: "Detect Apps from Folder…",
+    icon: { kind: "symbol", name: "app" },
+    keywords: "scan folder detect suggestions",
+    run: () => showSheet({ kind: "detectApps" }),
+  });
+  items.push({
+    id: "environment",
+    title: "Edit Environment…",
+    icon: { kind: "symbol", name: "terminal" },
+    keywords: "variables secrets profiles",
+    run: () => showSheet({ kind: "environment" }),
+  });
+  items.push({
+    id: "export-config",
+    title: "Export Configuration…",
+    icon: { kind: "symbol", name: "app" },
+    keywords: "backup save config json",
+    run: () => void exportConfig(),
+  });
+  items.push({
+    id: "import-config",
+    title: "Import Configuration…",
+    icon: { kind: "symbol", name: "app" },
+    keywords: "restore load config json",
+    run: () => void importConfig(),
   });
   items.push({
     id: "keyboard-shortcuts",
@@ -92,28 +108,16 @@ export function paletteItems(
     keywords: "help keys cheat sheet",
     run: () => showAlert({ kind: "keyboardShortcuts" }),
   });
-  // Only reachable by typing: other Projects' Services and actions.
-  for (const project of view.projects) {
-    if (project.id === selected?.id) continue;
-    items.push(...project.services.map((service, index) => serviceJump(view, service, project, index, false, navigator)));
-    items.push(...projectActions(view, project, false));
-    for (const service of project.services) items.push(...serviceActions(view, service, project, false));
-  }
-  if (selected) {
-    for (const service of selected.services) {
-      if (service.id !== selectedService?.id) items.push(...serviceActions(view, service, selected, false));
-    }
+  if (selectedApp) {
+    items.push(...appActions(view, selectedApp, false));
   }
   return items;
 }
 
-/** The items an empty query shows. */
 export function emptyQueryResults(items: PaletteItem[]): PaletteItem[] {
-  const firstOther = items.findIndex((item) => item.id.startsWith("other:"));
-  return items.slice(0, firstOther < 0 ? items.length : firstOther).slice(0, EMPTY_QUERY_LIMIT);
+  return items.slice(0, EMPTY_QUERY_LIMIT);
 }
 
-/** The items matching `query`, best first, ranked by the core's FuzzyMatch. */
 export async function rankItems(query: string, items: PaletteItem[]): Promise<PaletteItem[]> {
   if (!query.trim()) return emptyQueryResults(items);
   const texts = items.map((item) => `${item.title} ${item.subtitle ?? ""} ${item.keywords ?? ""}`);
@@ -127,50 +131,37 @@ export async function rankItems(query: string, items: PaletteItem[]): Promise<Pa
     .map((ranked) => ranked.item);
 }
 
-function projectJump(project: Project, index: number, navigator: Navigator): PaletteItem {
-  return {
-    id: `project:${project.id}`,
-    title: project.name,
-    icon: { kind: "symbol", name: "folder" },
-    shortcut: label(projectShortcut(index)),
-    keywords: `${project.name} go project`,
-    boost: 3,
-    run: () => navigator.selectProject(project.id),
-  };
-}
-
-function serviceJump(
+function appJump(
   view: CoreView,
-  service: Service,
-  project: Project,
+  app: App,
   index: number,
-  isInSelectedProject: boolean,
+  showShortcut: boolean,
   navigator: Navigator,
 ): PaletteItem {
   return {
-    id: `${isInSelectedProject ? "" : "other:"}service:${service.id}`,
-    title: service.key,
-    subtitle: `${project.name} · ${service.commandLine}`,
-    icon: { kind: "service", index, state: serviceStatus(view, service.id).state },
-    shortcut: isInSelectedProject ? label(serviceShortcut(index)) : undefined,
-    keywords: `${service.key} ${project.name} go service`,
-    boost: isInSelectedProject ? 4 : 2,
-    run: () => navigator.selectService(project.id, service.id),
+    id: `app:${app.id}`,
+    title: app.key,
+    subtitle: app.commandLine,
+    icon: { kind: "app", index, state: appStatus(view, app.id).state },
+    shortcut: showShortcut ? label(appShortcut(index)) : undefined,
+    keywords: `${app.key} go app open`,
+    boost: 3,
+    run: () => navigator.selectApp(app.id),
   };
 }
 
-function serviceActions(view: CoreView, service: Service, project: Project, isSelected: boolean): PaletteItem[] {
+function appActions(view: CoreView, app: App, isSelected: boolean): PaletteItem[] {
   const prefix = isSelected ? "" : "other:";
-  const status = serviceStatus(view, service.id);
+  const status = appStatus(view, app.id);
   const items: PaletteItem[] = [];
   const item = (action: string, title: string, icon: PaletteIcon, shortcut: Shortcut | null, run: () => void) =>
     items.push({
-      id: `${prefix}${action}:${service.id}`,
+      id: `${prefix}${action}:${app.id}`,
       title,
-      subtitle: project.name,
+      subtitle: app.key,
       icon,
       shortcut: isSelected ? label(shortcut) : undefined,
-      keywords: `${service.key} ${project.name}`,
+      keywords: `${app.key} app`,
       boost: isSelected ? 2 : 0,
       run,
     });
@@ -178,55 +169,31 @@ function serviceActions(view: CoreView, service: Service, project: Project, isSe
   switch (status.state) {
     case "starting":
     case "running":
-      item("restart", `Restart ${service.key}`, symbol("restart"), SHORTCUTS.startOrRestart, () => void restart(service.id));
-      item("stop", `Stop ${service.key}`, symbol("stop"), SHORTCUTS.stop, () => void stop(service.id));
+      item("restart", `Restart ${app.key}`, symbol("restart"), SHORTCUTS.startOrRestart, () => void restart(app.id));
+      item("stop", `Stop ${app.key}`, symbol("stop"), SHORTCUTS.stop, () => void stop(app.id));
       break;
     case "stopping":
       break;
-    default:
-      item("start", `Start ${service.key}`, symbol("play"), SHORTCUTS.startOrRestart, () => void start(service.id));
-      if (status.state === "failed") {
-        item("dismiss", `Dismiss ${service.key}`, symbol("stop"), SHORTCUTS.stop, () => void stop(service.id));
-      }
+    case "failed":
+      item("start", `Start ${app.key}`, symbol("play"), SHORTCUTS.startOrRestart, () => void start(app.id));
+      item("dismiss", `Dismiss ${app.key}`, symbol("stop"), SHORTCUTS.stop, () => void stop(app.id));
+      break;
+    case "stopped":
+    case "exited":
+      item("start", `Start ${app.key}`, symbol("play"), SHORTCUTS.startOrRestart, () => void start(app.id));
+      break;
   }
-  const folder = { kind: "service", serviceId: service.id } as const;
-  item("terminal", `Open ${service.key} in Terminal`, symbol("terminal"), null, () => void openFolder(folder, "terminal"));
-  return items;
-}
-
-function projectActions(view: CoreView, project: Project, isSelected: boolean): PaletteItem[] {
-  const prefix = isSelected ? "" : "other:";
-  const items: PaletteItem[] = [];
-  const item = (
-    action: string,
-    title: string,
-    name: Extract<PaletteIcon, { kind: "symbol" }>["name"],
-    shortcut: Shortcut | null,
-    run: () => void,
-    keywords = "",
-  ) =>
-    items.push({
-      id: `${prefix}${action}:${project.id}`,
-      title,
-      icon: { kind: "symbol", name },
-      shortcut: isSelected ? label(shortcut) : undefined,
-      keywords: `${project.name} ${keywords}`.trim(),
-      boost: isSelected ? 1 : 0,
-      run,
-    });
-  item(
-    "new-service",
-    isSelected ? "New Service…" : `New Service in ${project.name}…`,
-    "new",
-    SHORTCUTS.newService,
-    () => showSheet({ kind: "addService", projectId: project.id }),
-    "add",
+  item("edit", `Edit ${app.key}…`, symbol("terminal"), null, () => showSheet({ kind: "editApp", appId: app.id }));
+  item("folder", `Open ${app.key} Folder`, symbol("terminal"), null, () =>
+    void openFolder({ kind: "app", appId: app.id }, "fileManager"),
   );
-  if (project.services.length > 0) {
-    item("start-all", `Start All in ${project.name}`, "play", SHORTCUTS.startAll, () => void startAll(project.id));
-  }
-  if (project.services.some((service) => isStoppable(serviceStatus(view, service.id).state))) {
-    item("stop-all", `Stop All in ${project.name}`, "stop", SHORTCUTS.stopAll, () => void stopAll(project.id));
+  item("terminal", `Open ${app.key} in Terminal`, symbol("terminal"), null, () =>
+    void openFolder({ kind: "app", appId: app.id }, "terminal"),
+  );
+  if (isSelected) {
+    item("start-all", "Start All", symbol("play"), SHORTCUTS.startAll, () => void startAll());
+    const anyStoppable = view.apps.some((other) => isStoppable(appStatus(view, other.id).state));
+    if (anyStoppable) item("stop-all", "Stop All", symbol("stop"), SHORTCUTS.stopAll, () => void stopAll());
   }
   return items;
 }

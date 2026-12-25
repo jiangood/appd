@@ -99,15 +99,15 @@
   font-weight: 500;
 }
 
-/* A Service's Listener: "Project › Service" on a tint of its colour. */
-.serviceLabel {
+/* An App's Listener: its Key on a tint of its colour. */
+.appLabel {
   overflow: hidden;
   text-overflow: ellipsis;
   padding: 1px 5px;
   border-radius: 4px;
   font-weight: 600;
-  color: var(--service);
-  background: color-mix(in srgb, var(--service) 12%, transparent);
+  color: var(--app);
+  background: color-mix(in srgb, var(--app) 12%, transparent);
 }
 
 .subtitle {

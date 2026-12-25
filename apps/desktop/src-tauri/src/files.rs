@@ -32,7 +32,7 @@ const CHUNK_SIZE: usize = 1024 * 1024;
 pub enum FilePlaceKind {
     Home,
     Drive,
-    Service,
+    App,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
@@ -176,7 +176,7 @@ fn home_folder() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).filter(|path| path.is_dir())
 }
 
-/// This machine's shortcuts: its home folder, drives and the Services'
+/// This machine's shortcuts: its home folder, drives and the Apps'
 /// working directories. Returned to the remote file view.
 pub fn places(state: &AppState) -> Vec<FilePlace> {
     let mut places = Vec::new();
@@ -203,12 +203,10 @@ pub fn places(state: &AppState) -> Vec<FilePlace> {
         push("/".into(), Path::new("/"), FilePlaceKind::Drive);
     }
     if let Ok(core) = state.core() {
-        for project in core.library.projects() {
-            for service in &project.services {
-                let folder = project.working_directory(service);
-                if folder.is_dir() {
-                    push(format!("{} · {}", project.name, service.key), &folder, FilePlaceKind::Service);
-                }
+        for app in core.library.apps() {
+            let folder = app.working_directory();
+            if folder.is_dir() {
+                push(app.key.to_string(), &folder, FilePlaceKind::App);
             }
         }
     }
@@ -763,7 +761,7 @@ pub async fn upload_paths(
 
 // MARK: Tauri commands
 
-/// Folders the remote file view starts from: home, drives and Services.
+/// Folders the remote file view starts from: home, drives and Apps.
 #[tauri::command]
 #[specta::specta]
 pub async fn fs_places(state: tauri::State<'_, AppState>) -> CommandResult<Vec<FilePlace>> {

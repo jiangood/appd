@@ -1,67 +1,62 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { start, startAll } from "../actions";
-import { commands, type Id, type LogSource, type Project, type Run } from "../bindings";
-import { type CoreView, serviceStatus } from "../core";
-import type { LogBuffer } from "../log/buffer";
+import { commands, type Id, type LogSource, type Run } from "../bindings";
+import { type CoreView, appStatus, findApp } from "../core";
 import { SHORTCUTS, shortcutLabel } from "../keyboard";
+import type { LogBuffer } from "../log/buffer";
 import { lineMatches } from "../log/segments";
 import { useLog } from "../log/useLog";
-import type { ServiceSelection } from "../selection";
+import type { AppSelection } from "../selection";
 import { logRowHeight, useSettings } from "../settings";
 import { hasPortWarning, isActive, lineText, portChangeExplanation, statusSummary } from "../status";
 import { showAlert } from "../ui";
+import { AppDots } from "./AppDots";
+import { appColor } from "./AppsColumn";
 import { KeyTip } from "./EmptyState";
 import { FailedBanner } from "./FailedBanner";
 import { ClearIcon, FilterIcon, PlayIcon } from "./Icons";
 import { type LogPrefix, LogView } from "./LogView";
 import { Menu } from "./Menu";
-import { ServiceDots } from "./ServiceDots";
-import { ServiceStatsButton } from "./Stats";
-import { serviceColor } from "./ServicesColumn";
+import { AppStatsButton } from "./Stats";
 import styles from "./LogPane.module.css";
 
 const FIND = shortcutLabel({ code: "KeyF" });
 
-type Props = { project: Project; view: CoreView; selection: ServiceSelection };
+type Props = { view: CoreView; selection: AppSelection };
 
-/**
- * The selected Service's latest Run, or every Service of the Project in one
- * stream.
- */
-export function LogPane({ project, view, selection }: Props) {
+/** The selected App's latest Run, or every App in one stream. */
+export function LogPane({ view, selection }: Props) {
   const settings = useSettings();
-  const index = selection.kind === "service" ? project.services.findIndex((s) => s.id === selection.serviceId) : -1;
-  const service = index >= 0 ? project.services[index] : undefined;
-  const status = service ? serviceStatus(view, service.id) : undefined;
+  const found = selection.kind === "app" ? findApp(view, selection.appId) : null;
+  const index = found?.index ?? -1;
+  const app = found?.app;
+  const status = app ? appStatus(view, app.id) : undefined;
   const runId = status?.run?.id;
   const [filter, setFilter] = useState("");
-  // Bumped when the buffers were cleared: the stream starts over.
   const [clearCount, setClearCount] = useState(0);
-  // The Failed Run whose banner was put away.
   const [hiddenBannerRunId, setHiddenBannerRunId] = useState<Id | null>(null);
   const filterField = useRef<HTMLInputElement>(null);
 
   let key: string;
   let source: LogSource | null;
-  const serviceIds = service ? [service.id] : project.services.map((s) => s.id);
-  if (service) {
-    key = `run:${runId ?? `none:${service.id}`}:${clearCount}`;
+  const appIds = app ? [app.id] : view.apps.map((a) => a.id);
+  if (app) {
+    key = `run:${runId ?? `none:${app.id}`}:${clearCount}`;
     source = runId ? { kind: "run", runId } : null;
   } else {
-    key = `services:${serviceIds.join(",")}:${clearCount}`;
-    source = { kind: "services", serviceIds };
+    key = `apps:${appIds.join(",")}:${clearCount}`;
+    source = { kind: "apps", appIds };
   }
-  const buffer = useLog(`${key}`, source);
-  const linePrefixes = service ? undefined : prefixes(project);
-  const isAnyActive = project.services.some((s) => isActive(serviceStatus(view, s.id).state));
+  const buffer = useLog(key, source);
+  const linePrefixes = app ? undefined : prefixes(view);
+  const isAnyActive = view.apps.some((a) => isActive(appStatus(view, a.id).state));
 
   const clearLogs = async () => {
-    const result = await commands.clearLogs(serviceIds);
+    const result = await commands.clearLogs(appIds);
     if (result.status === "error") showAlert({ kind: "error", message: result.error.message });
     setClearCount((count) => count + 1);
   };
 
-  // Ctrl+F (⌘F) finds in the log, Ctrl+L (⌃L) clears it.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const isFind = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f";
@@ -75,34 +70,34 @@ export function LogPane({ project, view, selection }: Props) {
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
-  const header = service && status ? (
-    <>
-      <span className={styles.swatch} style={{ "--service": serviceColor(index) } as CSSProperties} aria-hidden="true" />
-      <span className={styles.title}>{service.key}</span>
-      <span
-        className={`${styles.summary} ${status.state === "failed" ? styles.failed : hasPortWarning(status) ? styles.warning : "secondary"}`}
-        title={portChangeExplanation(status) ?? undefined}
-      >
-        {statusSummary(status)}
-      </span>
-      {status.run && <RunTime run={status.run} />}
-      {(status.state === "starting" || status.state === "running") && status.run && !status.run.endedAt && (
-        <ServiceStatsButton service={service} index={index} />
-      )}
-    </>
-  ) : (
-    <>
-      <ServiceDots active={project.services.map((s) => isActive(serviceStatus(view, s.id).state))} />
-      <span className={styles.title}>All services</span>
-      <span className={`${styles.summary} secondary`}>
-        {project.services.filter((s) => isActive(serviceStatus(view, s.id).state)).length} of {project.services.length}{" "}
-        running
-      </span>
-    </>
-  );
+  const header =
+    app && status ? (
+      <>
+        <span className={styles.swatch} style={{ "--app": appColor(index) } as CSSProperties} aria-hidden="true" />
+        <span className={styles.title}>{app.key}</span>
+        <span
+          className={`${styles.summary} ${status.state === "failed" ? styles.failed : hasPortWarning(status) ? styles.warning : "secondary"}`}
+          title={portChangeExplanation(status) ?? undefined}
+        >
+          {statusSummary(status)}
+        </span>
+        {status.run && <RunTime run={status.run} />}
+        {(status.state === "starting" || status.state === "running") && status.run && !status.run.endedAt && (
+          <AppStatsButton app={app} index={index} />
+        )}
+      </>
+    ) : (
+      <>
+        <AppDots active={view.apps.map((a) => isActive(appStatus(view, a.id).state))} />
+        <span className={styles.title}>All apps</span>
+        <span className={`${styles.summary} secondary`}>
+          {view.apps.filter((a) => isActive(appStatus(view, a.id).state)).length} of {view.apps.length} running
+        </span>
+      </>
+    );
 
   return (
-    <section className={styles.pane} aria-label={`${service?.key ?? "All services"} log`} data-column="detail">
+    <section className={styles.pane} aria-label={`${app?.key ?? "All apps"} log`} data-column="detail">
       <LogHeader
         filter={filter}
         onFilter={setFilter}
@@ -113,9 +108,9 @@ export function LogPane({ project, view, selection }: Props) {
         {header}
       </LogHeader>
       <div className={styles.body}>
-        {service && status?.state === "failed" && status.run && status.run.id !== hiddenBannerRunId && (
+        {app && status?.state === "failed" && status.run && status.run.id !== hiddenBannerRunId && (
           <FailedBanner
-            service={service}
+            app={app}
             run={status.run}
             failureMessage={status.failureMessage}
             buffer={buffer}
@@ -126,30 +121,26 @@ export function LogPane({ project, view, selection }: Props) {
           <LogView
             buffer={buffer}
             prefixes={linePrefixes}
-            label={`${service?.key ?? "All services"} output`}
+            label={`${app?.key ?? "All apps"} output`}
             filter={filter}
             rowHeight={logRowHeight(settings)}
           />
-          {(service ? !status?.run : buffer.lines.length === 0) && (
+          {(app ? !status?.run : buffer.lines.length === 0) && (
             <div className={styles.empty}>
               <p className="secondary">No output yet.</p>
-              {service && status?.state === "stopped" && (
+              {app && status?.state === "stopped" && (
                 <>
-                  <button className="button accent" title="Start" onClick={() => void start(service.id, null)}>
+                  <button className="button accent" title="Start" onClick={() => void start(app.id, null)}>
                     <PlayIcon size={11} />
-                    Start {service.key}
+                    Start {app.key}
                   </button>
                   <KeyTip before="or press" keys={shortcutLabel(SHORTCUTS.startOrRestart)} />
                 </>
               )}
-              {!service && project.services.length > 0 && !isAnyActive && (
+              {!app && view.apps.length > 0 && !isAnyActive && (
                 <>
-                  <p className="secondary">Every service’s output shows here, each line marked with its service.</p>
-                  <button
-                    className="button accent"
-                    title="Start All"
-                    onClick={() => void startAll(project.id)}
-                  >
+                  <p className="secondary">Every app’s output shows here, each line marked with its app.</p>
+                  <button className="button accent" title="Start All" onClick={() => void startAll()}>
                     <PlayIcon size={11} />
                     Start All
                   </button>
@@ -170,11 +161,9 @@ type HeaderProps = {
   onFilter: (filter: string) => void;
   filterField: React.RefObject<HTMLInputElement | null>;
   onCopy: () => void;
-  /** None for a log that can't be cleared here: another Machine's. */
   onClear?: () => void;
 };
 
-/** The bar above a log: what it shows, then the filter and a `⋯` menu. */
 function LogHeader({ children, filter, onFilter, filterField, onCopy, onClear }: HeaderProps) {
   const [isFocused, setIsFocused] = useState(false);
   return (
@@ -213,7 +202,6 @@ function LogHeader({ children, filter, onFilter, filterField, onCopy, onClear }:
   );
 }
 
-/** How long the active Run has been up, or when the last one ended; kept current. */
 function RunTime({ run }: { run: Run }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -230,7 +218,6 @@ function RunTime({ run }: { run: Run }) {
   );
 }
 
-/** "just now", "5m", "2h 3m", "1d 4h". */
 export function upFor(milliseconds: number): string {
   const minutes = Math.floor(Math.max(0, milliseconds) / 60_000);
   if (minutes < 1) return "just now";
@@ -240,20 +227,19 @@ export function upFor(milliseconds: number): string {
   return `${minutes}m`;
 }
 
-/** Copies the lines shown (the filter's matches), with their Service's Key but not the stream gutter. */
 async function copyLog(buffer: LogBuffer, filter: string, linePrefixes?: ReadonlyMap<Id, LogPrefix>) {
   const text = buffer.lines
-    .map((line) => ({ line, prefix: line.serviceId ? linePrefixes?.get(line.serviceId)?.text : undefined }))
+    .map((line) => ({ line, prefix: line.appId ? linePrefixes?.get(line.appId)?.text : undefined }))
     .filter(({ line, prefix }) => lineMatches(line, filter, prefix))
     .map(({ line, prefix }) => (prefix ? `${prefix} ${lineText(line)}` : lineText(line)))
     .join("\n");
   await navigator.clipboard.writeText(text);
 }
 
-/** Each Service's Key, padded to the longest, in its colour. */
-export function prefixes(project: Project): Map<Id, LogPrefix> {
-  const width = Math.max(0, ...project.services.map((service) => service.key.length));
+/** Each App's Key, padded to the longest, in its colour. */
+export function prefixes(view: CoreView): Map<Id, LogPrefix> {
+  const width = Math.max(0, ...view.apps.map((app) => app.key.length));
   return new Map(
-    project.services.map((service, index) => [service.id, { text: service.key.padEnd(width), color: serviceColor(index) }]),
+    view.apps.map((app, index) => [app.id, { text: app.key.padEnd(width), color: appColor(index) }]),
   );
 }

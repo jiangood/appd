@@ -31,18 +31,16 @@ export function editorCommands(_machine: MachineRef | null) {
       ? chooseRemotePath("Choose the Working Directory on the Server", start)
       : commands.chooseWorkingDirectory(start);
   return {
-    suggestedProjectKey: commands.suggestedProjectKey,
-    suggestedServiceKey: commands.suggestedServiceKey,
-    addProject: commands.addProject,
-    editProject: commands.editProject,
+    suggestedAppKey: commands.suggestedAppKey,
+    addApp: commands.addApp,
+    editApp: commands.editApp,
+    addApps: commands.addApps,
+    removeApp: commands.removeApp,
+    appRelations: commands.appRelations,
     scanFolder: commands.scanFolder,
-    scanProject: commands.scanProject,
-    addService: commands.addService,
-    editService: commands.editService,
-    addServices: commands.addServices,
-    serviceRelations: commands.serviceRelations,
+    mergeSuggestions: commands.mergeSuggestions,
     saveEnvironment: commands.saveEnvironment,
-    importProject: commands.importProject,
+    setActiveProfile: commands.setActiveProfile,
     chooseFolder,
     chooseWorkingDirectory,
   };

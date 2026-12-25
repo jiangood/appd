@@ -4,15 +4,15 @@
 //!
 //! The protocol is JSON, one message per line. The core opens with a
 //! [`Hello`]. Then the app sends requests, each with an id, and the core
-//! answers each with a reply carrying that id, in any order. Service events
+//! answers each with a reply carrying that id, in any order. App events
 //! and log batches arrive between replies.
 //!
-//! The client keeps the Project Configuration: it sends the Projects, and the
-//! core holds them in memory only, the latest a client sent winning.
+//! The client keeps the configuration: it sends the Apps and environment, and
+//! the core holds them in memory only, the latest a client sent winning.
 //!
-//! The Project Configuration is saved by clients, on disk. A client that
-//! changed it says so ([`Request::ProjectsSaved`]), and the core tells every
-//! other connection ([`Message::ProjectsSaved`]), which reads it again.
+//! The configuration is saved by clients, on disk. A client that changed it
+//! says so ([`Request::LibrarySaved`]), and the core tells every other
+//! connection ([`Message::LibrarySaved`]), which reads it again.
 //!
 //! Runs belong to the core, not to a connection. A client says what it is
 //! ([`Client`]); when one disconnects, the Runs nobody needs any more stop:
@@ -32,10 +32,10 @@ use serde::{Deserialize, Serialize};
 pub use client::Remote;
 pub use server::serve;
 
-use crate::{AppdError, Id, Listener, Origin, Orphan, OutputLine, Project, RunStats, ServiceEvent, ServiceOutputLine};
+use crate::{AppEvent, AppOutputLine, AppdError, Id, LibrarySnapshot, Listener, Origin, Orphan, OutputLine, RunStats};
 
 /// Changes whenever a message changes shape; both ends must speak the same.
-pub const PROTOCOL_VERSION: u32 = 10;
+pub const PROTOCOL_VERSION: u32 = 11;
 
 /// What a connection is, which decides what its disconnecting stops.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -95,35 +95,33 @@ pub(crate) enum Request {
     Identify {
         client: Client,
     },
-    /// Replaces the Projects.
-    SetProjects {
-        projects: Vec<Project>,
+    /// Replaces the Apps and the shared environment.
+    SetLibrary {
+        snapshot: LibrarySnapshot,
     },
-    /// This client saved the Project Configuration: tell the others.
-    ProjectsSaved {
+    /// This client saved the configuration: tell the others.
+    LibrarySaved {
         origin: Origin,
     },
-    /// Replies with every status; then every Service event follows.
+    /// Replies with every status; then every App event follows.
     Subscribe,
     Start {
-        service_id: Id,
+        app_id: Id,
         on_port: Option<u16>,
         origin: Origin,
     },
     Stop {
-        service_id: Id,
+        app_id: Id,
         origin: Origin,
     },
     Restart {
-        service_id: Id,
+        app_id: Id,
         origin: Origin,
     },
     StartAll {
-        project_id: Id,
         origin: Origin,
     },
     StopAll {
-        project_id: Id,
         origin: Origin,
     },
     StopEveryRun {
@@ -142,11 +140,11 @@ pub(crate) enum Request {
         origin: Origin,
     },
     RunStats {
-        service_id: Id,
+        app_id: Id,
         previous: Option<RunStats>,
     },
     NextFreePort {
-        service_id: Id,
+        app_id: Id,
     },
     Orphans,
     StopOrphans {
@@ -156,29 +154,26 @@ pub(crate) enum Request {
         orphans: Vec<Orphan>,
     },
     RemoveLogs {
-        service_id: Id,
+        app_id: Id,
     },
     ClearBuffer {
-        service_id: Id,
+        app_id: Id,
     },
     /// Replies with the Run's buffered lines; the rest arrive as `RunLog`.
     OpenRunLog {
         stream: u64,
         run_id: Id,
     },
-    /// Replies with the buffered lines; the rest arrive as `ServicesLog`.
-    OpenServicesLog {
+    /// Replies with the buffered lines; the rest arrive as `AppsLog`.
+    OpenAppsLog {
         stream: u64,
-        service_ids: HashSet<Id>,
+        app_ids: HashSet<Id>,
     },
     CloseLog {
         stream: u64,
     },
     ScanFolder {
         path: String,
-    },
-    ScanProject {
-        project: Project,
     },
 }
 
@@ -192,19 +187,19 @@ pub(crate) enum Message {
         result: Result<serde_json::Value, AppdError>,
     },
     Event {
-        event: ServiceEvent,
+        event: AppEvent,
     },
     RunLog {
         stream: u64,
         lines: Vec<OutputLine>,
         is_finished: bool,
     },
-    ServicesLog {
+    AppsLog {
         stream: u64,
-        lines: Vec<ServiceOutputLine>,
+        lines: Vec<AppOutputLine>,
     },
-    /// Another client saved the Project Configuration: read it again.
-    ProjectsSaved {
+    /// Another client saved the configuration: read it again.
+    LibrarySaved {
         origin: Origin,
     },
 }

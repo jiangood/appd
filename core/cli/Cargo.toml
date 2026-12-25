@@ -1,6 +1,6 @@
 [package]
 name = "cli"
-description = "The appd command: list Projects, show their status and logs, run them in the foreground."
+description = "The appd command: list Apps, show their status and logs, run them in the foreground."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

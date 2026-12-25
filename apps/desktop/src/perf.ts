@@ -3,28 +3,27 @@ import { linesReceived } from "./log/useLog";
 import { currentCore } from "./store";
 
 // The main window's: its selection is its own state.
-let showAllServices: (() => void) | null = null;
+let showAllApps: (() => void) | null = null;
 let isMeasuring = false;
 
-/** How the measurement puts the Project's combined stream on screen; without it, no log is open. */
+/** How the measurement puts the combined stream of all Apps on screen. */
 export function onPerfMeasurement(show: () => void) {
-  showAllServices = show;
+  showAllApps = show;
   if (isMeasuring) show();
 }
 
 /**
  * The log performance measurement (src-tauri/src/perf.rs): when the app was
- * launched for one, starts the chatty Project and records every frame while
- * its combined stream is on screen, then reports and quits.
+ * launched for one, starts the chatty Apps and records every frame while
+ * their combined stream is on screen, then reports and quits.
  */
 export async function runPerfMeasurement() {
   const settings = await commands.perfSettings();
   const core = currentCore();
   if (!settings || core.phase !== "ready") return;
-  const project = core.view.projects[0];
   isMeasuring = true;
-  showAllServices?.();
-  await commands.startAll(project.id);
+  showAllApps?.();
+  await commands.startAll();
 
   // Let the first batch (the buffered lines) land before measuring.
   await new Promise((resolve) => setTimeout(resolve, 1_000));

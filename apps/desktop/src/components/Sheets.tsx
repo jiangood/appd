@@ -1,29 +1,24 @@
 import { useEffect } from "react";
 import type { Id } from "../bindings";
-import { type CoreView, findService } from "../core";
+import { type CoreView, findApp } from "../core";
 import { closeSheet, type Sheet, useUi } from "../ui";
 import { AddServerForm } from "./AddServerForm";
+import { AppForm } from "./AppForm";
 import { EnvironmentForm } from "./EnvironmentForm";
-import { ImportProjectForm } from "./ImportProjectForm";
 import { NewFolderForm } from "./NewFolderForm";
-import { ProjectForm } from "./ProjectForm";
 import { RemotePathForm } from "./RemotePathForm";
-import { ServiceForm } from "./ServiceForm";
-import { DetectServicesForm } from "./SuggestionReview";
+import { DetectAppsForm } from "./SuggestionReview";
 
 type Props = {
   view: CoreView;
   /** Selects what was just added. */
-  onSelectProject: (projectId: Id) => void;
-  onSelectService: (projectId: Id, serviceId: Id) => void;
+  onSelectApp: (appId: Id) => void;
 };
 
-/**
- * The editor on screen, if any. One whose Project or Service went away closes.
- */
-export function Sheets({ view, onSelectProject, onSelectService }: Props) {
+/** The editor on screen, if any. One whose App went away closes. */
+export function Sheets({ view, onSelectApp }: Props) {
   const { sheet } = useUi();
-  const content = sheet && sheetContent(sheet, view, onSelectProject, onSelectService);
+  const content = sheet && sheetContent(sheet, view, onSelectApp);
   const isGone = sheet !== null && !content;
   useEffect(() => {
     if (isGone) closeSheet();
@@ -31,60 +26,22 @@ export function Sheets({ view, onSelectProject, onSelectService }: Props) {
   return <>{content}</>;
 }
 
-function sheetContent(
-  sheet: Sheet,
-  view: CoreView,
-  onSelectProject: Props["onSelectProject"],
-  onSelectService: Props["onSelectService"],
-) {
-  const project = (id: Id) => view.projects.find((project) => project.id === id);
+function sheetContent(sheet: Sheet, view: CoreView, onSelectApp: Props["onSelectApp"]) {
   switch (sheet.kind) {
-    case "addProject":
-      return <ProjectForm onAdded={(added) => onSelectProject(added.id)} />;
-    case "editProject": {
-      const editing = project(sheet.projectId);
-      return editing ? <ProjectForm key={editing.id} editing={editing} /> : null;
+    case "addApp":
+      return <AppForm apps={view.apps} onAdded={(added) => onSelectApp(added.id)} />;
+    case "editApp": {
+      const found = findApp(view, sheet.appId);
+      return found ? <AppForm key={sheet.appId} apps={view.apps} editing={found.app} /> : null;
     }
-    case "addService": {
-      const target = project(sheet.projectId);
-      return target ? (
-        <ServiceForm project={target} onAdded={(added) => onSelectService(target.id, added.id)} />
-      ) : null;
-    }
-    case "editService": {
-      const found = findService(view, sheet.serviceId);
-      return found ? (
-        <ServiceForm key={sheet.serviceId} project={found.project} editing={found.project.services[found.index]} />
-      ) : null;
-    }
-    case "detectServices": {
-      const target = project(sheet.projectId);
-      return target ? (
-        <DetectServicesForm project={target} onAdded={(serviceId) => onSelectService(target.id, serviceId)} />
-      ) : null;
-    }
-    case "environment": {
-      const target = project(sheet.projectId);
-      return target ? <EnvironmentForm key={target.id} project={target} /> : null;
-    }
-    case "importProject":
-      return (
-        <ImportProjectForm
-          file={sheet.file}
-          preview={sheet.preview}
-          onImported={(imported) => onSelectProject(imported.id)}
-        />
-      );
+    case "detectApps":
+      return <DetectAppsForm existingApps={view.apps} onAdded={onSelectApp} />;
+    case "environment":
+      return <EnvironmentForm view={view} />;
     case "addServer":
       return <AddServerForm />;
     case "remotePath":
-      return (
-        <RemotePathForm
-          title={sheet.title}
-          start={sheet.start}
-          onDone={sheet.resolve}
-        />
-      );
+      return <RemotePathForm title={sheet.title} start={sheet.start} onDone={sheet.resolve} />;
     case "newFolder":
       return <NewFolderForm parent={sheet.parent} onDone={sheet.resolve} />;
   }

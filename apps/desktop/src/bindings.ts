@@ -17,80 +17,80 @@ async subscribe(events: TAURI_CHANNEL<CoreEvent>) : Promise<Result<Snapshot, Com
 }
 },
 /**
- * Starts the Service, on `port` instead of its Port if given (for this Run
+ * Starts the App, on `port` instead of its Port if given (for this Run
  * only). Returns the question to ask if its port is taken.
  */
-async startService(serviceId: Id, port: number | null) : Promise<Result<BlockedStart | null, CommandError>> {
+async startApp(appId: Id, port: number | null) : Promise<Result<BlockedStart | null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("start_service", { serviceId, port }) };
+    return { status: "ok", data: await TAURI_INVOKE("start_app", { appId, port }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async stopService(serviceId: Id) : Promise<Result<null, CommandError>> {
+async stopApp(appId: Id) : Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("stop_service", { serviceId }) };
+    return { status: "ok", data: await TAURI_INVOKE("stop_app", { appId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async restartService(serviceId: Id) : Promise<Result<BlockedStart | null, CommandError>> {
+async restartApp(appId: Id) : Promise<Result<BlockedStart | null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("restart_service", { serviceId }) };
+    return { status: "ok", data: await TAURI_INVOKE("restart_app", { appId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
 /**
- * "Stop it and start": stops whatever holds the port, then starts the Service.
+ * "Stop it and start": stops whatever holds the port, then starts the App.
  */
-async stopHolderAndStart(serviceId: Id, holder: Listener) : Promise<Result<BlockedStart | null, CommandError>> {
+async stopHolderAndStart(appId: Id, holder: Listener) : Promise<Result<BlockedStart | null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("stop_holder_and_start", { serviceId, holder }) };
+    return { status: "ok", data: await TAURI_INVOKE("stop_holder_and_start", { appId, holder }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
 /**
- * Starts the Project's Services, Dependencies first. A blocked Service
- * Fails with its port conflict; nothing is asked.
+ * Starts every included App, Dependencies first. A blocked App Fails with
+ * its port conflict; nothing is asked.
  */
-async startAll(projectId: Id) : Promise<Result<null, CommandError>> {
+async startAll() : Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("start_all", { projectId }) };
+    return { status: "ok", data: await TAURI_INVOKE("start_all") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async stopAll(projectId: Id) : Promise<Result<null, CommandError>> {
+async stopAll() : Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("stop_all", { projectId }) };
+    return { status: "ok", data: await TAURI_INVOKE("stop_all") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
 /**
- * What the Service's active Run uses now, measured where it runs; `None`
+ * What the App's active Run uses now, measured where it runs; `None`
  * without one. Given the previous sample of the same Run, it says the CPU
  * use since then.
  */
-async runStats(serviceId: Id, previous: RunStats | null) : Promise<Result<RunStats | null, CommandError>> {
+async runStats(appId: Id, previous: RunStats | null) : Promise<Result<RunStats | null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("run_stats", { serviceId, previous }) };
+    return { status: "ok", data: await TAURI_INVOKE("run_stats", { appId, previous }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
 /**
- * Every Listener on this machine, scanned
- * now. The Ports view polls this while it is visible.
+ * Every Listener on this machine, scanned now. The Ports view polls this
+ * while it is visible.
  */
 async listeners() : Promise<Result<ListenerDetails[], CommandError>> {
     try {
@@ -101,8 +101,8 @@ async listeners() : Promise<Result<ListenerDetails[], CommandError>> {
 }
 },
 /**
- * Stops a Listener: its Service for a Run's, otherwise its processes (the
- * UI confirms first). Returns once it has ended.
+ * Stops a Listener: its App for a Run's, otherwise its processes (the UI
+ * confirms first). Returns once it has ended.
  */
 async stopListener(target: ExecutionTarget, listener: Listener) : Promise<Result<null, CommandError>> {
     try {
@@ -175,22 +175,11 @@ async openFolder(folder: Folder, app: FolderApp) : Promise<Result<null, CommandE
 }
 },
 /**
- * A Name derived from `name` that no other Project uses.
+ * A Key derived from `name` that no other App uses.
  */
-async suggestedProjectKey(name: string, excluding: Id | null) : Promise<Result<Key, CommandError>> {
+async suggestedAppKey(name: string, excluding: Id | null) : Promise<Result<Key, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("suggested_project_key", { name, excluding }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * A Key derived from `name` that no other Service of the Project uses.
- */
-async suggestedServiceKey(projectId: Id, name: string, excluding: Id | null) : Promise<Result<Key, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("suggested_service_key", { projectId, name, excluding }) };
+    return { status: "ok", data: await TAURI_INVOKE("suggested_app_key", { name, excluding }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -202,86 +191,53 @@ async suggestedServiceKey(projectId: Id, name: string, excluding: Id | null) : P
 async keyFromName(name: string) : Promise<string> {
     return await TAURI_INVOKE("key_from_name", { name });
 },
-/**
- * Adds a Project with the reviewed Suggestions as its first Services.
- */
-async addProject(name: string, services: SuggestionEdit[]) : Promise<Result<Project, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("add_project", { name, services }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Saves the Project's editor.
- */
-async editProject(projectId: Id, name: string) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("edit_project", { projectId, name }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async appVersion() : Promise<string> {
     return await TAURI_INVOKE("app_version");
 },
-/**
- * Stops the Project's Services, then removes it and their logs.
- */
-async removeProject(projectId: Id) : Promise<Result<null, CommandError>> {
+async addApp(app: AppEdit) : Promise<Result<App, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("remove_project", { projectId }) };
+    return { status: "ok", data: await TAURI_INVOKE("add_app", { app }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async addService(projectId: Id, service: ServiceEdit) : Promise<Result<Service, CommandError>> {
+async editApp(appId: Id, app: AppEdit) : Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("add_service", { projectId, service }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async editService(serviceId: Id, service: ServiceEdit) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("edit_service", { serviceId, service }) };
+    return { status: "ok", data: await TAURI_INVOKE("edit_app", { appId, app }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
 /**
- * Adds the reviewed Suggestions of Detect Services in one save.
+ * Adds the reviewed Suggestions in one save.
  */
-async addServices(projectId: Id, services: SuggestionEdit[]) : Promise<Result<Service[], CommandError>> {
+async addApps(apps: SuggestionEdit[]) : Promise<Result<App[], CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("add_services", { projectId, services }) };
+    return { status: "ok", data: await TAURI_INVOKE("add_apps", { apps }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
 /**
- * Stops the Service, then removes it and its logs.
+ * Stops the App, then removes it and its logs.
  */
-async removeService(serviceId: Id) : Promise<Result<null, CommandError>> {
+async removeApp(appId: Id) : Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("remove_service", { serviceId }) };
+    return { status: "ok", data: await TAURI_INVOKE("remove_app", { appId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
 /**
- * The Dependencies the Service can't have, and who depends on it.
+ * The Dependencies the App can't have, and who depends on it.
  */
-async serviceRelations(serviceId: Id) : Promise<Result<ServiceRelations, CommandError>> {
+async appRelations(appId: Id) : Promise<Result<AppRelations, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("service_relations", { serviceId }) };
+    return { status: "ok", data: await TAURI_INVOKE("app_relations", { appId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -290,7 +246,7 @@ async serviceRelations(serviceId: Id) : Promise<Result<ServiceRelations, Command
 /**
  * Suggestions for a folder, scanned on this machine.
  */
-async scanFolder(path: string) : Promise<Result<ServiceSuggestion[], CommandError>> {
+async scanFolder(path: string) : Promise<Result<AppSuggestion[], CommandError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("scan_folder", { path }) };
 } catch (e) {
@@ -299,72 +255,49 @@ async scanFolder(path: string) : Promise<Result<ServiceSuggestion[], CommandErro
 }
 },
 /**
- * Suggestions for an existing Project, without what its Services cover.
- */
-async scanProject(projectId: Id) : Promise<Result<ServiceSuggestion[], CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("scan_project", { projectId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Reviewed Suggestions merged into one, for the review's Merge.
  */
-async mergeSuggestions(suggestions: ServiceSuggestion[]) : Promise<ServiceSuggestion | null> {
+async mergeSuggestions(suggestions: AppSuggestion[]) : Promise<AppSuggestion | null> {
     return await TAURI_INVOKE("merge_suggestions", { suggestions });
 },
 /**
- * Saves the Environment editor: the Project's variables, its Profiles
+ * Saves the Environment editor: the global variables, its Profiles
  * (added, edited, removed), then which one is active (an index into
  * `profiles`, or none).
  */
-async saveEnvironment(projectId: Id, variables: VariableEdit[], profiles: ProfileEdit[], active: number | null) : Promise<Result<null, CommandError>> {
+async saveEnvironment(variables: VariableEdit[], profiles: ProfileEdit[], active: number | null) : Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("save_environment", { projectId, variables, profiles, active }) };
+    return { status: "ok", data: await TAURI_INVOKE("save_environment", { variables, profiles, active }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async setActiveProfile(projectId: Id, profileId: Id | null) : Promise<Result<null, CommandError>> {
+async setActiveProfile(profileId: Id | null) : Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("set_active_profile", { projectId, profileId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Reads a Project file for the import's review step.
- */
-async readProjectFile(file: string) : Promise<Result<ImportPreview, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("read_project_file", { file }) };
+    return { status: "ok", data: await TAURI_INVOKE("set_active_profile", { profileId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
 /**
- * Imports the Project file. On Replace, Services the file no longer has are
- * stopped first, and their logs removed after.
+ * Writes the whole `config.json` to `file`, for Export Configuration.
  */
-async importProject(file: string, choice: ImportChoice | null) : Promise<Result<Project, CommandError>> {
+async exportConfig(file: string) : Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("import_project", { file, choice }) };
+    return { status: "ok", data: await TAURI_INVOKE("export_config", { file }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
 /**
- * Writes the Project's file to `file`.
+ * Replace the configuration from an exported `config.json`.
  */
-async exportProject(projectId: Id, file: string) : Promise<Result<null, CommandError>> {
+async importConfig(file: string) : Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("export_project", { projectId, file }) };
+    return { status: "ok", data: await TAURI_INVOKE("import_config", { file }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -377,27 +310,22 @@ async chooseFolder(start: string | null) : Promise<string | null> {
     return await TAURI_INVOKE("choose_folder", { start });
 },
 /**
- * A Service's absolute working directory, starting in `start` when it exists.
+ * An App's absolute working directory, starting in `start` when it exists.
  */
 async chooseWorkingDirectory(start: string | null) : Promise<string | null> {
     return await TAURI_INVOKE("choose_working_directory", { start });
 },
 /**
- * A Project file to import.
+ * A `config.json` to import.
  */
-async chooseProjectFile() : Promise<string | null> {
-    return await TAURI_INVOKE("choose_project_file");
+async chooseConfigFile() : Promise<string | null> {
+    return await TAURI_INVOKE("choose_config_file");
 },
 /**
- * Where to save the Project's file, named after it.
+ * Where to save `config.json`.
  */
-async chooseExportFile(projectId: Id) : Promise<Result<string | null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("choose_export_file", { projectId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
+async chooseExportConfigFile() : Promise<string | null> {
+    return await TAURI_INVOKE("choose_export_config_file");
 },
 /**
  * Several files to upload to the active server.
@@ -412,7 +340,7 @@ async chooseUploadFolder() : Promise<string | null> {
     return await TAURI_INVOKE("choose_upload_folder");
 },
 /**
- * Folders the remote file view starts from: home, drives and Services.
+ * Folders the remote file view starts from: home, drives and Apps.
  */
 async fsPlaces() : Promise<Result<FilePlace[], CommandError>> {
     try {
@@ -511,12 +439,12 @@ async closeLog(id: number) : Promise<void> {
     await TAURI_INVOKE("close_log", { id });
 },
 /**
- * Clears the Services' buffers (the log files are kept). Open logs of them
+ * Clears the Apps' buffers (the log files are kept). Open logs of them
  * show only what comes next once reopened.
  */
-async clearLogs(serviceIds: Id[]) : Promise<Result<null, CommandError>> {
+async clearLogs(appIds: Id[]) : Promise<Result<null, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("clear_logs", { serviceIds }) };
+    return { status: "ok", data: await TAURI_INVOKE("clear_logs", { appIds }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -536,7 +464,7 @@ async perfSettings() : Promise<PerfSettings | null> {
     return await TAURI_INVOKE("perf_settings");
 },
 /**
- * Prints the report as one JSON line and quits, which stops the Services.
+ * Prints the report as one JSON line and quits, which stops the Apps.
  */
 async finishPerfRun(report: PerfReport) : Promise<void> {
     await TAURI_INVOKE("finish_perf_run", { report });
@@ -598,21 +526,165 @@ export type AnsiColor =
  */
 { kind: "indexed"; index: number } | { kind: "rgb"; red: number; green: number; blue: number }
 /**
+ * One independently manageable long-running command: a working directory, a
+ * command line, an environment and a Port. Its `key` is its Name, unique
+ * app-wide: lowercase letters, digits and single hyphens.
+ * 
+ * The command line is run through the user's login shell, so there is no
+ * separate arguments field.
+ */
+export type App = { id: Id; key: Key; 
+/**
+ * Where it runs. Left out of the file for this machine.
+ */
+executionTarget?: ExecutionTarget; sortOrder?: number; 
+/**
+ * Absolute path of the directory the command runs in.
+ */
+workingDirectory: string; commandLine: string; 
+/**
+ * Every variable, plain and Secret.
+ */
+environment: Partial<{ [key in string]: string }>; 
+/**
+ * The App's Secrets, sorted: variables whose values are kept here but
+ * masked in the app.
+ */
+secretNames?: string[]; 
+/**
+ * The Apps this one needs before it can start.
+ */
+dependencies?: Id[]; 
+/**
+ * Start All skips this App, unless an App it starts depends on it.
+ */
+isExcludedFromStartAll?: boolean; 
+/**
+ * The TCP port the App listens on: it is Running once the Port
+ * accepts connections, and its command gets it as `PORT`.
+ */
+port?: number | null; 
+/**
+ * A command line run first, in the same shell, so what it sets (`nvm
+ * use`, `source env.sh`) applies to the command. If it fails, the
+ * command doesn't run and the Run is Failed.
+ */
+runBefore?: string | null; 
+/**
+ * A local time of day (`HH:MM`) to restart the App daily while it is
+ * Running. None means no scheduled restart.
+ */
+restartTime?: string | null }
+/**
+ * The App editor's fields.
+ */
+export type AppEdit = { key: string; workingDirectory: string; commandLine: string; 
+/**
+ * As typed; empty for none.
+ */
+port: string; variables: VariableEdit[]; dependencies: Id[]; isExcludedFromStartAll: boolean; 
+/**
+ * Empty for none.
+ */
+runBefore: string; 
+/**
+ * `HH:MM`; empty for none.
+ */
+restartTime: string }
+/**
+ * A change to the configuration, tagged with the Origin that caused it.
+ */
+export type AppLibraryEvent = { kind: "appAdded"; app: App; origin: Origin } | 
+/**
+ * The App itself or one of its fields was edited.
+ */
+{ kind: "appUpdated"; app: App; origin: Origin } | { kind: "appRemoved"; id: Id; origin: Origin } | 
+/**
+ * The environment, Profiles or active Profile changed.
+ */
+{ kind: "environmentUpdated"; variables: Variables; profiles: EnvironmentProfile[]; activeProfileID?: Id | null; origin: Origin }
+/**
+ * What an App's editor needs to know about the others.
+ */
+export type AppRelations = { 
+/**
+ * The other Apps it can't depend on, with the cycle that would make,
+ * e.g. "api → worker → api would be a dependency cycle."
+ */
+cycles: Cycle[]; 
+/**
+ * The Keys of the Apps that depend on it.
+ */
+dependents: string[] }
+/**
+ * The single, unambiguous status of an App.
+ */
+export type AppRunState = 
+/**
+ * Never started, or deliberately stopped, whatever exit code the stop produced.
+ */
+"stopped" | 
+/**
+ * A Run has been launched but the App is not yet considered up.
+ */
+"starting" | 
+/**
+ * A Run is alive and has passed Starting.
+ */
+"running" | 
+/**
+ * A stop was requested and the Run's process tree has not yet fully ended.
+ */
+"stopping" | 
+/**
+ * The Run ended on its own with exit code 0, without anyone asking it to stop.
+ */
+"exited" | 
+/**
+ * The Run ended on its own unsuccessfully, or could not be launched at all.
+ */
+"failed"
+/**
+ * An App that scanning a folder suggests. It is only a
+ * proposal: the user reviews and edits it before anything is saved, and an
+ * unchecked suggestion is never added.
+ * 
+ * Suggestions are plain command lines like any App. Detectors only shape
+ * them, so a suggested App is never inherently "a Node app".
+ */
+export type AppSuggestion = { name: string; key: Key; 
+/**
+ * Relative to the scanned folder; `.` is its root.
+ */
+workingDirectory: string; commandLine: string; port: number | null; 
+/**
+ * Whether the review step checks it by default.
+ */
+isRecommended: boolean; 
+/**
+ * The file the suggestion comes from, relative to the scanned folder,
+ * e.g. `apps/web/package.json`.
+ */
+foundIn: string; 
+/**
+ * What in that file it comes from, e.g. `"dev": vite`.
+ */
+detail: string }
+/**
  * Every failure the core reports. Clients match on these cases; they are
  * never flattened into strings inside the core.
  */
-export type AppdError = { kind: "invalidKey"; detail: string } | { kind: "invalidName" } | { kind: "invalidProjectPath"; detail: string } | 
+export type AppdError = { kind: "invalidKey"; detail: string } | { kind: "invalidName" } | { kind: "invalidPath"; detail: string } | 
 /**
- * No folder is at the Project's path on this machine.
+ * No folder exists at the path on this machine.
  */
-{ kind: "projectFolderMissing"; detail: string } | { kind: "invalidDistroName"; detail: string } | { kind: "invalidWorkingDirectory"; detail: string } | { kind: "emptyCommandLine" } | { kind: "invalidEnvironmentVariableName"; detail: string } | { kind: "duplicateVariableName"; detail: string } | { kind: "duplicateProfileName"; detail: string } | { kind: "invalidPort"; detail: number } | { kind: "invalidUrl"; detail: string } | { kind: "invalidRestartTime"; detail: string } | { kind: "duplicateProjectKey"; detail: Key } | { kind: "duplicateServiceKey"; detail: { key: Key; project_id: Id } } | 
+{ kind: "folderMissing"; detail: string } | { kind: "invalidDistroName"; detail: string } | { kind: "invalidWorkingDirectory"; detail: string } | { kind: "emptyCommandLine" } | { kind: "invalidEnvironmentVariableName"; detail: string } | { kind: "duplicateVariableName"; detail: string } | { kind: "duplicateProfileName"; detail: string } | { kind: "invalidPort"; detail: number } | { kind: "invalidUrl"; detail: string } | { kind: "invalidRestartTime"; detail: string } | { kind: "duplicateAppKey"; detail: { key: Key } } | 
 /**
- * The Dependency would make a Service depend on itself, e.g. `[api, worker, api]`.
+ * The Dependency would make an App depend on itself, e.g. `[api, worker, api]`.
  */
-{ kind: "dependencyCycle"; detail: Key[] } | { kind: "projectNotFound"; detail: Id } | { kind: "serviceNotFound"; detail: Id } | { kind: "profileNotFound"; detail: Id } | 
+{ kind: "dependencyCycle"; detail: Key[] } | { kind: "appNotFound"; detail: Id } | { kind: "profileNotFound"; detail: Id } | 
 /**
- * A Service being added starts after a Key that is neither in its
- * Project nor added with it.
+ * An App being added starts after a Key that no App has.
  */
 { kind: "dependencyNotFound"; detail: Key } | { kind: "workingDirectoryMissing"; detail: string } | { kind: "shellNotFound"; detail: string } | { kind: "launchFailed"; detail: { errno: number } } | 
 /**
@@ -624,20 +696,15 @@ export type AppdError = { kind: "invalidKey"; detail: string } | { kind: "invali
  */
 { kind: "commandNotExecutable" } | 
 /**
- * A Dependency Failed, so the Service was not started.
+ * A Dependency Failed, so the App was not started.
  */
 { kind: "dependencyFailed"; detail: Key } | 
 /**
- * A Secret of the Run's environment has no value in the Project
- * Configuration, as files written before values were kept there have none.
+ * A Secret of the Run's environment has no value.
  */
 { kind: "secretMissing"; detail: string } | 
 /**
- * The Run failed after printing `Cannot connect to the Docker daemon`.
- */
-{ kind: "dockerDaemonUnavailable" } | 
-/**
- * The core on the Project's Execution Target can't be reached, or the
+ * The core on the App's Execution Target can't be reached, or the
  * connection to it was lost.
  */
 { kind: "targetUnavailable"; detail: string } | 
@@ -661,18 +728,9 @@ export type AppdError = { kind: "invalidKey"; detail: string } | { kind: "invali
  */
 { kind: "listenerIsAppd" } | 
 /**
- * launchd would restart it (a Homebrew service, an app): stop it there instead.
+ * launchd would restart it (a Homebrew app, an app): stop it there instead.
  */
-{ kind: "listenerIsLaunchdJob"; detail: { label: string } } | 
-/**
- * Docker's backend holds the ports of every running container.
- */
-{ kind: "listenerIsDocker" } | { kind: "unsupportedSchemaVersion"; detail: { version: number; path: string } } | { kind: "persistenceFailed"; detail: { path: string; reason: string } } | 
-/**
- * A Project file can't be imported: `problem`, at `field` (e.g.
- * `["services", "web", "port"]`) on `line`, when known.
- */
-{ kind: "invalidProjectFile"; detail: { problem: ProjectFileProblem; field: string[]; line: number | null } } | 
+{ kind: "listenerIsLaunchdJob"; detail: { label: string } } | { kind: "unsupportedSchemaVersion"; detail: { version: number; path: string } } | { kind: "persistenceFailed"; detail: { path: string; reason: string } } | 
 /**
  * A folder exists but can't be listed: the system's reason.
  */
@@ -686,7 +744,7 @@ export type Appearance =
  * A start that Failed because its port is taken, waiting for the user to
  * stop the holder, start on another port, or cancel.
  */
-export type BlockedStart = { serviceId: Id; port: number; 
+export type BlockedStart = { appId: Id; port: number; 
 /**
  * Who holds the port; `None` if appd can't see it.
  */
@@ -696,32 +754,27 @@ holder: ListenerDetails | null;
  */
 nextFreePort: number | null; 
 /**
- * The names of the Services that depend on it, which may still expect its Port.
+ * The names of the Apps that depend on it, which may still expect its Port.
  */
 dependents: string[] }
 /**
  * A command's failure: the core's typed error, and its message for the user.
  */
 export type CommandError = { error: AppdError; message: string }
-export type CoreEvent = { kind: "library"; event: ProjectLibraryEvent } | 
+export type CoreEvent = { kind: "library"; event: AppLibraryEvent } | 
 /**
- * A Service's state changed (Runs starting and ending show up here too).
+ * An App's state changed (Runs starting and ending show up here too).
  */
-{ kind: "status"; event: StatusView } | 
-/**
- * Sent after the event that changed it.
- */
-{ kind: "projectState"; event: ProjectState }
-export type Cycle = { serviceId: Id; message: string }
+{ kind: "status"; event: StatusView }
+export type Cycle = { appId: Id; message: string }
 export type DirListing = { path: string; parent: string | null; entries: FileEntry[] }
 /**
- * A named set of environment variables for a Project (e.g. Development,
- * Testing) applying to all its Services; at most one is active at a time.
+ * A named set of environment variables (e.g. Development, Testing) applying
+ * to every App; at most one is active at a time.
  */
 export type EnvironmentProfile = { id: Id; name: string; variables: Variables }
 /**
- * Where a Project's Services run: this machine, or a WSL distro, where
- * the core runs them.
+ * Where an App runs: this machine, or a WSL distro, where the core runs it.
  */
 export type ExecutionTarget = { kind: "thisMachine" } | 
 /**
@@ -732,64 +785,25 @@ export type ExtractProgress = { files: number; totalFiles: number; bytes: number
 export type ExtractSummary = { files: number; directories: number; bytes: number }
 export type FileEntry = { name: string; path: string; isDir: boolean; size: number; modifiedMs: number | null }
 export type FilePlace = { label: string; path: string; kind: FilePlaceKind }
-export type FilePlaceKind = "home" | "drive" | "service"
+export type FilePlaceKind = "home" | "drive" | "app"
 /**
  * A folder an action opens.
  */
 export type Folder = 
 /**
- * The Service's working directory.
+ * The App's working directory.
  */
-{ kind: "service"; serviceId: Id }
+{ kind: "app"; appId: Id }
 export type FolderApp = "fileManager" | "terminal"
 /**
- * The identity of a Project, Service, Profile or Run.
+ * The identity of an App, Profile or Run.
  * 
  * Written uppercase, as earlier (Swift) versions wrote UUIDs in file names
  * and in JSON, so existing data keeps working.
  */
 export type Id = string
 /**
- * What to do when the imported Name is taken.
- */
-export type ImportChoice = "keepBoth" | "replace"
-export type ImportClash = { projectName: Key; 
-/**
- * The Name "Keep both" imports it under.
- */
-freeKey: Key; 
-/**
- * What Replace removes, e.g. "web (running, stopped first)"; empty if nothing.
- */
-removed: string[] }
-/**
- * The review step of an import: what the file brings, read again on Import.
- */
-export type ImportPreview = { fileName: string; name: Key; services: ImportedService[]; 
-/**
- * e.g. "2 project variables · profiles Development (active), Testing".
- */
-environment: string | null; 
-/**
- * Every Secret the file names, which the import brings with its value.
- */
-secrets: ImportedSecret[]; 
-/**
- * The Project already using the file's Name, if any.
- */
-clash: ImportClash | null }
-export type ImportedSecret = { 
-/**
- * The Secret's name; the review doesn't show its value.
- */
-name: string; 
-/**
- * "project", the Service's Key, or "profile Testing".
- */
-owner: string }
-export type ImportedService = { key: Key; workingDirectory: string; commandLine: string; port: number | null; isExcludedFromStartAll: boolean; dependencies: Key[] }
-/**
- * The short, human-readable, stable handle of a Project or Service
+ * The short, human-readable, stable handle of an App
  * (e.g. `my-saas`, `api`).
  * 
  * A Key is a slug: lowercase ASCII letters and digits in groups separated by
@@ -801,7 +815,7 @@ export type Key = string
  */
 export type LaunchChecks = { 
 /**
- * One line per Project file that couldn't be loaded: its name, why, and
+ * One line per configuration file that couldn't be loaded: its name, why, and
  * where it is now.
  */
 unreadableFiles: string[]; 
@@ -836,8 +850,8 @@ ports: number[];
 workingDirectory: string | null; owner: ListenerOwner; 
 /**
  * The label of the launchd job it belongs to, if any (e.g. a Homebrew
- * service or an app). appd never stops those. On Windows, the
- * Windows services in its process, or the name of a process in session 0.
+ * app or an app). appd never stops those. On Windows, the
+ * Windows apps in its process, or the name of a process in session 0.
  */
 launchdLabel: string | null; kind: ListenerKind; startTime: ProcessStartTime }
 /**
@@ -849,7 +863,7 @@ export type ListenerDetails = { listener: Listener;
  */
 target: ExecutionTarget; 
 /**
- * Who it belongs to, e.g. "My SaaS › API", "In My SaaS", "Docker", "Unmanaged".
+ * Who it belongs to, e.g. the App's key, or "Unmanaged".
  */
 owner: string; 
 /**
@@ -858,18 +872,14 @@ owner: string;
 reasonNotStoppable: string | null }
 /**
  * What kind of program a Listener is, so development servers can be told
- * apart from the apps and system services that also listen on ports.
+ * apart from the apps and system apps that also listen on ports.
  */
 export type ListenerKind = 
 /**
  * A development server or tool: anything not recognised as below, and
- * always a Listener of a Run or inside a Project.
+ * always a Listener of a Run.
  */
 "development" | 
-/**
- * Docker's backend, which listens on the ports of running containers.
- */
-"docker" | 
 /**
  * A desktop app (or a helper inside one).
  */
@@ -885,11 +895,7 @@ export type ListenerOwner =
 /**
  * A process of a Run appd started.
  */
-{ kind: "run"; serviceId: Id; runId: Id } | 
-/**
- * Not started by appd, but its working directory is inside the Project's folder.
- */
-{ kind: "project"; projectId: Id } | { kind: "unmanaged" }
+{ kind: "run"; appId: Id; runId: Id } | { kind: "unmanaged" }
 export type LogBatch = { lines: LogLine[]; 
 /**
  * Lines that arrived but were left out because the batch kept only its
@@ -905,9 +911,9 @@ isFinished: boolean }
  */
 export type LogLine = { 
 /**
- * Which Service it came from, in a combined stream.
+ * Which App it came from, in a combined stream.
  */
-serviceId: Id | null; channel: OutputChannel; spans: Span[]; 
+appId: Id | null; channel: OutputChannel; spans: Span[]; 
 /**
  * The local URLs in the line's text, to open on click.
  */
@@ -922,20 +928,20 @@ export type LogLink = { start: number; end: number; url: string }
  */
 export type LogSource = 
 /**
- * One Run's output: a Service's log.
+ * One Run's output: an App's log.
  */
 { kind: "run"; runId: Id } | 
 /**
- * The latest Runs of these Services, and any they start later, in one stream.
+ * The latest Runs of these Apps, and any they start later, in one stream.
  */
-{ kind: "services"; serviceIds: Id[] }
+{ kind: "apps"; appIds: Id[] }
 /**
  * Where the user is in the first run: whether the welcome was finished
  * or skipped, whether the Get started checklist is over (dismissed,
  * complete, or never shown to someone who used appd before), and
- * whether a Service has been Running, which the checklist keeps ticked.
+ * whether an App has been Running, which the checklist keeps ticked.
  */
-export type Onboarding = { hasSeenWelcome: boolean; isChecklistDone: boolean; hasStartedService: boolean }
+export type Onboarding = { hasSeenWelcome: boolean; isChecklistDone: boolean; hasStartedApp: boolean }
 /**
  * What the first run starts from: the saved record, if any, and whether
  * this app was opened before the welcome existed.
@@ -949,7 +955,7 @@ export type OnboardingLaunch = { onboarding: Onboarding | null; hasOpenedBefore:
  */
 export type Origin = "mainWindow" | "menuBar" | "cli" | 
 /**
- * A Service's daily scheduled restart.
+ * An App's daily scheduled restart.
  */
 "schedule" | 
 /**
@@ -979,10 +985,10 @@ export type PerfReport = { seconds: number; linesReceived: number; frames: numbe
  * Frames that took longer than two at 60 Hz (33 ms).
  */
 longFrames: number }
-export type PerfSettings = { services: number; linesPerSecond: number; seconds: number }
+export type PerfSettings = { apps: number; linesPerSecond: number; seconds: number }
 /**
- * A Run started on another port than its Service's Port. The Project
- * Configuration keeps the Port; the change lasts for that Run.
+ * A Run started on another port than its App's Port. The
+ * configuration keeps the Port; the change lasts for that Run.
  */
 export type PortChange = { configuredPort: number; reason: PortChangeReason }
 export type PortChangeReason = 
@@ -1008,84 +1014,17 @@ export type ProcessStartTime = { seconds: number; microseconds: number }
  */
 export type ProfileEdit = { profileId: Id | null; name: string; variables: VariableEdit[] }
 /**
- * One local project grouping the Services needed to work on it. Its `name`
- * is its Key: unique app-wide, lowercase letters, digits and single hyphens.
- */
-export type Project = { id: Id; name: Key; 
-/**
- * Where its Services run. Left out of the file for this machine.
- */
-executionTarget?: ExecutionTarget; sortOrder: number; services: Service[]; 
-/**
- * Variables every Service of the Project gets, below its own.
- */
-variables?: Variables; profiles?: EnvironmentProfile[]; 
-/**
- * The Environment Profile applied on top of every Service's variables, if any.
- */
-activeProfileID?: Id | null }
-/**
- * What is wrong in a Project file; see [`AppdError::InvalidProjectFile`].
- */
-export type ProjectFileProblem = { kind: "expectedKeyValue" } | { kind: "unexpectedIndentation" } | { kind: "unterminatedQuote" } | { kind: "invalidEscape" } | 
-/**
- * YAML this reader doesn't take, e.g. "anchors and aliases".
- */
-{ kind: "unsupportedYaml"; detail: string } | { kind: "duplicate" } | { kind: "missing" } | { kind: "unknownField" } | { kind: "expected"; detail: ValueKind } | 
-/**
- * A Compose-style environment list item that isn't `NAME=value`.
- */
-{ kind: "expectedAssignment" } | 
-/**
- * More than one entry under `ports`; appd Services have one Port.
- */
-{ kind: "multiplePorts" } | 
-/**
- * A `ports` entry that publishes to a different port, or UDP, which
- * appd can't express for a process running directly on this machine.
- */
-{ kind: "unsupportedPortMapping"; detail: string } | 
-/**
- * A `depends_on` mapping condition other than Compose's three.
- */
-{ kind: "unknownCondition"; detail: string } | 
-/**
- * A `depends_on` Key that no Service of the file has.
- */
-{ kind: "unknownDependency"; detail: string } | 
-/**
- * An `active_profile` that names no Profile of the file.
- */
-{ kind: "unknownProfile"; detail: string } | 
-/**
- * The value breaks an editor's rule (Key, port, URL, cycle, …).
- */
-{ kind: "invalid"; detail: AppdError }
-/**
- * A change to the Project Configuration, tagged with the Origin that caused it.
- */
-export type ProjectLibraryEvent = { kind: "projectAdded"; project: Project; origin: Origin } | 
-/**
- * The Project itself or one of its Services or Profiles was added, edited or removed.
- */
-{ kind: "projectUpdated"; project: Project; origin: Origin } | { kind: "projectRemoved"; id: Id; origin: Origin }
-/**
- * A Project's most significant Service state (the sidebar glyph); `None`
- * for a Project without Services.
- */
-export type ProjectState = { projectId: Id; state: ServiceState | null }
-/**
  * Where the window should go when the tray opens it.
  */
 export type Reveal = 
 /**
- * A Project, and one of its Services if given.
+ * One App.
  */
-{ kind: "project"; projectId: Id; serviceId: Id | null } | { kind: "ports" }
+{ kind: "app"; appId: Id } | { kind: "ports" }
 /**
- * One execution of a Service, from launch until its process tree has fully ended.
+ * One execution of an App, from launch until its process tree has fully ended.
  */
-export type Run = { id: Id; serviceId: Id; origin: Origin; startedAt: SystemTime; 
+export type Run = { id: Id; appId: Id; origin: Origin; startedAt: SystemTime; 
 /**
  * When the process tree fully ended; `None` while it is still alive.
  */
@@ -1103,11 +1042,11 @@ failure: AppdError | null; stopOrigin: Origin | null;
  */
 wasForceKilled: boolean; 
 /**
- * The TCP port the Run was given as `PORT`, if its Service has a Port.
+ * The TCP port the Run was given as `PORT`, if its App has a Port.
  */
 port: number | null; 
 /**
- * Why `port` is not the Service's Port, if it isn't.
+ * Why `port` is not the App's Port, if it isn't.
  */
 portChange: PortChange | null; 
 /**
@@ -1117,7 +1056,7 @@ portChange: PortChange | null;
 isPortUnresponsive: boolean }
 /**
  * What a Run's process tree used at one moment. CPU use needs two samples,
- * so each call to `ServiceManager::run_stats` (or
+ * so each call to `AppManager::run_stats` (or
  * [`sample_process_group`]) is given the previous one.
  */
 export type RunStats = { runId: Id; 
@@ -1149,142 +1088,9 @@ cpuPercent: number | null }
  * Another computer's appd that this one can connect to.
  */
 export type ServerConfig = { id: string; name: string; host: string; port: number; password: string }
-/**
- * One independently manageable long-running command belonging to a Project.
- * 
- * The command line is run through the user's login shell, so
- * there is no separate arguments field.
- */
-export type Service = { id: Id; key: Key; 
-/**
- * Absolute path of the directory the command runs in.
- */
-workingDirectory: string; commandLine: string; 
-/**
- * Every variable, plain and Secret.
- */
-environment: Partial<{ [key in string]: string }>; 
-/**
- * The Service's Secrets, sorted: variables whose values are kept here but
- * masked in the app.
- */
-secretNames?: string[]; 
-/**
- * The Services of the same Project this one needs before it can start.
- */
-dependencies?: Id[]; 
-/**
- * Start All skips this Service, unless a Service it starts depends on it.
- */
-isExcludedFromStartAll?: boolean; 
-/**
- * The TCP port the Service listens on: it is Running once the Port
- * accepts connections, and its command gets it as `PORT`.
- */
-port?: number | null; 
-/**
- * A command line run first, in the same shell, so what it sets (`nvm
- * use`, `source env.sh`) applies to the command. If it fails, the
- * command doesn't run and the Run is Failed.
- */
-runBefore?: string | null; 
-/**
- * A local time of day (`HH:MM`) to restart the Service daily while it is
- * Running. None means no scheduled restart.
- */
-restartTime?: string | null }
-/**
- * The Service editor's fields.
- */
-export type ServiceEdit = { key: string; workingDirectory: string; commandLine: string; 
-/**
- * As typed; empty for none.
- */
-port: string; variables: VariableEdit[]; dependencies: Id[]; isExcludedFromStartAll: boolean; 
-/**
- * Empty for none.
- */
-runBefore: string; 
-/**
- * `HH:MM`; empty for none.
- */
-restartTime: string }
-/**
- * What a Service's editor needs to know about the others of its Project.
- */
-export type ServiceRelations = { 
-/**
- * The other Services it can't depend on, with the cycle that would make,
- * e.g. "api → worker → api would be a dependency cycle."
- */
-cycles: Cycle[]; 
-/**
- * The Keys of the Services that depend on it.
- */
-dependents: string[] }
-/**
- * The single, unambiguous status of a Service.
- */
-export type ServiceState = 
-/**
- * Never started, or deliberately stopped, whatever exit code the stop produced.
- */
-"stopped" | 
-/**
- * A Run has been launched but the Service is not yet considered up.
- */
-"starting" | 
-/**
- * A Run is alive and has passed Starting.
- */
-"running" | 
-/**
- * A stop was requested and the Run's process tree has not yet fully ended.
- */
-"stopping" | 
-/**
- * The Run ended on its own with exit code 0, without anyone asking it to stop.
- */
-"exited" | 
-/**
- * The Run ended on its own unsuccessfully, or could not be launched at all.
- */
-"failed"
-/**
- * A Service that scanning a Project's folder suggests. It is only a
- * proposal: the user reviews and edits it before anything is saved, and an
- * unchecked suggestion is never added.
- * 
- * Suggestions are plain command lines like any Service. Detectors only shape
- * them, so a suggested Service is never inherently "a Node service".
- */
-export type ServiceSuggestion = { name: string; key: Key; 
-/**
- * Relative to the Project's path; `.` is the Project root.
- */
-workingDirectory: string; commandLine: string; port: number | null; 
-/**
- * Whether the review step checks it by default.
- */
-isRecommended: boolean; 
-/**
- * The file the suggestion comes from, relative to the Project's path,
- * e.g. `apps/web/package.json`.
- */
-foundIn: string; 
-/**
- * What in that file it comes from, e.g. `"dev": vite`.
- */
-detail: string; 
-/**
- * The Compose services it runs, when it runs some of a Compose file
- * (`docker compose up …`); empty otherwise. The review step uses it to
- * offer one Service per Compose service instead of the whole file.
- */
-composeServices?: string[] }
 export type Settings = { appearance: Appearance; 
 /**
- * Points, for the log and the commands in Service rows.
+ * Points, for the log and the commands in App rows.
  */
 logFontSize: number; 
 /**
@@ -1292,7 +1098,7 @@ logFontSize: number;
  */
 launchAtLogin: boolean; 
 /**
- * Whether a start at login also runs Start All for every Project.
+ * Whether a start at login also runs Start All for every App.
  */
 startAllOnLogin: boolean; 
 /**
@@ -1314,21 +1120,21 @@ activeServer: string | null }
 /**
  * Everything the UI shows, at the moment it subscribed.
  */
-export type Snapshot = { projects: Project[]; 
+export type Snapshot = { apps: App[]; variables: Variables; profiles: EnvironmentProfile[]; activeProfileID?: Id | null; 
 /**
- * Services that never ran have no status: they are Stopped.
+ * Apps that never ran have no status: they are Stopped.
  */
-statuses: StatusView[]; projectStates: ProjectState[] }
+statuses: StatusView[] }
 /**
  * A run of identically styled text.
  */
 export type Span = { text: string; style: TextStyle }
 /**
- * A Service's status with the message of its Run's failure, if any.
+ * An App's status with the message of its Run's failure, if any.
  */
-export type StatusView = ({ serviceId: Id; state: ServiceState; run: Run | null; 
+export type StatusView = ({ appId: Id; state: AppRunState; run: Run | null; 
 /**
- * While Starting: the Dependencies the Service is still waiting for
+ * While Starting: the Dependencies the App is still waiting for
  * before its Run is launched. `run` is then the previous Run, if any.
  */
 awaitedDependencies: Id[]; 
@@ -1347,8 +1153,8 @@ export type SuggestionEdit = { key: string; workingDirectory: string; commandLin
  */
 port: string; 
 /**
- * The Keys, as typed, of the Services it starts after: others added
- * with it, or the Project's.
+ * The Keys, as typed, of the Apps it starts after: others added with
+ * it, or ones already in the library.
  */
 dependencyKeys: string[] }
 /**
@@ -1375,10 +1181,6 @@ label: string;
 fileIndex: number; fileCount: number; uploadedBytes: number; totalBytes: number }
 export type UploadSummary = { files: number; bytes: number }
 /**
- * The kind of value a Project file field takes.
- */
-export type ValueKind = "text" | "number" | "boolean" | "list" | "mapping"
-/**
  * One variable row as the user left it.
  */
 export type VariableEdit = { name: string; value: VariableEditValue }
@@ -1388,9 +1190,9 @@ export type VariableEditValue = { kind: "plain"; value: string } |
  */
 { kind: "secret"; value: string }
 /**
- * The variables of one layer of a Run's environment (a Project, a Service,
- * or an Environment Profile): every value, and the names of the Secrets
- * among them, which are masked in the app.
+ * The variables of one layer of a Run's environment (the global environment,
+ * an App, or an Environment Profile): every value, and the names of the
+ * Secrets among them, which are masked in the app.
  */
 export type Variables = { values: Partial<{ [key in string]: string }>; 
 /**

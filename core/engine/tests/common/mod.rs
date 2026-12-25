@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use engine::{Key, ProjectLibrary};
+use engine::Key;
 use tempfile::TempDir;
 
 /// A storage root in a temporary folder, removed when dropped.
@@ -19,8 +19,8 @@ impl Fixture {
         self.root.path()
     }
 
-    pub fn library(&self) -> ProjectLibrary {
-        ProjectLibrary::open(self.path()).unwrap()
+    pub fn library(&self) -> AppLibrary {
+        AppLibrary::open(self.path()).unwrap()
     }
 
     pub fn projects_directory(&self) -> PathBuf {
@@ -49,15 +49,15 @@ pub fn some_project_path(name: &str) -> String {
     if cfg!(windows) { format!(r"C:\{name}") } else { format!("/tmp/{name}") }
 }
 
-// MARK: Running Services
+// MARK: Running Apps
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc as StdArc, Mutex};
 use std::time::Duration;
 
 use engine::{
-    Id, LogStore, NewService, Origin, Project, RunRegistry, Service, ServiceEvent, ServiceManager,
-    ServiceManagerOptions, ServiceState, ServiceStatus, StopPolicy, VariableInput,
+    App, AppEvent, AppLibrary, AppManager, AppManagerOptions, AppRunState, AppStatus, Id, LogStore, NewApp, Origin,
+    RunRegistry, StopPolicy, VariableInput,
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -77,8 +77,8 @@ pub fn base_environment() -> BTreeMap<String, String> {
 }
 
 /// Options for tests: a short grace period, quick stops.
-pub fn test_options() -> ServiceManagerOptions {
-    ServiceManagerOptions {
+pub fn test_options() -> AppManagerOptions {
+    AppManagerOptions {
         base_environment: base_environment(),
         grace_period: Duration::from_millis(300),
         port_timeout: Duration::from_secs(30),
@@ -90,36 +90,34 @@ pub fn test_options() -> ServiceManagerOptions {
     }
 }
 
-/// A library with one Project whose folder exists, and a manager running it.
-pub struct Services {
+/// A library and a manager, with a folder Apps can run in.
+pub struct Apps {
     pub fixture: Fixture,
-    pub library: StdArc<ProjectLibrary>,
+    pub library: StdArc<AppLibrary>,
     pub logs: StdArc<LogStore>,
-    pub manager: ServiceManager,
-    pub project: Project,
+    pub manager: AppManager,
     pub folder: PathBuf,
 }
 
-impl Services {
-    pub fn new() -> Services {
-        Services::with_options(test_options())
+impl Apps {
+    pub fn new() -> Apps {
+        Apps::with_options(test_options())
     }
 
-    pub fn with_options(options: ServiceManagerOptions) -> Services {
+    pub fn with_options(options: AppManagerOptions) -> Apps {
         let fixture = Fixture::new();
         let library = StdArc::new(fixture.library());
         let logs = StdArc::new(LogStore::new(fixture.path()));
-        let folder = fixture.path().join("project");
+        let folder = fixture.path().join("work");
         std::fs::create_dir_all(&folder).unwrap();
-        let project = library.add_project(key("app"), vec![], Origin::MainWindow).unwrap();
         let manager =
-            ServiceManager::new(library.clone(), logs.clone(), StdArc::new(RunRegistry::new(fixture.path())), options);
-        Services { fixture, library, logs, manager, project, folder }
+            AppManager::new(library.clone(), logs.clone(), StdArc::new(RunRegistry::new(fixture.path())), options);
+        Apps { fixture, library, logs, manager, folder }
     }
 
     /// Another manager on the same library and storage, e.g. with other options.
-    pub fn manager_with(&self, options: ServiceManagerOptions) -> ServiceManager {
-        ServiceManager::new(
+    pub fn manager_with(&self, options: AppManagerOptions) -> AppManager {
+        AppManager::new(
             self.library.clone(),
             self.logs.clone(),
             StdArc::new(RunRegistry::new(self.fixture.path())),
@@ -127,25 +125,25 @@ impl Services {
         )
     }
 
-    pub fn project_folder(&self) -> std::path::PathBuf {
+    pub fn folder(&self) -> std::path::PathBuf {
         self.folder.clone()
     }
 
-    /// Adds a Service with a unique Key.
-    pub fn service(&self, command_line: &str) -> Service {
-        let mut service = NewService::new(unique_key("svc"), command_line);
-        service.working_directory = self.folder.to_string_lossy().into_owned();
-        self.add(service, vec![], vec![])
+    /// Adds an App with a unique Key.
+    pub fn app(&self, command_line: &str) -> App {
+        let mut app = NewApp::new(unique_key("svc"), command_line);
+        app.working_directory = self.folder.to_string_lossy().into_owned();
+        self.add(app, vec![], vec![])
     }
 
-    pub fn add(&self, mut service: NewService, variables: Vec<VariableInput>, dependencies: Vec<Id>) -> Service {
+    pub fn add(&self, mut app: NewApp, variables: Vec<VariableInput>, dependencies: Vec<Id>) -> App {
         let current = std::env::current_dir().map(|path| path.to_string_lossy().into_owned()).unwrap_or_default();
-        if service.working_directory == current {
-            service.working_directory = self.folder.to_string_lossy().into_owned();
-        } else if std::path::Path::new(&service.working_directory).is_relative() {
-            service.working_directory = self.folder.join(&service.working_directory).to_string_lossy().into_owned();
+        if app.working_directory == current {
+            app.working_directory = self.folder.to_string_lossy().into_owned();
+        } else if std::path::Path::new(&app.working_directory).is_relative() {
+            app.working_directory = self.folder.join(&app.working_directory).to_string_lossy().into_owned();
         }
-        self.library.add_service(self.project.id, service, variables, dependencies, Origin::MainWindow).unwrap()
+        self.library.add_app(app, variables, dependencies, Origin::MainWindow).unwrap()
     }
 }
 
@@ -155,16 +153,16 @@ pub fn unique_key(prefix: &str) -> Key {
     key(&format!("{prefix}-{}", KEY_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))
 }
 
-/// Collects the events for one Service until `is_last` returns true.
+/// Collects the events for one App until `is_last` returns true.
 pub async fn events_until(
-    events: &mut UnboundedReceiver<ServiceEvent>,
-    service_id: Id,
-    is_last: impl Fn(&ServiceEvent) -> bool,
-) -> Vec<ServiceEvent> {
+    events: &mut UnboundedReceiver<AppEvent>,
+    app_id: Id,
+    is_last: impl Fn(&AppEvent) -> bool,
+) -> Vec<AppEvent> {
     let mut collected = Vec::new();
     let collect = async {
         while let Some(event) = events.recv().await {
-            if event.service_id() != service_id {
+            if event.app_id() != app_id {
                 continue;
             }
             let done = is_last(&event);
@@ -178,11 +176,11 @@ pub async fn events_until(
     collected
 }
 
-/// Collects events of every Service until `is_last` returns true.
+/// Collects events of every App until `is_last` returns true.
 pub async fn all_events_until(
-    events: &mut UnboundedReceiver<ServiceEvent>,
-    is_last: impl Fn(&ServiceEvent) -> bool,
-) -> Vec<ServiceEvent> {
+    events: &mut UnboundedReceiver<AppEvent>,
+    is_last: impl Fn(&AppEvent) -> bool,
+) -> Vec<AppEvent> {
     let mut collected = Vec::new();
     let collect = async {
         while let Some(event) = events.recv().await {
@@ -197,48 +195,46 @@ pub async fn all_events_until(
     collected
 }
 
-pub fn reached(state: ServiceState, service_id: Id) -> impl Fn(&ServiceEvent) -> bool {
-    move |event| matches!(event, ServiceEvent::ServiceStateChanged(s) if s.service_id == service_id && s.state == state)
+pub fn reached(state: AppRunState, app_id: Id) -> impl Fn(&AppEvent) -> bool {
+    move |event| matches!(event, AppEvent::AppStateChanged(s) if s.app_id == app_id && s.state == state)
 }
 
-pub fn run_started(service_id: Id) -> impl Fn(&ServiceEvent) -> bool {
-    move |event| matches!(event, ServiceEvent::RunStarted(run) if run.service_id == service_id)
+pub fn run_started(app_id: Id) -> impl Fn(&AppEvent) -> bool {
+    move |event| matches!(event, AppEvent::RunStarted(run) if run.app_id == app_id)
 }
 
-pub fn run_ended(service_id: Id) -> impl Fn(&ServiceEvent) -> bool {
-    move |event| matches!(event, ServiceEvent::RunEnded(run) if run.service_id == service_id)
+pub fn run_ended(app_id: Id) -> impl Fn(&AppEvent) -> bool {
+    move |event| matches!(event, AppEvent::RunEnded(run) if run.app_id == app_id)
 }
 
-pub fn is_state(state: ServiceState) -> impl Fn(&ServiceEvent) -> bool {
-    move |event| matches!(event, ServiceEvent::ServiceStateChanged(s) if s.state == state)
+pub fn is_state(state: AppRunState) -> impl Fn(&AppEvent) -> bool {
+    move |event| matches!(event, AppEvent::AppStateChanged(s) if s.state == state)
 }
 
-pub fn is_run_ended(event: &ServiceEvent) -> bool {
-    matches!(event, ServiceEvent::RunEnded(_))
+pub fn is_run_ended(event: &AppEvent) -> bool {
+    matches!(event, AppEvent::RunEnded(_))
 }
 
-pub fn states(events: &[ServiceEvent]) -> Vec<ServiceState> {
+pub fn states(events: &[AppEvent]) -> Vec<AppRunState> {
     events
         .iter()
         .filter_map(|event| match event {
-            ServiceEvent::ServiceStateChanged(status) => Some(status.state),
+            AppEvent::AppStateChanged(status) => Some(status.state),
             _ => None,
         })
         .collect()
 }
 
-/// The statuses of one Service until `is_last` returns true.
+/// The statuses of one App until `is_last` returns true.
 pub async fn statuses_until(
-    events: &mut UnboundedReceiver<ServiceEvent>,
-    service_id: Id,
-    is_last: impl Fn(&ServiceStatus) -> bool,
-) -> Vec<ServiceStatus> {
-    let seen =
-        events_until(events, service_id, |event| matches!(event, ServiceEvent::ServiceStateChanged(s) if is_last(s)))
-            .await;
+    events: &mut UnboundedReceiver<AppEvent>,
+    app_id: Id,
+    is_last: impl Fn(&AppStatus) -> bool,
+) -> Vec<AppStatus> {
+    let seen = events_until(events, app_id, |event| matches!(event, AppEvent::AppStateChanged(s) if is_last(s))).await;
     seen.into_iter()
         .filter_map(|event| match event {
-            ServiceEvent::ServiceStateChanged(status) => Some(status),
+            AppEvent::AppStateChanged(status) => Some(status),
             _ => None,
         })
         .collect()
@@ -257,7 +253,7 @@ pub async fn wait_until(mut condition: impl FnMut() -> bool) {
 /// A port nothing listens on right now (bound once by the kernel's choice,
 /// then released), at least 100 away from any port another test of this
 /// binary was given: tests run in parallel, the kernel picks nearby ports,
-/// and a Service whose Port is taken moves up to 100 ports above it, so
+/// and an App whose Port is taken moves up to 100 ports above it, so
 /// those 100 ports must exist too (Windows hands out ports up to 65535).
 pub fn free_port() -> u16 {
     static HANDED_OUT: Mutex<Option<HashSet<u16>>> = Mutex::new(None);

@@ -52,7 +52,7 @@
   color: var(--text-secondary);
 }
 
-/* The Service's Key in a combined stream: bold, in its colour. */
+/* The App's Key in a combined stream: bold, in its colour. */
 .prefix {
   margin-right: 1ch;
   font-weight: 700;

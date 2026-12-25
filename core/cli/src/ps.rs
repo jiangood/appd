@@ -1,47 +1,44 @@
-//! `appd ps [project] [-a]`: which Services are running, across every
-//! Project or one. Like `docker ps`, only running Services are listed unless
-//! `-a` asks for all of them.
+//! `appd ps [app] [-a]`: which Apps are running, or one of them. Like
+//! Only running Apps are listed unless `-a` asks for all of them.
 
 use std::collections::HashMap;
 use std::time::SystemTime;
 
-use engine::{Orphan, Project, ProjectLibrary, Service, default_storage_root};
+use engine::{App, AppLibrary, Orphan, default_storage_root};
 
 use crate::resolve;
 use crate::terminal::{Terminal, duration};
 
-pub fn run(library: &ProjectLibrary, query: Option<&str>, all: bool, terminal: &Terminal) -> Result<(), String> {
-    let projects: Vec<Project> = match query {
-        Some(query) => vec![resolve::project(&library.projects(), query)?],
+pub fn run(library: &AppLibrary, query: Option<&str>, all: bool, terminal: &Terminal) -> Result<(), String> {
+    let all_apps = library.apps();
+    let apps: Vec<App> = match query {
+        Some(query) => vec![resolve::app(&all_apps, query)?.clone()],
         None => {
-            let projects = library.projects();
-            if projects.is_empty() {
-                terminal.error("No Projects yet. Add one in appd.");
+            if all_apps.is_empty() {
+                terminal.error("No Apps yet. Add one in appd.");
                 return Ok(());
             }
-            projects
+            all_apps
         }
     };
     let live: HashMap<engine::Id, Orphan> =
-        crate::status::live_runs(&default_storage_root()).into_iter().map(|run| (run.service_id, run)).collect();
-    let header = ["PROJECT", "SERVICE", "STATE", "PORT", "PID", "UP"].map(String::from).to_vec();
+        crate::status::live_runs(&default_storage_root()).into_iter().map(|run| (run.app_id, run)).collect();
+    let header = ["APP", "STATE", "PORT", "PID", "UP"].map(String::from).to_vec();
     let mut rows = vec![header];
-    for project in &projects {
-        for service in &project.services {
-            let run = live.get(&service.id);
-            if !all && run.is_none() {
-                continue;
-            }
-            rows.push(row(project, service, run));
+    for app in &apps {
+        let run = live.get(&app.id);
+        if !all && run.is_none() {
+            continue;
         }
+        rows.push(row(app, run));
     }
     terminal.table(&rows);
     Ok(())
 }
 
-fn row(project: &Project, service: &Service, run: Option<&Orphan>) -> Vec<String> {
-    let port = service.port.map(|port| port.to_string()).unwrap_or_default();
-    let mut cells = vec![project.name.to_string(), service.key.to_string()];
+fn row(app: &App, run: Option<&Orphan>) -> Vec<String> {
+    let port = app.port.map(|port| port.to_string()).unwrap_or_default();
+    let mut cells = vec![app.key.to_string()];
     match run {
         Some(run) => {
             let up = SystemTime::now().duration_since(run.started_at).unwrap_or_default();

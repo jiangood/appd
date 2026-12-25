@@ -14,30 +14,30 @@ import { currentUi, setProgress, setStoppingListener, showAlert } from "./ui";
 // What the main window's buttons do. Failures become an alert; a start
 // blocked by a taken port becomes the question about it.
 
-export async function start(serviceId: Id, port: number | null = null, _machineId: Id | null = null) {
-  askIfBlocked(await commands.startService(serviceId, port));
+export async function start(appId: Id, port: number | null = null, _machineId: Id | null = null) {
+  askIfBlocked(await commands.startApp(appId, port));
 }
 
-export async function restart(serviceId: Id, _machineId: Id | null = null) {
-  askIfBlocked(await commands.restartService(serviceId));
+export async function restart(appId: Id, _machineId: Id | null = null) {
+  askIfBlocked(await commands.restartApp(appId));
 }
 
-export async function stop(serviceId: Id, _machineId: Id | null = null) {
-  report(await commands.stopService(serviceId));
+export async function stop(appId: Id, _machineId: Id | null = null) {
+  report(await commands.stopApp(appId));
 }
 
-export async function startAll(projectId: Id, _machineId: Id | null = null) {
-  report(await commands.startAll(projectId));
+export async function startAll() {
+  report(await commands.startAll());
 }
 
-export async function stopAll(projectId: Id, _machineId: Id | null = null) {
-  report(await commands.stopAll(projectId));
+export async function stopAll() {
+  report(await commands.stopAll());
 }
 
-/** "Stop it and start": stops whatever holds the blocked start's port, then starts the Service. */
+/** "Stop it and start": stops whatever holds the blocked start's port, then starts the App. */
 export async function stopHolderAndStart(blocked: BlockedStart) {
   if (!blocked.holder) return;
-  askIfBlocked(await commands.stopHolderAndStart(blocked.serviceId, blocked.holder.listener));
+  askIfBlocked(await commands.stopHolderAndStart(blocked.appId, blocked.holder.listener));
 }
 
 /** Opens the folder in the file manager or a terminal. */
@@ -45,7 +45,7 @@ export async function openFolder(folder: Folder, app: FolderApp) {
   report(await commands.openFolder(folder, app));
 }
 
-/** Stops a Run's Listener (its Service) at once; asks before stopping any other. */
+/** Stops a Run's Listener (its App) at once; asks before stopping any other. */
 export function requestStopListener(details: ListenerDetails) {
   if (details.listener.owner.kind === "run") void stopListener(details);
   else showAlert({ kind: "stopListener", details });
@@ -58,10 +58,7 @@ export async function stopListener(details: ListenerDetails) {
   setStoppingListener(key, false);
 }
 
-/**
- * What the user must hear about at launch: unreadable Project files, then
- * Orphans.
- */
+/** What the user must hear about at launch: unreadable config files, then Orphans. */
 export async function runLaunchChecks() {
   const result = await commands.launchChecks();
   if (result.status === "error") return;
@@ -84,7 +81,7 @@ function isAskingAboutOrphans(): boolean {
 }
 
 export async function stopOrphans() {
-  setProgress("Stopping services from the last session…");
+  setProgress("Stopping apps from the last session…");
   report(await commands.stopOrphans());
   setProgress(null);
 }

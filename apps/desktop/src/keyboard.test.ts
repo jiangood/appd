@@ -53,11 +53,11 @@ describe("keyboard", () => {
     trackBadgeModifiers(key({ key: "Control", ctrlKey: true }));
     vi.advanceTimersByTime(500);
     rerender();
-    expect(result.current).toBe("projects");
+    expect(result.current).toBe("apps");
     // Ctrl → Ctrl+Alt switches at once.
     trackBadgeModifiers(key({ key: "Alt", ctrlKey: true, altKey: true }));
     rerender();
-    expect(result.current).toBe("services");
+    expect(result.current).toBe("none");
     trackBadgeModifiers(key({ type: "keyup", key: "Control" }));
     rerender();
     expect(result.current).toBe("none");

@@ -1,28 +1,35 @@
-//! `appd status <project>`: which of the Project's Services are running.
+//! `appd status [app]`: which Apps are running.
 //!
 //! The command runs in its own process, so it sees the Runs of every other
 //! appd session (the app, an `appd up`) through their Run records:
-//! a Service is running when a recorded Run's process tree is still alive.
+//! an App is running when a recorded Run's process tree is still alive.
 //! That is all another process can know; Starting, Exited or Failed are
-//! states of the session that runs the Service.
+//! states of the session that runs the App.
 
 use std::path::Path;
 use std::time::SystemTime;
 
-use engine::{Orphan, ProjectLibrary, RunRegistry, default_storage_root};
+use engine::{App, AppLibrary, Orphan, RunRegistry, default_storage_root};
 
 use crate::resolve;
 use crate::terminal::{Terminal, duration};
 
-pub fn run(library: &ProjectLibrary, query: &str, terminal: &Terminal) -> Result<(), String> {
-    let project = resolve::project(&library.projects(), query)?;
-    terminal.print(terminal.bold(project.name.as_str()).as_str());
+pub fn run(library: &AppLibrary, query: Option<&str>, terminal: &Terminal) -> Result<(), String> {
+    let all_apps = library.apps();
+    let apps: Vec<App> = match query {
+        Some(query) => vec![resolve::app(&all_apps, query)?.clone()],
+        None => all_apps,
+    };
+    if apps.is_empty() {
+        terminal.error("No Apps yet. Add one in appd.");
+        return Ok(());
+    }
     let runs = live_runs(&default_storage_root());
-    let header = ["SERVICE", "STATE", "PORT", "PID", "UP"].map(String::from).to_vec();
-    let rows = project.services.iter().map(|service| {
-        let port = service.port.map(|port| port.to_string()).unwrap_or_default();
-        let mut row = vec![service.key.to_string()];
-        match runs.iter().find(|run| run.service_id == service.id) {
+    let header = ["APP", "STATE", "PORT", "PID", "UP"].map(String::from).to_vec();
+    let rows = apps.iter().map(|app| {
+        let port = app.port.map(|port| port.to_string()).unwrap_or_default();
+        let mut row = vec![app.key.to_string()];
+        match runs.iter().find(|run| run.app_id == app.id) {
             Some(run) => {
                 let up = SystemTime::now().duration_since(run.started_at).unwrap_or_default();
                 row.extend(["running".into(), port, run.process_group_id.to_string(), duration(up)]);

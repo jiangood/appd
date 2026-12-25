@@ -1,15 +1,10 @@
 import type { Id } from "./bindings";
 
-/**
- * What the sidebar shows: the Ports view, the remote Files view, or a Project.
- */
-export type SidebarSelection =
-  | { kind: "ports" }
-  | { kind: "files" }
-  | { kind: "project"; projectId: Id };
+/** What the sidebar shows besides the Apps list: Ports or the remote Files view. */
+export type SidebarSelection = { kind: "ports" } | { kind: "files" } | null;
 
-/** What the log column shows: one Service, every Service of the Project, or nothing yet (as a Project opens). */
-export type ServiceSelection = { kind: "service"; serviceId: Id } | { kind: "all" } | { kind: "none" };
+/** What the log column shows: one App, every App, or nothing yet. */
+export type AppSelection = { kind: "app"; appId: Id } | { kind: "all" } | { kind: "none" };
 
-export const allServices: ServiceSelection = { kind: "all" };
-export const noService: ServiceSelection = { kind: "none" };
+export const allApps: AppSelection = { kind: "all" };
+export const noApp: AppSelection = { kind: "none" };

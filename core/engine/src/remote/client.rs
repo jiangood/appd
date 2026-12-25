@@ -1,4 +1,4 @@
-//! The app's side: the core somewhere else, with the Service
+//! The app's side: the core somewhere else, with the App
 //! manager's API.
 
 use std::collections::{HashMap, HashSet};
@@ -12,8 +12,8 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::{Call, Client, Hello, Message, PROTOCOL_VERSION, Request};
 use crate::{
-    AppdError, Id, Listener, Origin, Orphan, OutputLine, Project, RunStats, ServiceEvent, ServiceOutputLine,
-    ServiceStatus, ServiceSuggestion,
+    AppEvent, AppOutputLine, AppStatus, AppSuggestion, AppdError, Id, LibrarySnapshot, Listener, Origin, Orphan,
+    OutputLine, RunStats,
 };
 
 /// A connection to the core. Cheap to clone; every clone is the same
@@ -45,12 +45,12 @@ struct Inner {
 struct State {
     is_connected: bool,
     pending: HashMap<u64, oneshot::Sender<Result<serde_json::Value, AppdError>>>,
-    /// Every Service's status as the core last reported it.
-    statuses: HashMap<Id, ServiceStatus>,
-    subscribers: Vec<mpsc::UnboundedSender<ServiceEvent>>,
+    /// Every App's status as the core last reported it.
+    statuses: HashMap<Id, AppStatus>,
+    subscribers: Vec<mpsc::UnboundedSender<AppEvent>>,
     run_logs: HashMap<u64, mpsc::UnboundedSender<OutputLine>>,
-    services_logs: HashMap<u64, mpsc::UnboundedSender<ServiceOutputLine>>,
-    projects_saved: Vec<mpsc::UnboundedSender<Origin>>,
+    apps_logs: HashMap<u64, mpsc::UnboundedSender<AppOutputLine>>,
+    library_saved: Vec<mpsc::UnboundedSender<Origin>>,
 }
 
 const LOST: &str = "the connection to the core closed";
@@ -143,7 +143,7 @@ impl Remote {
             closed_sender.send_replace(true);
         });
 
-        let statuses: HashMap<Id, ServiceStatus> = remote.call(Request::Subscribe).await?;
+        let statuses: HashMap<Id, AppStatus> = remote.call(Request::Subscribe).await?;
         remote.state().statuses.extend(statuses);
         Ok(remote)
     }
@@ -162,8 +162,8 @@ impl Remote {
                 }
             }
             Message::Event { event } => {
-                if let ServiceEvent::ServiceStateChanged(status) = &event {
-                    state.statuses.insert(status.service_id, status.clone());
+                if let AppEvent::AppStateChanged(status) = &event {
+                    state.statuses.insert(status.app_id, status.clone());
                 }
                 state.subscribers.retain(|subscriber| subscriber.send(event.clone()).is_ok());
             }
@@ -176,16 +176,16 @@ impl Remote {
                     self.close_stream(stream, is_read && is_finished);
                 }
             }
-            Message::ServicesLog { stream, lines } => {
-                let Some(sender) = state.services_logs.get(&stream) else { return };
+            Message::AppsLog { stream, lines } => {
+                let Some(sender) = state.apps_logs.get(&stream) else { return };
                 if !lines.into_iter().all(|line| sender.send(line).is_ok()) {
-                    state.services_logs.remove(&stream);
+                    state.apps_logs.remove(&stream);
                     drop(state);
                     self.close_stream(stream, false);
                 }
             }
-            Message::ProjectsSaved { origin } => {
-                state.projects_saved.retain(|subscriber| subscriber.send(origin).is_ok());
+            Message::LibrarySaved { origin } => {
+                state.library_saved.retain(|subscriber| subscriber.send(origin).is_ok());
             }
         }
     }
@@ -208,8 +208,8 @@ impl Remote {
         }
         state.subscribers.clear();
         state.run_logs.clear();
-        state.services_logs.clear();
-        state.projects_saved.clear();
+        state.apps_logs.clear();
+        state.library_saved.clear();
     }
 
     async fn call<T: DeserializeOwned>(&self, request: Request) -> Result<T, AppdError> {
@@ -255,40 +255,40 @@ impl Remote {
         self.call(Request::Identify { client }).await
     }
 
-    // MARK: Projects
+    // MARK: Library
 
-    /// Makes `projects` the Projects the core runs. It keeps them in
-    /// memory only.
-    pub async fn set_projects(&self, projects: Vec<Project>) -> Result<(), AppdError> {
-        self.call(Request::SetProjects { projects }).await
+    /// Makes `snapshot` the Apps and environment the core runs. It keeps
+    /// them in memory only.
+    pub async fn set_library(&self, snapshot: LibrarySnapshot) -> Result<(), AppdError> {
+        self.call(Request::SetLibrary { snapshot }).await
     }
 
-    /// Tells the core's other clients that this one saved the Project
-    /// Configuration, so they read it again.
-    pub async fn announce_projects_saved(&self, origin: Origin) -> Result<(), AppdError> {
-        self.call(Request::ProjectsSaved { origin }).await
+    /// Tells the core's other clients that this one saved the configuration,
+    /// so they read it again.
+    pub async fn announce_library_saved(&self, origin: Origin) -> Result<(), AppdError> {
+        self.call(Request::LibrarySaved { origin }).await
     }
 
-    /// Who saved the Project Configuration, each time another client of the
-    /// core says it did. The stream ends if the connection is lost.
-    pub fn projects_saved(&self) -> mpsc::UnboundedReceiver<Origin> {
+    /// Who saved the configuration, each time another client of the core
+    /// says it did. The stream ends if the connection is lost.
+    pub fn library_saved(&self) -> mpsc::UnboundedReceiver<Origin> {
         let mut state = self.state();
         let (sender, receiver) = mpsc::unbounded_channel();
         if state.is_connected {
-            state.projects_saved.push(sender);
+            state.library_saved.push(sender);
         }
         receiver
     }
 
-    // MARK: Services, as `ServiceManager`
+    // MARK: Apps, as `AppManager`
 
-    pub fn status(&self, service_id: Id) -> ServiceStatus {
-        self.state().statuses.get(&service_id).cloned().unwrap_or_else(|| ServiceStatus::never_run(service_id))
+    pub fn status(&self, app_id: Id) -> AppStatus {
+        self.state().statuses.get(&app_id).cloned().unwrap_or_else(|| AppStatus::never_run(app_id))
     }
 
-    /// The status of every Service that has run, plus a stream of every
+    /// The status of every App that has run, plus a stream of every
     /// change after that snapshot. The stream ends if the connection is lost.
-    pub fn subscribe(&self) -> (HashMap<Id, ServiceStatus>, mpsc::UnboundedReceiver<ServiceEvent>) {
+    pub fn subscribe(&self) -> (HashMap<Id, AppStatus>, mpsc::UnboundedReceiver<AppEvent>) {
         let mut state = self.state();
         let (sender, receiver) = mpsc::unbounded_channel();
         if state.is_connected {
@@ -297,29 +297,24 @@ impl Remote {
         (state.statuses.clone(), receiver)
     }
 
-    pub async fn start(
-        &self,
-        service_id: Id,
-        on_port: Option<u16>,
-        origin: Origin,
-    ) -> Result<ServiceStatus, AppdError> {
-        self.call(Request::Start { service_id, on_port, origin }).await
+    pub async fn start(&self, app_id: Id, on_port: Option<u16>, origin: Origin) -> Result<AppStatus, AppdError> {
+        self.call(Request::Start { app_id, on_port, origin }).await
     }
 
-    pub async fn stop(&self, service_id: Id, origin: Origin) -> Result<ServiceStatus, AppdError> {
-        self.call(Request::Stop { service_id, origin }).await
+    pub async fn stop(&self, app_id: Id, origin: Origin) -> Result<AppStatus, AppdError> {
+        self.call(Request::Stop { app_id, origin }).await
     }
 
-    pub async fn restart(&self, service_id: Id, origin: Origin) -> Result<ServiceStatus, AppdError> {
-        self.call(Request::Restart { service_id, origin }).await
+    pub async fn restart(&self, app_id: Id, origin: Origin) -> Result<AppStatus, AppdError> {
+        self.call(Request::Restart { app_id, origin }).await
     }
 
-    pub async fn start_all(&self, project_id: Id, origin: Origin) -> Result<(), AppdError> {
-        self.call(Request::StartAll { project_id, origin }).await
+    pub async fn start_all(&self, origin: Origin) -> Result<(), AppdError> {
+        self.call(Request::StartAll { origin }).await
     }
 
-    pub async fn stop_all(&self, project_id: Id, origin: Origin) -> Result<(), AppdError> {
-        self.call(Request::StopAll { project_id, origin }).await
+    pub async fn stop_all(&self, origin: Origin) -> Result<(), AppdError> {
+        self.call(Request::StopAll { origin }).await
     }
 
     pub async fn stop_every_run(&self, origin: Origin) -> Result<(), AppdError> {
@@ -345,12 +340,12 @@ impl Remote {
         self.call(Request::StopListener { listener: listener.clone(), origin }).await
     }
 
-    pub async fn next_free_port(&self, service_id: Id) -> Result<Option<u16>, AppdError> {
-        self.call(Request::NextFreePort { service_id }).await
+    pub async fn next_free_port(&self, app_id: Id) -> Result<Option<u16>, AppdError> {
+        self.call(Request::NextFreePort { app_id }).await
     }
 
-    pub async fn run_stats(&self, service_id: Id, previous: Option<RunStats>) -> Result<Option<RunStats>, AppdError> {
-        self.call(Request::RunStats { service_id, previous }).await
+    pub async fn run_stats(&self, app_id: Id, previous: Option<RunStats>) -> Result<Option<RunStats>, AppdError> {
+        self.call(Request::RunStats { app_id, previous }).await
     }
 
     // MARK: Orphans, as `RunRegistry`
@@ -369,13 +364,13 @@ impl Remote {
 
     // MARK: Logs, as `LogStore`
 
-    pub async fn remove_logs(&self, service_id: Id) -> Result<(), AppdError> {
-        self.call(Request::RemoveLogs { service_id }).await
+    pub async fn remove_logs(&self, app_id: Id) -> Result<(), AppdError> {
+        self.call(Request::RemoveLogs { app_id }).await
     }
 
     /// As `LogStore::clear_buffer`: the log files are kept.
-    pub async fn clear_buffer(&self, service_id: Id) -> Result<(), AppdError> {
-        self.call(Request::ClearBuffer { service_id }).await
+    pub async fn clear_buffer(&self, app_id: Id) -> Result<(), AppdError> {
+        self.call(Request::ClearBuffer { app_id }).await
     }
 
     /// The buffered lines of a Run plus a stream of every line after them.
@@ -397,18 +392,18 @@ impl Remote {
         }
     }
 
-    /// The combined stream of several Services, as `LogStore::subscribe_to_services`.
-    pub async fn subscribe_to_services(
+    /// The combined stream of several Apps, as `LogStore::subscribe_to_apps`.
+    pub async fn subscribe_to_apps(
         &self,
-        service_ids: HashSet<Id>,
-    ) -> Result<(Vec<ServiceOutputLine>, mpsc::UnboundedReceiver<ServiceOutputLine>), AppdError> {
+        app_ids: HashSet<Id>,
+    ) -> Result<(Vec<AppOutputLine>, mpsc::UnboundedReceiver<AppOutputLine>), AppdError> {
         let stream = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = mpsc::unbounded_channel();
-        self.state().services_logs.insert(stream, sender);
-        match self.call(Request::OpenServicesLog { stream, service_ids }).await {
+        self.state().apps_logs.insert(stream, sender);
+        match self.call(Request::OpenAppsLog { stream, app_ids }).await {
             Ok(lines) => Ok((lines, receiver)),
             Err(error) => {
-                self.state().services_logs.remove(&stream);
+                self.state().apps_logs.remove(&stream);
                 Err(error)
             }
         }
@@ -416,13 +411,8 @@ impl Remote {
 
     // MARK: Detection
 
-    /// Suggestions for a folder where the core runs, as `ProjectScanner::scan_folder`.
-    pub async fn scan_folder(&self, path: &str) -> Result<Vec<ServiceSuggestion>, AppdError> {
+    /// Suggestions for a folder where the core runs, as `AppScanner::scan_folder`.
+    pub async fn scan_folder(&self, path: &str) -> Result<Vec<AppSuggestion>, AppdError> {
         self.call(Request::ScanFolder { path: path.to_string() }).await
-    }
-
-    /// As `ProjectScanner::scan_project`.
-    pub async fn scan_project(&self, project: &Project) -> Result<Vec<ServiceSuggestion>, AppdError> {
-        self.call(Request::ScanProject { project: project.clone() }).await
     }
 }

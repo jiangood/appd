@@ -59,14 +59,14 @@
 
 .line {
   fill: none;
-  stroke: var(--service);
+  stroke: var(--app);
   stroke-width: 1.5;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
 }
 
 .area {
-  fill: var(--service);
+  fill: var(--app);
   fill-opacity: 0.15;
 }
 
@@ -128,5 +128,5 @@
   height: 8px;
   margin-right: 6px;
   border-radius: 2px;
-  background: var(--service);
+  background: var(--app);
 }

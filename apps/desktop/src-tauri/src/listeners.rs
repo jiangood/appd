@@ -2,7 +2,7 @@
 //! Listener and whether it may be stopped are decided by the core; the UI
 //! only shows the result.
 
-use engine::{ExecutionTarget, Listener, Origin, Project};
+use engine::{App, ExecutionTarget, Listener, Origin};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -16,25 +16,25 @@ pub struct ListenerDetails {
     pub(crate) listener: Listener,
     /// Where it listens.
     target: ExecutionTarget,
-    /// Who it belongs to, e.g. "My SaaS › API", "In My SaaS", "Docker", "Unmanaged".
+    /// Who it belongs to, e.g. the App's key, or "Unmanaged".
     owner: String,
     /// Why appd won't stop it; `None` if it can.
     pub(crate) reason_not_stoppable: Option<String>,
 }
 
 impl ListenerDetails {
-    pub fn new(target: ExecutionTarget, listener: Listener, projects: &[Project]) -> ListenerDetails {
+    pub fn new(target: ExecutionTarget, listener: Listener, apps: &[App]) -> ListenerDetails {
         ListenerDetails {
             target,
-            owner: listener.owner_description(projects),
+            owner: listener.owner_description(apps),
             reason_not_stoppable: listener.reason_not_stoppable().map(|reason| reason.message()),
             listener,
         }
     }
 }
 
-/// Every Listener on this machine, scanned
-/// now. The Ports view polls this while it is visible.
+/// Every Listener on this machine, scanned now. The Ports view polls this
+/// while it is visible.
 #[tauri::command]
 #[specta::specta]
 pub async fn listeners(state: tauri::State<'_, AppState>) -> CommandResult<Vec<ListenerDetails>> {
@@ -42,13 +42,13 @@ pub async fn listeners(state: tauri::State<'_, AppState>) -> CommandResult<Vec<L
         return result;
     }
     let core = state.core()?;
-    let projects = core.library.projects();
+    let apps = core.library.apps();
     let listeners = core.targets.listeners().await;
-    Ok(listeners.into_iter().map(|(target, listener)| ListenerDetails::new(target, listener, &projects)).collect())
+    Ok(listeners.into_iter().map(|(target, listener)| ListenerDetails::new(target, listener, &apps)).collect())
 }
 
-/// Stops a Listener: its Service for a Run's, otherwise its processes (the
-/// UI confirms first). Returns once it has ended.
+/// Stops a Listener: its App for a Run's, otherwise its processes (the UI
+/// confirms first). Returns once it has ended.
 #[tauri::command]
 #[specta::specta]
 pub async fn stop_listener(

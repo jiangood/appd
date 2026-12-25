@@ -1,5 +1,5 @@
 //! Where appd keeps its data, for Settings › Storage: the folder holding
-//! Projects, logs and Runs. The Project folders themselves are never touched.
+//! Apps, logs and Runs. Your app folders themselves are never touched.
 
 use engine::AppdError;
 

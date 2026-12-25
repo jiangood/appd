@@ -1,18 +1,12 @@
 //! The system's file pickers, for the editors: a folder to scan or a
-//! Service's working directory, and the Project files of Import and Export.
+//! App's working directory.
 //! Each returns `None` when the user cancels.
 
 use std::path::{Path, PathBuf};
 
-use engine::Id;
 use tauri::WebviewWindow;
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 use tokio::sync::oneshot;
-
-use crate::AppState;
-use crate::bridge::CommandResult;
-
-const PROJECT_FILE_TYPES: &[&str] = &["yaml", "yml"];
 
 /// A folder, starting in `start` when it exists.
 #[tauri::command]
@@ -21,7 +15,7 @@ pub async fn choose_folder(window: WebviewWindow, start: Option<String>) -> Opti
     choose(window, "Choose a Folder", start).await
 }
 
-/// A Service's absolute working directory, starting in `start` when it exists.
+/// An App's absolute working directory, starting in `start` when it exists.
 #[tauri::command]
 #[specta::specta]
 pub async fn choose_working_directory(window: WebviewWindow, start: Option<String>) -> Option<String> {
@@ -37,36 +31,25 @@ async fn choose(window: WebviewWindow, title: &str, start: Option<String>) -> Op
     Some(folder.to_string_lossy().into_owned())
 }
 
-/// A Project file to import.
+/// A `config.json` to import.
 #[tauri::command]
 #[specta::specta]
-pub async fn choose_project_file(window: WebviewWindow) -> Option<String> {
-    let dialog = picker(&window).set_title("Import Project").add_filter("Project file (YAML)", PROJECT_FILE_TYPES);
+pub async fn choose_config_file(window: WebviewWindow) -> Option<String> {
+    let dialog = picker(&window).set_title("Import Configuration").add_filter("Configuration (JSON)", &["json"]);
     let file = pick(|send| dialog.pick_file(send)).await?;
     Some(file.to_string_lossy().into_owned())
 }
 
-/// Where to save the Project's file, named after it.
+/// Where to save `config.json`.
 #[tauri::command]
 #[specta::specta]
-pub async fn choose_export_file(
-    window: WebviewWindow,
-    state: tauri::State<'_, AppState>,
-    project_id: Id,
-) -> CommandResult<Option<String>> {
-    let name = if let Some(result) =
-        crate::lan::call::<String>(&state, "project_name", serde_json::json!({ "project_id": project_id })).await
-    {
-        result?
-    } else {
-        state.core()?.library.project(project_id)?.name.to_string()
-    };
+pub async fn choose_export_config_file(window: WebviewWindow) -> Option<String> {
     let dialog = picker(&window)
-        .set_title(format!("Export {name}"))
-        .set_file_name(format!("{name}.yaml"))
-        .add_filter("Project file (YAML)", PROJECT_FILE_TYPES);
-    let file = pick(|send| dialog.save_file(send)).await;
-    Ok(file.map(|file| file.to_string_lossy().into_owned()))
+        .set_title("Export Configuration")
+        .set_file_name("config.json")
+        .add_filter("Configuration (JSON)", &["json"]);
+    let file = pick(|send| dialog.save_file(send)).await?;
+    Some(file.to_string_lossy().into_owned())
 }
 
 /// Several files to upload to the active server.

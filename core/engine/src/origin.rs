@@ -11,7 +11,7 @@ pub enum Origin {
     MainWindow,
     MenuBar,
     Cli,
-    /// A Service's daily scheduled restart.
+    /// An App's daily scheduled restart.
     Schedule,
     /// The app of another Machine, through `appd remote`.
     Machine,

@@ -2,8 +2,9 @@
 //! Rust core in-process and bridges it to the React UI. Commands
 //! and events are typed: `src/bindings.ts` is generated from this crate.
 //!
-//! Services run on this machine, through the shared core (`targets`).
+//! Apps run on this machine, through the shared core (`targets`).
 
+mod apps;
 mod bridge;
 mod desktop;
 mod dialogs;
@@ -16,7 +17,6 @@ mod listeners;
 mod logs;
 mod palette;
 mod perf;
-mod services;
 mod settings;
 mod storage;
 mod targets;
@@ -27,25 +27,25 @@ pub use targets::DAEMON_ARGUMENT;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use engine::{AppdError, Launcher, Origin, ProjectLibrary, ServiceManagerOptions, Targets, default_storage_root};
+use engine::{AppLibrary, AppManagerOptions, AppdError, Launcher, Origin, Targets, default_storage_root};
 use tauri::{Manager, RunEvent, WindowEvent};
 use tauri_specta::{collect_commands, collect_events};
 
-/// The core objects every window shares: the Project Configuration, and
-/// the Execution Targets its Services run on.
+/// The core objects every window shares: the configuration, and the
+/// Execution Targets its Apps run on.
 pub struct Core {
-    library: Arc<ProjectLibrary>,
+    library: Arc<AppLibrary>,
     targets: Targets,
 }
 
 impl Core {
-    /// Opens the Projects in `root`. Needs a tokio runtime: the Service
+    /// Opens the configuration in `root`. Needs a tokio runtime: the App
     /// manager spawns a task watching the library.
     fn open(root: &Path) -> Result<Core, AppdError> {
         Core::open_with(root, targets::launcher(root))
     }
 
-    /// With this machine's Services in this process: a test's executable
+    /// With this machine's Apps in this process: a test's executable
     /// can't be started as the shared core.
     #[cfg(test)]
     fn open_in_process(root: &Path) -> Result<Core, AppdError> {
@@ -53,8 +53,8 @@ impl Core {
     }
 
     fn open_with(root: &Path, launcher: Launcher) -> Result<Core, AppdError> {
-        let library = Arc::new(ProjectLibrary::open(root)?);
-        let targets = Targets::open(library.clone(), root, ServiceManagerOptions::default(), launcher);
+        let library = Arc::new(AppLibrary::open(root)?);
+        let targets = Targets::open(library.clone(), root, AppManagerOptions::default(), launcher);
         Ok(Core { library, targets })
     }
 }
@@ -70,7 +70,7 @@ pub struct AppState {
     launch: Mutex<launch::Launch>,
     settings: settings::SettingsStore,
     perf: Option<perf::PerfSettings>,
-    /// Where Projects, logs and Runs are kept; what Settings › Storage shows.
+    /// Where the configuration, logs and Runs are kept; what Settings › Storage shows.
     storage_root: PathBuf,
     /// This app as a server for other appd instances on the local network.
     lan: Mutex<lan::LanRuntime>,
@@ -103,13 +103,13 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::new()
         .commands(collect_commands![
             bridge::subscribe,
-            services::start_service,
-            services::stop_service,
-            services::restart_service,
-            services::stop_holder_and_start,
-            services::start_all,
-            services::stop_all,
-            services::run_stats,
+            apps::start_app,
+            apps::stop_app,
+            apps::restart_app,
+            apps::stop_holder_and_start,
+            apps::start_all,
+            apps::stop_all,
+            apps::run_stats,
             listeners::listeners,
             listeners::stop_listener,
             launch::launch_checks,
@@ -118,30 +118,24 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             launch::leave_orphans,
             desktop::open_url,
             desktop::open_folder,
-            editors::suggested_project_key,
-            editors::suggested_service_key,
+            editors::suggested_app_key,
             editors::key_from_name,
-            editors::add_project,
-            editors::edit_project,
             editors::app_version,
-            editors::remove_project,
-            editors::add_service,
-            editors::edit_service,
-            editors::add_services,
-            editors::remove_service,
-            editors::service_relations,
+            editors::add_app,
+            editors::edit_app,
+            editors::add_apps,
+            editors::remove_app,
+            editors::app_relations,
             editors::scan_folder,
-            editors::scan_project,
             editors::merge_suggestions,
             editors::save_environment,
             editors::set_active_profile,
-            editors::read_project_file,
-            editors::import_project,
-            editors::export_project,
+            editors::export_config,
+            editors::import_config,
             dialogs::choose_folder,
             dialogs::choose_working_directory,
-            dialogs::choose_project_file,
-            dialogs::choose_export_file,
+            dialogs::choose_config_file,
+            dialogs::choose_export_config_file,
             dialogs::choose_upload_files,
             dialogs::choose_upload_folder,
             files::fs_places,
@@ -196,6 +190,7 @@ pub fn run() {
                 _ => Vec::new(),
             };
             let settings = settings::SettingsStore::open(
+                Some(storage_root.clone()),
                 app.path().app_config_dir().ok().map(|folder| folder.join("settings.json")),
             );
             let current_settings = settings.get();
@@ -218,7 +213,7 @@ pub fn run() {
                 lifecycle::prepare(&window, !launched_at_login);
             }
             tray::install(app)?;
-            // A remote client keeps its own Projects and Runs alone.
+            // A remote client keeps its own Apps and Runs alone.
             if current_settings.active_server.is_none() {
                 launch::watch_found_orphans(app.handle());
             }
@@ -227,9 +222,7 @@ pub fn run() {
                 tauri::async_runtime::spawn(async move {
                     let state = handle.state::<AppState>();
                     let Ok(core) = state.core() else { return };
-                    for project in core.library.projects() {
-                        let _ = core.targets.start_all(project.id, Origin::MainWindow).await;
-                    }
+                    let _ = core.targets.start_all(Origin::MainWindow).await;
                 });
             }
             Ok(())

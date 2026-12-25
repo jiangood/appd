@@ -3,40 +3,32 @@ import { askAboutFoundOrphans, runLaunchChecks } from "./actions";
 import { commands, events, type Reveal } from "./bindings";
 import { Alerts } from "./components/Alerts";
 import { Announcer } from "./components/Announcer";
+import { AppsActions, AppsColumn } from "./components/AppsColumn";
 import { CommandPalette } from "./components/CommandPalette";
 import { EmptyState, KeyTip } from "./components/EmptyState";
 import { FilesView } from "./components/FilesView";
-import { Sheets } from "./components/Sheets";
 import { FolderIcon, LinesIcon } from "./components/Icons";
 import { LogPane } from "./components/LogPane";
 import { PortsView } from "./components/PortsView";
-import { ProjectActions, ServicesColumn } from "./components/ServicesColumn";
+import { Sheets } from "./components/Sheets";
 import { Sidebar } from "./components/Sidebar";
 import { Toolbar } from "./components/Toolbar";
-import { importProject } from "./editors";
-import { SHORTCUTS, serviceShortcut, shortcutLabel } from "./keyboard";
-import { loadHome } from "./paths";
-import { onPerfMeasurement, runPerfMeasurement } from "./perf";
-import { allServices, noService, type ServiceSelection, type SidebarSelection } from "./selection";
-import { PROJECT_CONCEPT } from "./concepts";
-import { loadSettings, saveSettings, useSettings } from "./settings";
+import { APP_CONCEPT } from "./concepts";
 import type { CoreView } from "./core";
+import { appShortcut, shortcutLabel } from "./keyboard";
+import { loadHome } from "./paths";
 import type { Navigator } from "./palette";
+import { onPerfMeasurement, runPerfMeasurement } from "./perf";
+import { allApps, noApp, type AppSelection, type SidebarSelection } from "./selection";
+import { loadSettings, saveSettings, useSettings } from "./settings";
 import { useWindowShortcuts } from "./shortcuts";
 import { startCore, useCore } from "./store";
 import { showSheet, useUi } from "./ui";
 
 let started: Promise<void> | null = null;
 
-/**
- * Subscribes to the core, then asks the launch questions: once per window, though effects may run twice.
- */
 function start(): Promise<void> {
-  started ??= Promise.all([
-    loadSettings(),
-    loadHome(),
-    startCore(),
-  ]).then(async () => {
+  started ??= Promise.all([loadSettings(), loadHome(), startCore()]).then(async () => {
     void events.orphansFound.listen(() => void askAboutFoundOrphans());
     await runLaunchChecks();
     await runPerfMeasurement();
@@ -78,59 +70,40 @@ export function App() {
   return <MainWindow view={core.view} />;
 }
 
-/** Sidebar → Services (or Ports) → log, the sheets and alerts over them, and the keyboard. */
+/** Sidebar → Apps (or Ports/Files) → log, with the sheets and alerts over them. */
 function MainWindow({ view }: { view: CoreView }) {
-  const [sidebarSelection, setSidebarSelection] = useState<SidebarSelection | null>(null);
-  const [selection, setSelection] = useState<ServiceSelection>(noService);
+  const [sidebarSelection, setSidebarSelection] = useState<SidebarSelection>(null);
+  const [selection, setSelection] = useState<AppSelection>(noApp);
   const { isPaletteOpen, sheet, alerts } = useUi();
-  // Under a sheet, an alert or the palette, the window behind can't be reached, by screen readers either.
   const isBehindModal = isPaletteOpen || sheet !== null || alerts.length > 0;
 
   const isPorts = sidebarSelection?.kind === "ports";
   const isFiles = sidebarSelection?.kind === "files";
-  const selectedId = sidebarSelection?.kind === "project" ? sidebarSelection.projectId : null;
-  const selected = isPorts || isFiles
-    ? undefined
-    : (view.projects.find((project) => project.id === selectedId) ?? view.projects[0]);
   const select = (next: SidebarSelection) => {
     setSidebarSelection(next);
-    setSelection(noService);
+    setSelection(noApp);
   };
   const navigator = useMemo<Navigator>(
     () => ({
       selectPorts: () => {
         setSidebarSelection({ kind: "ports" });
-        setSelection(noService);
+        setSelection(noApp);
       },
-      selectProject: (projectId) => {
-        setSidebarSelection({ kind: "project", projectId });
-        setSelection(noService);
-      },
-      selectService: (projectId, serviceId) => {
-        setSidebarSelection({ kind: "project", projectId });
-        setSelection({ kind: "service", serviceId });
+      selectApp: (appId) => {
+        setSidebarSelection(null);
+        setSelection({ kind: "app", appId });
       },
     }),
     [],
   );
-  useWindowShortcuts({ view, selected, selection, setSelection, navigator });
+  useWindowShortcuts({ view, selection, setSelection, navigator });
   useReveal(navigator);
-  useEffect(() => onPerfMeasurement(() => setSelection(allServices)), []);
+  useEffect(() => onPerfMeasurement(() => setSelection(allApps)), []);
 
   return (
     <div className="app">
       <div className="contents" inert={isBehindModal}>
-        <Sidebar
-          view={view}
-          selection={
-            isPorts || isFiles
-              ? sidebarSelection
-              : selected
-                ? { kind: "project", projectId: selected.id }
-                : null
-          }
-          onSelect={select}
-        />
+        <Sidebar view={view} selection={sidebarSelection} onSelect={select} />
         {isPorts ? (
           <>
             <Toolbar title="Ports" />
@@ -141,84 +114,44 @@ function MainWindow({ view }: { view: CoreView }) {
             <Toolbar title="Files" />
             <FilesView />
           </>
-        ) : selected ? (
+        ) : (
           <>
-            <Toolbar
-              title={selected.name}
-              actions={<ProjectActions project={selected} view={view} />}
-            />
-            <ServicesColumn
-              project={selected}
-              view={view}
-              selection={selection}
-              onSelect={setSelection}
-            />
+            <Toolbar title="Apps" actions={<AppsActions view={view} />} />
+            <AppsColumn view={view} selection={selection} onSelect={setSelection} />
             {selection.kind === "none" ? (
               <section className="emptyLog" data-column="detail">
                 <EmptyState
                   icon={<LinesIcon size={40} />}
-                  title="No Service Selected"
-                  description="Select a service to see its output."
+                  title={view.apps.length === 0 ? "No Apps Yet" : "No App Selected"}
+                  description={view.apps.length === 0 ? APP_CONCEPT : "Select an app to see its output."}
                   tip={
-                    selected.services.length > 0 && (
-                      <KeyTip before="or press" keys={`${shortcutLabel(serviceShortcut(0)!)}–9`} />
+                    view.apps.length > 0 && (
+                      <KeyTip before="or press" keys={`${shortcutLabel(appShortcut(0)!)}…`} />
                     )
                   }
-                />
+                >
+                  {view.apps.length === 0 && (
+                    <>
+                      <button className="button accent" onClick={() => showSheet({ kind: "addApp" })}>
+                        Add App…
+                      </button>
+                      <button className="button" onClick={() => showSheet({ kind: "detectApps" })}>
+                        Detect from Folder…
+                      </button>
+                    </>
+                  )}
+                </EmptyState>
               </section>
             ) : (
-              <LogPane project={selected} view={view} selection={selection} />
+              <LogPane view={view} selection={selection} />
             )}
-          </>
-        ) : (
-          <>
-            <Toolbar title="appd" />
-            <section className="emptyColumn" data-column="list">
-              <EmptyState
-                icon={<FolderIcon size={40} />}
-                title="Add Your First Project"
-                description={PROJECT_CONCEPT}
-                links={[
-                  { label: "Import Project…", onClick: () => void importProject() },
-                ]}
-                tip={
-                  <KeyTip
-                    before="Press"
-                    keys={shortcutLabel(SHORTCUTS.keyboardShortcuts)}
-                    after="to see every keyboard shortcut."
-                  />
-                }
-              >
-                <button className="button accent" onClick={() => showSheet({ kind: "addProject" })}>
-                  Add Project…
-                </button>
-              </EmptyState>
-            </section>
-            <section className="emptyLog" data-column="detail">
-              <EmptyState
-                icon={<LinesIcon size={40} />}
-                title="No Service Selected"
-                description="Select a service to see its output."
-              />
-            </section>
           </>
         )}
       </div>
-      <Sheets
-        view={view}
-        onSelectProject={(projectId) => navigator.selectProject(projectId)}
-        onSelectService={(projectId, serviceId) => navigator.selectService(projectId, serviceId)}
-      />
-      {isPaletteOpen && (
-        <CommandPalette
-          view={view}
-          selected={selected}
-          selection={selection}
-          navigator={navigator}
-        />
-      )}
+      <Sheets view={view} onSelectApp={(appId) => navigator.selectApp(appId)} />
+      {isPaletteOpen && <CommandPalette view={view} selection={selection} navigator={navigator} />}
       <Alerts view={view} />
-      <Announcer view={view} selectedProjectId={selected?.id ?? null} />
+      <Announcer view={view} />
     </div>
   );
 }
@@ -228,8 +161,7 @@ function useReveal(navigator: Navigator) {
   useEffect(() => {
     const go = (reveal: Reveal | null) => {
       if (reveal?.kind === "ports") navigator.selectPorts();
-      else if (reveal?.serviceId) navigator.selectService(reveal.projectId, reveal.serviceId);
-      else if (reveal) navigator.selectProject(reveal.projectId);
+      else if (reveal?.kind === "app") navigator.selectApp(reveal.appId);
     };
     void commands.takeReveal().then(go);
     const unlisten = events.reveal.listen((event) => go(event.payload));

@@ -1,15 +1,15 @@
 //! A measurement mode for the log view (`apps/desktop/scripts/log-perf.sh`).
 //! With `APPD_PERF=1` the app opens a throwaway storage folder with one
-//! Project of very chatty Services; the UI starts them all, shows the
+//! set of very chatty Apps; the UI starts them all, shows the
 //! combined stream, measures its frames and reports here, and the app quits.
 //!
 //! `APPD_PERF_SERVICES` (default 4), `APPD_PERF_RATE` (lines per
-//! second per Service, default 1000) and `APPD_PERF_SECONDS` (default 30)
+//! second per App, default 1000) and `APPD_PERF_SECONDS` (default 30)
 //! tune it.
 
 use std::path::PathBuf;
 
-use engine::{AppdError, Key, NewService, Origin};
+use engine::{AppdError, Key, NewApp, Origin};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::AppHandle;
@@ -19,7 +19,7 @@ use crate::{AppState, Core};
 #[derive(Clone, Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PerfSettings {
-    services: u32,
+    apps: u32,
     lines_per_second: u32,
     seconds: u32,
     #[serde(skip)]
@@ -33,7 +33,7 @@ impl PerfSettings {
             std::env::var(name).ok().and_then(|value| value.parse().ok()).filter(|&n| n > 0).unwrap_or(default)
         };
         Some(PerfSettings {
-            services: number("APPD_PERF_SERVICES", 4),
+            apps: number("APPD_PERF_SERVICES", 4),
             lines_per_second: number("APPD_PERF_RATE", 1000),
             seconds: number("APPD_PERF_SECONDS", 30),
             root: std::env::temp_dir().join(format!("appd-perf-{}", std::process::id())),
@@ -52,7 +52,7 @@ impl PerfSettings {
     }
 }
 
-/// The core over a fresh folder holding just the chatty Project.
+/// The core over a fresh folder holding just the chatty Apps.
 pub fn open_core(settings: &PerfSettings) -> Result<Core, AppdError> {
     let _ = std::fs::remove_dir_all(&settings.root);
     std::fs::create_dir_all(&settings.root).map_err(|error| AppdError::PersistenceFailed {
@@ -60,13 +60,13 @@ pub fn open_core(settings: &PerfSettings) -> Result<Core, AppdError> {
         reason: error.to_string(),
     })?;
     let core = Core::open(&settings.root)?;
-    let services = (1..=settings.services)
+    let apps = (1..=settings.apps)
         .map(|index| {
             let key = Key::new(format!("chatty-{index}")).expect("a valid Key");
-            NewService::new(key, settings.command_line())
+            NewApp::new(key, settings.command_line())
         })
         .collect();
-    core.library.add_project(Key::new("log-perf").expect("a valid Key"), services, Origin::Cli)?;
+    core.library.add_apps(apps, Origin::Cli)?;
     Ok(core)
 }
 
@@ -91,7 +91,7 @@ pub struct PerfReport {
     long_frames: u32,
 }
 
-/// Prints the report as one JSON line and quits, which stops the Services.
+/// Prints the report as one JSON line and quits, which stops the Apps.
 #[tauri::command]
 #[specta::specta]
 pub fn finish_perf_run(app: AppHandle, state: tauri::State<'_, AppState>, report: PerfReport) {
@@ -101,7 +101,7 @@ pub fn finish_perf_run(app: AppHandle, state: tauri::State<'_, AppState>, report
     crate::lifecycle::exit_now(&app);
 }
 
-/// Deletes the throwaway folder, once its Services have stopped.
+/// Deletes the throwaway folder, once its Apps have stopped.
 pub fn clean_up(settings: &PerfSettings) {
     let _ = std::fs::remove_dir_all(&settings.root);
 }

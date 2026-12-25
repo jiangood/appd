@@ -22,9 +22,9 @@ use crate::bridge::{CommandError, CommandResult};
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Folder {
-    /// The Service's working directory.
+    /// The App's working directory.
     #[serde(rename_all = "camelCase")]
-    Service { service_id: engine::Id },
+    App { app_id: engine::Id },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Type)]
@@ -55,9 +55,9 @@ pub async fn open_folder(state: tauri::State<'_, AppState>, folder: Folder, app:
     }
     let core = state.core()?;
     let folder = match folder {
-        Folder::Service { service_id } => {
-            let (project, service) = core.library.service(service_id)?;
-            project.working_directory(&service).to_string_lossy().into_owned()
+        Folder::App { app_id } => {
+            let app = core.library.app(app_id)?;
+            app.working_directory().to_string_lossy().into_owned()
         }
     };
     let path = Path::new(&folder);
@@ -138,7 +138,7 @@ fn open_terminal(path: &Path) -> CommandResult {
 }
 
 /// Starts `program` without waiting for it; its exit is collected later.
-/// It gets the environment a Service would, without an AppImage's paths.
+/// It gets the environment an App would, without an AppImage's paths.
 fn spawn(program: &str, arguments: &[&str], folder: Option<&Path>) -> CommandResult {
     let mut command = std::process::Command::new(program);
     command.args(arguments).env_clear().envs(RunEnvironment::current());

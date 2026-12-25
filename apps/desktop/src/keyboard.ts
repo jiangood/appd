@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 // Shortcuts use Ctrl on Linux and Windows, and ⌘ on macOS, where the app runs
-// for development; Alt stands in for ⌥. Keys are matched by `event.code`, so
+// for development; Alt stands in for ⌘. Keys are matched by `event.code`, so
 // Ctrl+Alt+1 is found whatever character Alt makes the key type.
 
 export const isMac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
@@ -53,22 +53,20 @@ export function isTextField(element: Element | null): boolean {
 export const SHORTCUTS = {
   palette: { code: "KeyK" },
   ports: { code: "Digit0" },
-  newProject: { code: "KeyN" },
-  newService: { code: "KeyN", shift: true },
+  newApp: { code: "KeyN" },
   startOrRestart: { code: "KeyR" },
   stop: { code: "Period" },
   startAll: { code: "KeyR", shift: true },
   stopAll: { code: "Period", shift: true },
-  previousService: { code: "BracketLeft" },
-  nextService: { code: "BracketRight" },
+  previousApp: { code: "BracketLeft" },
+  nextApp: { code: "BracketRight" },
   keyboardShortcuts: { code: "Slash" },
   closeWindow: { code: "KeyW" },
   quit: { code: "KeyQ" },
 } satisfies Record<string, Shortcut>;
 
-/** Ctrl+1–9 selects a Project; Ctrl+Alt+1–9 a Service of the selected one. */
-export const projectShortcut = (index: number): Shortcut | null => (index < 9 ? { code: `Digit${index + 1}` } : null);
-export const serviceShortcut = (index: number): Shortcut | null => (index < 9 ? { code: `Digit${index + 1}`, alt: true } : null);
+/** Ctrl+1…9 selects an App. */
+export const appShortcut = (index: number): Shortcut | null => (index < 9 ? { code: `Digit${index + 1}` } : null);
 
 // MARK: Columns
 
@@ -94,11 +92,7 @@ export function focusColumn(column: Column): boolean {
   return target !== undefined && target !== null && document.activeElement === target;
 }
 
-/**
- * Selects the option `offset` rows away in the listbox, stopping at either
- * end, by clicking it as a pointer would. With none selected, steps in from
- * the first or last.
- */
+/** Selects the option `offset` rows away in the listbox, stopping at either end, by clicking it as a pointer would. */
 export function stepListbox(listbox: Element, offset: number) {
   const options = Array.from(listbox.querySelectorAll<HTMLElement>("[role=option]"));
   if (options.length === 0) return;
@@ -111,8 +105,8 @@ export function stepListbox(listbox: Element, offset: number) {
 
 // MARK: Badges
 
-/** Which rows show their shortcut number: Projects while Ctrl is held, Services while Ctrl+Alt is. */
-export type BadgeMode = "none" | "projects" | "services";
+/** Which rows show their shortcut number: Apps while Ctrl is held. */
+export type BadgeMode = "none" | "apps";
 
 let badgeMode: BadgeMode = "none";
 const badgeListeners = new Set<() => void>();
@@ -124,11 +118,7 @@ function setBadgeMode(mode: BadgeMode) {
   badgeListeners.forEach((listener) => listener());
 }
 
-/**
- * Follows the modifier keys: Ctrl alone or Ctrl+Alt held ~0.4 s shows the
- * badges; anything else hides them at once. A key pressed before the delay
- * (e.g. Ctrl+R) cancels it, so quick shortcuts never flash badges.
- */
+/** Follows the modifier keys: Ctrl alone held ~0.4 s shows the badges; anything else hides them at once. */
 export function trackBadgeModifiers(event: KeyboardEvent) {
   const isModifierOnly = ["Control", "Meta", "Alt", "Shift"].includes(event.key);
   if (event.type === "keydown" && !isModifierOnly) {
@@ -138,11 +128,9 @@ export function trackBadgeModifiers(event: KeyboardEvent) {
   }
   const primary = isMac ? event.metaKey : event.ctrlKey;
   const other = isMac ? event.ctrlKey : event.metaKey;
-  const target: BadgeMode =
-    !primary || other || event.shiftKey ? "none" : event.altKey ? "services" : "projects";
+  const target: BadgeMode = !primary || other || event.shiftKey || event.altKey ? "none" : "apps";
   if (pending) clearTimeout(pending);
   pending = null;
-  // Already showing (e.g. Ctrl → Ctrl+Alt): switch at once.
   if (target === "none" || badgeMode !== "none") return setBadgeMode(target);
   pending = setTimeout(() => setBadgeMode(target), 400);
 }

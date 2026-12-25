@@ -20,7 +20,7 @@ pub fn launcher(storage_root: &Path) -> Launcher {
             daemon.arg(DAEMON_ARGUMENT).arg(&storage_root);
             shared::link(&storage_root, Client::App, daemon)
         }
-        ExecutionTarget::Wsl { .. } => Link::Unavailable("WSL Projects aren't supported in this build".into()),
+        ExecutionTarget::Wsl { .. } => Link::Unavailable("WSL Apps aren't supported in this build".into()),
     })
 }
 
@@ -31,23 +31,24 @@ fn executable() -> PathBuf {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use engine::{Key, NewService, Origin, ProjectLibrary, ServiceState, Targets};
+    use engine::{AppLibrary, AppRunState, Key, NewApp, Origin, Targets};
 
     use super::*;
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_wsl_project_says_where_it_can_run() {
+    async fn a_wsl_app_says_where_it_can_run() {
         let root = std::env::temp_dir().join(format!("appd-targets-{}", engine::Id::new()));
         std::fs::create_dir_all(&root).unwrap();
-        let library = std::sync::Arc::new(ProjectLibrary::open(&root).unwrap());
+        let library = std::sync::Arc::new(AppLibrary::open(&root).unwrap());
         let wsl = ExecutionTarget::Wsl { distro: "Ubuntu".into() };
-        let services = vec![NewService::new(Key::new("web").unwrap(), "sleep 30")];
-        let project = library.add_project_on(wsl, Key::new("shop").unwrap(), services, Origin::Cli).unwrap();
+        let mut new = NewApp::new(Key::new("web").unwrap(), "sleep 30");
+        new.working_directory = root.to_string_lossy().into_owned();
+        let app = library.add_app_on(wsl, new, vec![], vec![], Origin::Cli).unwrap();
         let targets = Targets::open(library, &root, Default::default(), launcher(&root));
 
-        let error = targets.start(project.services[0].id, None, Origin::MainWindow).await.unwrap_err();
-        assert_eq!(error.message(), "appd can’t reach the WSL distro: WSL Projects aren't supported in this build.");
-        assert_eq!(targets.status(project.services[0].id).state, ServiceState::Stopped);
+        let error = targets.start(app.id, None, Origin::MainWindow).await.unwrap_err();
+        assert_eq!(error.message(), "appd can’t reach the WSL distro: WSL Apps aren't supported in this build.");
+        assert_eq!(targets.status(app.id).state, AppRunState::Stopped);
         let _ = std::fs::remove_dir_all(root);
     }
 }

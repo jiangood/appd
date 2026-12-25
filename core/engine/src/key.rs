@@ -5,7 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::AppdError;
 use crate::fold::fold;
 
-/// The short, human-readable, stable handle of a Project or Service
+/// The short, human-readable, stable handle of an App
 /// (e.g. `my-saas`, `api`).
 ///
 /// A Key is a slug: lowercase ASCII letters and digits in groups separated by
@@ -121,7 +121,7 @@ mod tests {
             ("My SaaS", "my-saas"),
             ("  Café API  ", "cafe-api"),
             ("web_frontend (v2)", "web-frontend-v2"),
-            ("Docker: Postgres!", "docker-postgres"),
+            ("Dev: Postgres!", "dev-postgres"),
         ] {
             assert_eq!(Key::suggested_from(name).unwrap().as_str(), expected);
         }
@@ -142,22 +142,22 @@ mod tests {
     #[test]
     fn unique_suggestion_appends_a_number_until_free() {
         let taken = ["my-saas", "my-saas-2"];
-        let key = Key::suggested_unique("My SaaS", "project", |key| taken.contains(&key));
+        let key = Key::suggested_unique("My SaaS", "app", |key| taken.contains(&key));
         assert_eq!(key.as_str(), "my-saas-3");
-        assert_eq!(Key::suggested_unique("My SaaS", "project", |_| false).as_str(), "my-saas");
+        assert_eq!(Key::suggested_unique("My SaaS", "app", |_| false).as_str(), "my-saas");
     }
 
     #[test]
     fn unique_suggestion_falls_back_when_the_name_has_no_usable_characters() {
-        assert_eq!(Key::suggested_unique("!!!", "service", |_| false).as_str(), "service");
-        assert_eq!(Key::suggested_unique("", "service", |key| key == "service").as_str(), "service-2");
+        assert_eq!(Key::suggested_unique("!!!", "app", |_| false).as_str(), "app");
+        assert_eq!(Key::suggested_unique("", "app", |key| key == "app").as_str(), "app-2");
     }
 
     #[test]
     fn unique_suggestion_stays_valid_at_the_maximum_length() {
         // 64 characters; cut to 60 for the suffix, it would end in a hyphen.
         let name = format!("{} bbbb", "a".repeat(59));
-        let key = Key::suggested_unique(&name, "project", |key| key.len() == Key::MAX_LENGTH);
+        let key = Key::suggested_unique(&name, "app", |key| key.len() == Key::MAX_LENGTH);
         assert_eq!(key.as_str(), format!("{}-2", "a".repeat(59)));
         assert!(Key::new(key.as_str()).is_ok());
     }
