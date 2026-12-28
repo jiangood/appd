@@ -254,7 +254,7 @@ mod tests {
         engine::write_settings(&root, serde_json::json!({"logFontSize": 16})).unwrap();
         store.reload();
         assert_eq!(store.get().log_font_size, 16);
-        std::fs::write(root.join("config.json"), r#"{"schemaVersion":3,"apps":[]}"#).unwrap();
+        std::fs::write(root.join("config.json"), r#"{"schemaVersion":4,"apps":[]}"#).unwrap();
         store.reload();
         assert_eq!(store.get(), Settings::default());
         let _ = std::fs::remove_dir_all(root);

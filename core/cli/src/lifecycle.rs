@@ -1,42 +1,78 @@
-//! Lifecycle commands: `start`, `stop`, `restart` and `down`.
-//! They drive the shared core, so they stop and start the same Runs as the
-//! app. A background `hold` session keeps what `start` launched alive when
-//! no app is open.
+//! `start`, `stop` and `restart`: lifecycle commands driving the shared
+//! core, so they act on the same Runs as the desktop app. A background
+//! `hold` session keeps what `start` launched alive when no app is open.
 
 use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use engine::remote::{Client, shared};
-use engine::{App, AppLibrary, AppdError, Id, Origin, RunRegistry, StopPolicy, default_storage_root};
+use engine::{App, AppLibrary, Id, Origin, RunRegistry, StopPolicy};
 
+use crate::context::Context;
 use crate::resolve;
-use crate::terminal::Terminal;
 
 const START_WAIT: Duration = Duration::from_secs(15);
 
-pub fn start(library: &AppLibrary, queries: &[String], terminal: &Terminal) -> Result<(), String> {
+pub fn start(context: &Context, queries: &[String]) -> Result<(), String> {
+    let library = context.library()?;
     let apps = library.apps();
-    let requested = resolve_apps(&apps, queries)?;
-    if requested.is_empty() {
-        let targets: Vec<Id> = apps.iter().filter(|app| !app.manual).map(|app| app.id).collect();
-        start_targets(&apps, &targets, true, terminal)
-    } else {
-        start_targets(&apps, &requested, false, terminal)
+    if apps.is_empty() {
+        return Err("No Apps yet. Add one with `appd add`.".into());
     }
+    let requested = resolve_apps(&apps, queries)?;
+    let targets: Vec<Id> =
+        if queries.is_empty() { apps.iter().filter(|app| !app.manual).map(|app| app.id).collect() } else { requested };
+    start_targets(context, &apps, &targets, queries.is_empty(), "Started", "Starting")
 }
 
-fn start_targets(apps: &[App], targets: &[Id], use_start_all: bool, terminal: &Terminal) -> Result<(), String> {
-    if targets.is_empty() {
-        return Err(if apps.is_empty() { "No Apps yet. Add one in appd.".into() } else { "No Apps to start.".into() });
+pub fn stop(context: &Context, queries: &[String]) -> Result<(), String> {
+    let library = context.library()?;
+    let apps = library.apps();
+    if apps.is_empty() {
+        return Err("No Apps yet. Add one with `appd add`.".into());
     }
-    let storage_root = default_storage_root();
-    let live = crate::status::live_runs(&storage_root);
+    let ids: Vec<Id> =
+        if queries.is_empty() { apps.iter().map(|app| app.id).collect() } else { resolve_apps(&apps, queries)? };
+    if ids.is_empty() {
+        return Err("No Apps to stop.".into());
+    }
+    let running = stop_selected(context, library, &ids)?;
+    report_stopped(context, &apps, &ids, &running);
+    Ok(())
+}
+
+pub fn restart(context: &Context, queries: &[String]) -> Result<(), String> {
+    let library = context.library()?;
+    let apps = library.apps();
+    if apps.is_empty() {
+        return Err("No Apps yet. Add one with `appd add`.".into());
+    }
+    let ids: Vec<Id> =
+        if queries.is_empty() { apps.iter().map(|app| app.id).collect() } else { resolve_apps(&apps, queries)? };
+    if ids.is_empty() {
+        return Err("No Apps to restart.".into());
+    }
+    stop_selected(context, library, &ids)?;
+    start_targets(context, &apps, &ids, false, "Restarted", "Restarting")
+}
+
+fn start_targets(
+    context: &Context,
+    apps: &[App],
+    targets: &[Id],
+    use_start_all: bool,
+    started_verb: &str,
+    starting_verb: &str,
+) -> Result<(), String> {
+    if targets.is_empty() {
+        return Err("No Apps to start.".into());
+    }
+    let storage_root = context.storage_root();
+    let live = live_runs(storage_root);
     if let Some(run) = live.iter().find(|run| targets.contains(&run.app_id)) {
         let key = apps.iter().find(|app| app.id == run.app_id).map(|app| app.key.to_string()).unwrap_or_default();
         return Err(format!("{key} is already running (pid {}).", run.process_group_id));
     }
-
     let log = storage_root.join("session.log");
     let mut arguments = vec!["hold".to_string()];
     if !use_start_all {
@@ -46,7 +82,7 @@ fn start_targets(apps: &[App], targets: &[Id], use_start_all: bool, terminal: &T
             }
         }
     }
-    let mut child = crate::detached::spawn(&storage_root, &log, &arguments)
+    let mut child = crate::detached::spawn(storage_root, &log, &arguments)
         .map_err(|error| format!("Couldn't start Apps: {error}"))?;
     let deadline = Instant::now() + START_WAIT;
     let started = loop {
@@ -58,7 +94,7 @@ fn start_targets(apps: &[App], targets: &[Id], use_start_all: bool, terminal: &T
             let output = if output.is_empty() { String::new() } else { format!("\n{output}") };
             return Err(format!("Couldn't start Apps (exit {}).{output}", status.code().unwrap_or(1)));
         }
-        let live = crate::status::live_runs(&storage_root);
+        let live = live_runs(storage_root);
         if targets.iter().all(|app_id| live.iter().any(|run| run.app_id == *app_id)) {
             break true;
         }
@@ -73,53 +109,39 @@ fn start_targets(apps: &[App], targets: &[Id], use_start_all: bool, terminal: &T
         .map(|app| app.key.to_string())
         .collect();
     if started {
-        terminal.print(&format!("Started {}.", names.join(", ")));
+        context.terminal().print(&format!("{started_verb} {}.", names.join(", ")));
     } else {
-        terminal.print(&format!("Starting {} in the background.", names.join(", ")));
+        context.terminal().print(&format!("{starting_verb} {} in the background.", names.join(", ")));
     }
     Ok(())
 }
 
-pub fn stop(library: &AppLibrary, queries: &[String], terminal: &Terminal) -> Result<(), String> {
-    let apps = library.apps();
-    let ids: Vec<Id> =
-        if queries.is_empty() { apps.iter().map(|app| app.id).collect() } else { resolve_apps(&apps, queries)? };
-    if ids.is_empty() {
-        return Err(if apps.is_empty() { "No Apps yet. Add one in appd.".into() } else { "No Apps to stop.".into() });
+/// Stops the selected Apps and returns which ones had a live Run.
+fn stop_selected(context: &Context, library: &AppLibrary, ids: &[Id]) -> Result<HashSet<Id>, String> {
+    if let Some(remote) = context.connect_existing()? {
+        let runtime = context.runtime()?;
+        return runtime.block_on(async {
+            remote.set_library(library.snapshot()).await.map_err(|error| error.message())?;
+            let running: HashSet<Id> =
+                ids.iter().filter(|app_id| remote.status(**app_id).state.is_active()).copied().collect();
+            for app_id in ids {
+                remote.stop(*app_id, Origin::Cli).await.map_err(|error| error.message())?;
+            }
+            Ok(running)
+        });
     }
-    let running: HashSet<Id> =
-        crate::status::live_runs(&default_storage_root()).into_iter().map(|run| run.app_id).collect();
-    stop_selection(library, &ids)?;
-    report_stopped(&apps, &ids, &running, terminal);
-    Ok(())
+    let storage_root = context.storage_root();
+    let orphans: Vec<_> = live_runs(storage_root).into_iter().filter(|orphan| ids.contains(&orphan.app_id)).collect();
+    let running: HashSet<Id> = orphans.iter().map(|orphan| orphan.app_id).collect();
+    if !orphans.is_empty() {
+        let runtime = context.runtime()?;
+        runtime.block_on(RunRegistry::new(storage_root).stop_orphans(&orphans, StopPolicy::default()));
+    }
+    Ok(running)
 }
 
-pub fn restart(library: &AppLibrary, queries: &[String], terminal: &Terminal) -> Result<(), String> {
-    let apps = library.apps();
-    let ids: Vec<Id> =
-        if queries.is_empty() { apps.iter().map(|app| app.id).collect() } else { resolve_apps(&apps, queries)? };
-    if ids.is_empty() {
-        return Err(if apps.is_empty() { "No Apps yet. Add one in appd.".into() } else { "No Apps to stop.".into() });
-    }
-    stop_selection(library, &ids)?;
-    start_targets(&apps, &ids, false, terminal)
-}
-
-pub fn down(library: &AppLibrary, query: Option<&str>, terminal: &Terminal) -> Result<(), String> {
-    let apps = library.apps();
-    if apps.is_empty() {
-        terminal.error("No Apps yet. Add one in appd.");
-        return Ok(());
-    }
-    let ids: Vec<Id> = match query {
-        Some(query) => vec![resolve::app(&apps, query)?.id],
-        None => apps.iter().map(|app| app.id).collect(),
-    };
-    let running: HashSet<Id> =
-        crate::status::live_runs(&default_storage_root()).into_iter().map(|run| run.app_id).collect();
-    stop_selection(library, &ids)?;
-    report_stopped(&apps, &ids, &running, terminal);
-    Ok(())
+fn live_runs(storage_root: &Path) -> Vec<engine::Orphan> {
+    RunRegistry::new(storage_root).orphans()
 }
 
 fn resolve_apps(apps: &[App], queries: &[String]) -> Result<Vec<Id>, String> {
@@ -133,39 +155,7 @@ fn resolve_apps(apps: &[App], queries: &[String]) -> Result<Vec<Id>, String> {
     Ok(ids)
 }
 
-fn stop_selection(library: &AppLibrary, ids: &[Id]) -> Result<(), String> {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| format!("Couldn't start: {error}"))?;
-    runtime.block_on(stop_ids(library, ids))
-}
-
-async fn stop_ids(library: &AppLibrary, ids: &[Id]) -> Result<(), String> {
-    let root = default_storage_root();
-    match shared::connect(&root, Client::Cli, None).await {
-        Ok(remote) => {
-            remote.set_library(library.snapshot()).await.map_err(|error| error.message())?;
-            for app_id in ids {
-                remote.stop(*app_id, Origin::Cli).await.map_err(|error| error.message())?;
-            }
-            Ok(())
-        }
-        Err(AppdError::CoreUnavailable(_)) => {
-            // A foreground `appd up` owns its Runs itself; stop them through
-            // their Run records.
-            let runs: Vec<_> =
-                crate::status::live_runs(&root).into_iter().filter(|run| ids.contains(&run.app_id)).collect();
-            if !runs.is_empty() {
-                RunRegistry::new(&root).stop_orphans(&runs, StopPolicy::default()).await;
-            }
-            Ok(())
-        }
-        Err(error) => Err(error.message()),
-    }
-}
-
-fn report_stopped(apps: &[App], ids: &[Id], running: &HashSet<Id>, terminal: &Terminal) {
+fn report_stopped(context: &Context, apps: &[App], ids: &[Id], running: &HashSet<Id>) {
     let names: Vec<String> = ids
         .iter()
         .filter(|id| running.contains(id))
@@ -173,9 +163,9 @@ fn report_stopped(apps: &[App], ids: &[Id], running: &HashSet<Id>, terminal: &Te
         .map(|app| app.key.to_string())
         .collect();
     if names.is_empty() {
-        terminal.print("Nothing was running.");
+        context.terminal().print("Nothing was running.");
     } else {
-        terminal.print(&format!("Stopped {}.", names.join(", ")));
+        context.terminal().print(&format!("Stopped {}.", names.join(", ")));
     }
 }
 

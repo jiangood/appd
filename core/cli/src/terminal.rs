@@ -36,10 +36,6 @@ impl Terminal {
         self.styled(text, "2")
     }
 
-    pub fn bold(&self, text: &str) -> String {
-        self.styled(text, "1")
-    }
-
     fn styled(&self, text: &str, code: &str) -> String {
         if self.is_styled { format!("\x1b[{code}m{text}\x1b[0m") } else { text.to_string() }
     }

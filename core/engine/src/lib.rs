@@ -15,6 +15,7 @@ mod fold;
 mod fuzzy;
 mod id;
 mod key;
+pub mod lan;
 mod library;
 mod listener;
 mod local_url;
@@ -43,19 +44,16 @@ pub use detection::{
     AppDetector, AppScanner, AppSuggestion, CargoDetector, CommandSyntax, NodeDetector, PythonDetector,
     ScannedDirectory, merge_suggestions,
 };
-pub use editing::{DirectoryEntry, DirectoryListing, ProfileInput};
+pub use editing::{DirectoryEntry, DirectoryListing};
 pub use error::AppdError;
 pub use fuzzy::FuzzyMatch;
 pub use id::Id;
 pub use key::Key;
-pub use library::{AppChanges, AppLibrary, AppLibraryEvent, LibrarySnapshot, ProfileChanges};
+pub use library::{AppChanges, AppLibrary, AppLibraryEvent, LibrarySnapshot};
 pub use listener::{Listener, ListenerKind, ListenerOwner, PortWarning, port_warnings};
 pub use local_url::LocalUrl;
 pub use logs::{LogBuffer, LogStore};
-pub use model::{
-    App, Environment, EnvironmentProfile, NewApp, VariableInput, VariableValue, app_label, free_app_key,
-    suggested_app_key,
-};
+pub use model::{App, Environment, NewApp, VariableInput, app_label, free_app_key, suggested_app_key};
 pub use origin::Origin;
 pub use output::{AppOutputLine, OutputChannel, OutputLine};
 pub use paths::default_storage_root;
@@ -64,7 +62,7 @@ pub use process::{
     LaunchConfiguration, MAX_LINE_LENGTH, ProcessTree, ProcessTreeExit, StopPolicy, Termination, signal_name,
 };
 pub use run_environment::RunEnvironment;
-pub use run_registry::{Orphan, RunRegistry};
+pub use run_registry::{Orphan, RunRegistry, run_pid};
 pub use run_stats::{RunStats, sample_process_group};
 pub use storage::{
     UnreadableConfigFile, config_path, export_config_text, import_config_text, read_settings, write_settings,

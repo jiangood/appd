@@ -1,20 +1,17 @@
 import type { Dispatch, SetStateAction } from "react";
 import { newVariableDraft, type VariableDraft } from "../editors";
 import { FormCard } from "./Form";
-import { EyeIcon, EyeSlashIcon, LockIcon, LockOpenIcon, MinusCircleIcon, PlusIcon } from "./Icons";
+import { MinusCircleIcon, PlusIcon } from "./Icons";
 import styles from "./VariableEditor.module.css";
 
 type Props = {
   variables: VariableDraft[];
   setVariables: Dispatch<SetStateAction<VariableDraft[]>>;
-  /** Names the table for screen readers, e.g. "Environment variables". */
+  /** Names the table for screen readers, e.g. "App environment variables". */
   label: string;
 };
 
-/**
- * Edits one layer's variables. Secrets are masked; the eye reveals one, the
- * lock turns a variable into a Secret or back.
- */
+/** Edits an App's environment variables. */
 export function VariableEditor({ variables, setVariables, label }: Props) {
   const update = (id: number, change: Partial<VariableDraft>) =>
     setVariables((variables) => variables.map((draft) => (draft.id === id ? { ...draft, ...change } : draft)));
@@ -37,41 +34,14 @@ export function VariableEditor({ variables, setVariables, label }: Props) {
               />
               <input
                 className={`${styles.value} mono`}
-                type={draft.isSecret && !draft.isRevealed ? "password" : "text"}
+                type="text"
                 value={draft.value}
-                placeholder={draft.isValueKnown ? "value" : "Not set — type a value"}
+                placeholder="value"
                 aria-label={draft.name ? `Value of ${draft.name}` : "Value"}
                 spellCheck={false}
                 autoComplete="off"
-                onChange={(event) => update(draft.id, { value: event.target.value, isValueKnown: true })}
+                onChange={(event) => update(draft.id, { value: event.target.value })}
               />
-              {draft.isSecret && (
-                <button
-                  type="button"
-                  className="iconButton"
-                  aria-label={draft.isRevealed ? `Hide the value of ${name}` : `Reveal the value of ${name}`}
-                  title={draft.isRevealed ? "Hide the value" : "Reveal the value"}
-                  onClick={() => update(draft.id, { isRevealed: !draft.isRevealed })}
-                >
-                  {draft.isRevealed ? <EyeSlashIcon size={13} /> : <EyeIcon size={13} />}
-                </button>
-              )}
-              <button
-                type="button"
-                className={`iconButton ${draft.isSecret ? styles.secret : ""}`}
-                aria-label={draft.isSecret ? `Make ${name} a plain variable` : `Make ${name} a secret`}
-                aria-pressed={draft.isSecret}
-                title={
-                  draft.isSecret
-                    ? "Secret: masked here, stored with the other variables in config.json. Click to make it a plain variable."
-                    : "Make it a secret"
-                }
-                onClick={() =>
-                  update(draft.id, { isSecret: !draft.isSecret, isRevealed: false })
-                }
-              >
-                {draft.isSecret ? <LockIcon size={13} /> : <LockOpenIcon size={13} />}
-              </button>
               <button
                 type="button"
                 className="iconButton"

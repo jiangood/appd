@@ -1,21 +1,9 @@
-import type {
-  App,
-  AppRunState,
-  CoreEvent,
-  Environment,
-  EnvironmentProfile,
-  Id,
-  Snapshot,
-  StatusView,
-} from "./bindings";
+import type { App, AppRunState, CoreEvent, Id, Snapshot, StatusView } from "./bindings";
 
 /** What the UI shows: the core's state as of the last event. */
 export type CoreView = {
   /** In sidebar order. */
   apps: App[];
-  environment: Environment;
-  profiles: EnvironmentProfile[];
-  activeProfileID: Id | null;
   /** Apps that never ran have no status: they are Stopped. */
   statuses: ReadonlyMap<Id, StatusView>;
 };
@@ -23,9 +11,6 @@ export type CoreView = {
 export function viewFromSnapshot(snapshot: Snapshot): CoreView {
   return {
     apps: sortApps(snapshot.apps),
-    environment: snapshot.environment,
-    profiles: snapshot.profiles,
-    activeProfileID: snapshot.activeProfileID ?? null,
     statuses: new Map(snapshot.statuses.map((status) => [status.appId, status])),
   };
 }
@@ -45,14 +30,8 @@ export function applyEvent(view: CoreView, event: CoreEvent): CoreView {
           };
         case "appRemoved":
           return { ...view, apps: view.apps.filter((app) => app.id !== change.id) };
-        case "environmentUpdated":
-          return {
-            ...view,
-            environment: change.environment,
-            profiles: change.profiles,
-            activeProfileID: change.activeProfileID ?? null,
-          };
       }
+      return view;
     }
     case "status": {
       const status = event.event;

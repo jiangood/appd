@@ -39,8 +39,6 @@ export function editorCommands(_machine: MachineRef | null) {
     appRelations: commands.appRelations,
     scanFolder: commands.scanFolder,
     mergeSuggestions: commands.mergeSuggestions,
-    saveEnvironment: commands.saveEnvironment,
-    setActiveProfile: commands.setActiveProfile,
     chooseFolder,
     chooseWorkingDirectory,
   };

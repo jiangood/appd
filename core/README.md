@@ -1,6 +1,6 @@
 # appd core (Rust)
 
-The core every appd client shares: Apps, Runs, logs, environment and Secrets. The desktop app and the `appd` command run on it. How it is organised and the rules it keeps are in [AGENTS.md](../AGENTS.md#architecture).
+The core every appd client shares: Apps, Runs, logs and environment. The desktop app and the `appd` command run on it. How it is organised and the rules it keeps are in [AGENTS.md](../AGENTS.md#architecture).
 
 ```sh
 cd core
@@ -14,28 +14,31 @@ cargo fmt
 `cli` builds an `appd` binary on the same core and the same storage as the app:
 
 ```sh
-cargo run -p cli -- apps                    # every App
-cargo run -p cli -- ps [app] [-a]           # running Apps
-cargo run -p cli -- status [app]            # which Apps are running
-cargo run -p cli -- stats [app…] [--no-stream]
-cargo run -p cli -- logs web                # the latest Run's output
+cargo run -p cli -- ls [app] [--json] [--stats] [--watch]
+cargo run -p cli -- logs <app> [--follow|-f] [--lines|-n N] [--clear]
 cargo run -p cli -- start [app…]            # in the background
 cargo run -p cli -- stop [app…]
 cargo run -p cli -- restart [app…]
-cargo run -p cli -- up [app…]               # in the foreground; Ctrl-C stops everything
-cargo run -p cli -- down [app]
+cargo run -p cli -- add <key> --working-directory <dir> --command <line> [options]
+cargo run -p cli -- edit <key> [options]
+cargo run -p cli -- remove <key>
+cargo run -p cli -- info                    # version, storage root and config.json path
+cargo run -p cli -- serve --password-file <file> [--bind ADDR] [--port N]
+cargo run -p cli -- service install|uninstall|status [--user] [serve options]
 cargo install --path cli                    # put `appd` in ~/.cargo/bin
 ```
 
-Apps are matched by their keys globally, or by letters in order (`FuzzyMatch`). With no App names, `start` and `up` act on every App not excluded from Start All, while `stop`, `restart` and `down` act on every App. The app bundles the command: `/usr/bin/appd` in the Linux `.deb` and `.rpm`, and `appd.exe` beside the app on Windows. Set `APPD_VERSION` when building it to stamp the app's release version into `--version`.
+Apps are matched by their keys globally, or by letters in order (`FuzzyMatch`). With no App names, `start` acts on every App that is not Manual, while `stop` and `restart` act on every App. `ls` replaces the earlier `apps`, `ps`, `status` and `stats` commands: it lists every App from the shared core when one is running, with all six App States, Port, PID, uptime, failure reason, awaited Dependencies, a moved Port and "Restart to apply"; `--json` is for scripts, `--stats` adds CPU and memory columns, and `--watch` refreshes every second. `add` and `edit` accept `--port`, `--depends-on`, `--manual`, `--run-before`, `--restart-time` and their `--no-…` unset flags (see `appd --help`). `remove` stops the App first, then removes its configuration and logs.
 
-`up` runs its own `AppManager` in the foreground; the Runs of such a session are read from the Run records, never started twice or stopped. `daemon` runs the shared core the app drives. `start` launches a background `hold` session that drives that shared core and keeps its Runs alive until they are stopped; `stop`, `restart` and `down` drive the same core (or a foreground Run's records). `stats` samples them from their Run records.
+`logs` prints the latest Run's output and tail; `--follow` subscribes to the shared core's log stream, and `--clear` empties only the in-memory buffer, never log files. There is no CLI import/export: one `config.json` holds the configuration, and `appd info` / `appd version` print its path. The app bundles the command: `/usr/bin/appd` in the Linux `.deb` and `.rpm`, and `appd.exe` beside the app on Windows. Set `APPD_VERSION` when building it to stamp the app's release version into `--version`.
+
+`serve` runs the shared core as a persistent client (`Client::App`, so Runs stay up while it serves) and starts the engine's LAN TCP server (`engine::lan`) with the password read from a file. `service install` writes a systemd unit that runs `appd serve` at boot and keeps it running in the background; `--user` installs a user unit and lingering. The internal `daemon` command runs the shared core the app and CLI drive.
 
 ## Storage
 
-The storage root holds one `config.json` (schema version 3) with every App, the shared `environment`, Environment Profiles, the active Profile and the desktop app's `settings` block. `storage.rs` validates it, writes it atomically under a lock, and handles Export/Import Configuration. Logs, active Run records and `appd.log` sit beside it.
+The storage root holds one `config.json` (schema version 4) with every App and its environment, and the desktop app's `settings` block. `storage.rs` validates it, writes it atomically under a lock, and handles Export/Import Configuration. Logs, active Run records and `appd.log` sit beside it.
 
-Earlier versions kept one `projects/<PROJECT-ID>.json` per Project (schema version 1), a separate desktop `settings.json`, and then a schema-2 `config.json` with `variables`, flat App environments and `executionTarget`. Those files are read once on the first launch and migrated into the current `config.json`; old project and settings files are left untouched. Once `config.json` exists it is the only configuration read or written.
+Earlier versions kept one `projects/<PROJECT-ID>.json` per Project (schema version 1), a separate desktop `settings.json`, and schema-2 or schema-3 `config.json` files with Environment Profiles, Secrets and a shared environment. Earlier Project files and old `config.json` files are refused with an error and left untouched; the desktop app still migrates its earlier `settings.json`. Once `config.json` exists it is the only configuration read or written.
 
 ## The shared core
 
@@ -48,4 +51,4 @@ The app's windows and the `appd` command drive one core in the background, so wh
 
 ## Compatibility fixtures
 
-`engine/tests/fixtures/swift-schema-1/` holds storage files written by earlier versions; `engine/tests/swift_compatibility.rs` checks that they migrate into `config.json` without losing an App. The current `config.json` schema must keep reading existing files.
+`engine/tests/fixtures/swift-schema-1/` holds storage files written by earlier versions; `engine/tests/swift_compatibility.rs` checks that they are refused and left untouched instead of migrated. The current `config.json` schema must keep reading files it wrote.

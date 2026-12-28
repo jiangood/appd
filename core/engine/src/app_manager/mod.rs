@@ -127,7 +127,7 @@ struct State {
     /// The port of each App's active Run, from launch until its tree has ended.
     run_ports: HashMap<Id, u16>,
     /// The launch configuration each App's latest Run was started with,
-    /// hashed (it includes Secret values, so it is never stored or sent).
+    /// hashed (it includes environment values, so it is never stored or sent).
     launch_fingerprints: HashMap<Id, u64>,
     /// Failures diagnosed from a Run's output (`diagnosis`), the first per Run.
     diagnosed_failures: HashMap<Id, AppdError>,
@@ -725,15 +725,17 @@ impl Inner {
         let mut launch_notes: Vec<String> = Vec::new();
         let launched: Result<(ProcessTree, String), AppdError> = async {
             let app = self.library.app(app_id)?;
-            let variables = self.library.resolved_environment(app_id)?;
-            let fingerprint = launch_fingerprint(&app, &variables);
+            let fingerprint = launch_fingerprint(&app, &app.environment);
             self.lock().launch_fingerprints.insert(app_id, fingerprint);
             if let Some(port) = app.port {
                 let (port, change) = self.port_for_run(&app, port, requested_port).await?;
                 (run.port, run.port_change) = (Some(port), change);
             }
-            let environment =
-                RunEnvironment::merged(&RunEnvironment::base(&self.options.base_environment), &variables, run.port);
+            let environment = RunEnvironment::merged(
+                &RunEnvironment::base(&self.options.base_environment),
+                &app.environment,
+                run.port,
+            );
             let working_directory = app.working_directory();
             let mut configuration =
                 LaunchConfiguration::new(app.command_line.clone(), working_directory.clone(), environment);
@@ -928,15 +930,13 @@ impl Inner {
             Some((fingerprint, state.statuses.get(&app.id)?.run.as_ref()?.id))
         });
         let Some((launched, run_id)) = launched else { return };
-        // A Secret that can't be read any more is a change, too.
-        let current =
-            self.library.resolved_environment(app.id).ok().map(|variables| launch_fingerprint(app, &variables));
+        let current = launch_fingerprint(app, &app.environment);
         self.lock_and(|_, state| {
             let mut status = status_in(state, app.id);
             if !is_run(&status, run_id) || !matches!(status.state, AppRunState::Starting | AppRunState::Running) {
                 return;
             }
-            status.is_restart_needed = current != Some(launched);
+            status.is_restart_needed = current != launched;
             update(state, status);
         });
     }

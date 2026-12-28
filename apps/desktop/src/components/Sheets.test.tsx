@@ -19,8 +19,6 @@ const commands = vi.hoisted(() => ({
   removeApp: vi.fn(),
   appRelations: vi.fn(),
   mergeSuggestions: vi.fn(),
-  saveEnvironment: vi.fn(),
-  setActiveProfile: vi.fn(),
   startApp: vi.fn(),
   stopApp: vi.fn(),
   restartApp: vi.fn(),
@@ -33,7 +31,7 @@ const ok = <T,>(data: T) => ({ status: "ok", data }) as const;
 const api = app("API", 4000);
 const worker = app("Worker", null, {
   dependencies: [api.id],
-  environment: { values: { MODE: "dev", TOKEN: "s3cret" }, secretNames: ["TOKEN"] },
+  environment: { MODE: "dev", TOKEN: "s3cret" },
 });
 const view = viewFromSnapshot({ ...emptySnapshot, apps: [api, worker] });
 
@@ -68,11 +66,10 @@ describe("Sheets", () => {
     expect(selected).toHaveBeenCalledWith("new");
   });
 
-  it("edits an App: its variables, masked Secrets, and Dependencies", async () => {
+  it("edits an App: its variables and Dependencies", async () => {
     renderSheets();
     act(() => showSheet({ kind: "editApp", appId: worker.id }));
     expect(screen.getByRole("dialog", { name: "Edit Worker" })).toBeTruthy();
-    expect(field("Value of TOKEN").type).toBe("password");
     expect(field("Value of TOKEN").value).toBe("s3cret");
     fireEvent.click(screen.getByRole("button", { name: /^API/ }));
     fireEvent.change(field("Port"), { target: { value: "8080" } });
@@ -84,23 +81,14 @@ describe("Sheets", () => {
       commandLine: "run Worker",
       port: "8080",
       variables: [
-        { name: "MODE", value: { kind: "plain", value: "dev" } },
-        { name: "TOKEN", value: { kind: "secret", value: "s3cret" } },
+        { name: "MODE", value: "dev" },
+        { name: "TOKEN", value: "s3cret" },
       ],
       dependencies: [],
       manual: false,
       runBefore: "",
       restartTime: "03:00",
     });
-  });
-
-  it("saves the Environment: a new Profile, made active", async () => {
-    renderSheets();
-    act(() => showSheet({ kind: "environment" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add Profile" }));
-    fireEvent.click(screen.getByRole("button", { name: "Development" }));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save" })));
-    expect(commands.saveEnvironment).toHaveBeenCalledWith([], [{ profileId: null, name: "Development", variables: [] }], 0);
   });
 
   it("asks before removing an App, naming those that depend on it", async () => {

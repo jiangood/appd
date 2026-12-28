@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use common::*;
 use engine::{
-    App, AppChanges, AppEvent, AppManager, AppManagerOptions, AppRunState, AppStatus, AppdError, NewApp, Origin,
-    OutputChannel, OutputLine, ProfileChanges, RunRegistry, StopPolicy, Termination, VariableInput,
+    App, AppChanges, AppEvent, AppManager, AppManagerOptions, AppRunState, AppStatus, NewApp, Origin, OutputChannel,
+    OutputLine, RunRegistry, StopPolicy, Termination, VariableInput,
 };
 
 // MARK: Environment of a Run
@@ -41,100 +41,36 @@ async fn next_status(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_run_gets_project_then_app_then_active_profile_variables_and_port_over_all() {
+async fn a_run_gets_app_variables_and_port_over_all() {
     let s = Apps::new();
-    let project_variables = ["A", "B", "C"].map(|name| VariableInput::plain(name, "project")).to_vec();
-    let mut project_variables = project_variables;
-    project_variables.push(VariableInput::plain("PORT", "1"));
-    s.library.edit_environment(project_variables, Origin::MainWindow).unwrap();
-    let profile =
-        s.library.add_profile("Testing", vec![VariableInput::plain("C", "profile")], Origin::MainWindow).unwrap();
-    s.library.set_active_profile(Some(profile.id), Origin::MainWindow).unwrap();
     let port = free_port();
     let app = printing_app(
         &s,
-        &["A", "B", "C", "PORT"],
-        vec![VariableInput::plain("B", "app"), VariableInput::plain("C", "app")],
+        &["A", "B", "PORT"],
+        vec![VariableInput::plain("A", "app"), VariableInput::plain("B", "app"), VariableInput::plain("PORT", "1")],
         Some(port),
     );
 
-    assert_eq!(run_output(&s, &app).await, format!("A=project B=app C=profile PORT={port}"));
+    assert_eq!(run_output(&s, &app).await, format!("A=app B=app PORT={port}"));
     s.manager.stop(app.id, Origin::MainWindow).await.unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn an_inactive_profile_adds_nothing() {
-    let s = Apps::new();
-    s.library.add_profile("Testing", vec![VariableInput::plain("C", "profile")], Origin::MainWindow).unwrap();
-    let app = printing_app(&s, &["C"], vec![], None);
-
-    assert_eq!(run_output(&s, &app).await, "C=");
-    s.manager.stop(app.id, Origin::MainWindow).await.unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_secrets_value_reaches_the_run() {
-    let s = Apps::new();
-    let app = printing_app(
-        &s,
-        &["TOKEN", "DEBUG"],
-        vec![VariableInput::secret("TOKEN", "s3cr3t-value"), VariableInput::plain("DEBUG", "1")],
-        None,
-    );
-    assert_eq!(run_output(&s, &app).await, "TOKEN=s3cr3t-value DEBUG=1");
-    s.manager.stop(app.id, Origin::MainWindow).await.unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_secret_named_without_a_value_fails_the_start_with_secret_missing() {
-    let s = Apps::new();
-    let app = printing_app(&s, &[], vec![VariableInput::secret("TOKEN", "x")], None);
-    // A configuration whose Secret has no value any more.
-    let mut snapshot = s.library.snapshot();
-    snapshot.apps[0].environment.values.remove("TOKEN");
-    s.library.replace_library(snapshot, Origin::MainWindow);
-
-    let status = s.manager.start(app.id, None, Origin::MainWindow).await.unwrap();
-
-    assert_eq!(status.state, AppRunState::Failed);
-    assert_eq!(status.run.unwrap().failure, Some(AppdError::SecretMissing("TOKEN".into())));
 }
 
 // MARK: Restart to apply
 
 #[tokio::test(flavor = "multi_thread")]
-async fn switching_profiles_marks_the_running_app_and_a_restart_applies_it() {
+async fn changing_an_apps_environment_marks_a_running_app_and_changing_it_back_clears_it() {
     let s = Apps::new();
-    let profile =
-        s.library.add_profile("Testing", vec![VariableInput::plain("MODE", "test")], Origin::MainWindow).unwrap();
-    let app = printing_app(&s, &["MODE"], vec![], None);
-    let (_, mut events) = s.manager.subscribe();
-    assert_eq!(run_output(&s, &app).await, "MODE=");
-
-    s.library.set_active_profile(Some(profile.id), Origin::MainWindow).unwrap();
-    next_status(&mut events, &app, |status| status.is_restart_needed).await;
-
-    s.manager.restart(app.id, Origin::MainWindow).await.unwrap();
-    assert!(!s.manager.status(app.id).is_restart_needed);
-    s.manager.stop(app.id, Origin::MainWindow).await.unwrap();
-    assert_eq!(run_output(&s, &app).await, "MODE=test");
-    s.manager.stop(app.id, Origin::MainWindow).await.unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn changing_a_secrets_value_marks_it_changing_it_back_clears_it_renaming_the_app_doesnt() {
-    let s = Apps::new();
-    let app = printing_app(&s, &["TOKEN"], vec![VariableInput::secret("TOKEN", "a")], None);
+    let app = printing_app(&s, &["TOKEN"], vec![VariableInput::plain("TOKEN", "a")], None);
     let (_, mut events) = s.manager.subscribe();
     run_output(&s, &app).await;
 
     let edit = |changes: AppChanges| s.library.edit_app(app.id, changes, Origin::MainWindow).unwrap();
     edit(AppChanges { key: Some(engine::Key::new("renamed").unwrap()), ..Default::default() });
-    edit(AppChanges { variables: Some(vec![VariableInput::secret("TOKEN", "b")]), ..Default::default() });
+    edit(AppChanges { variables: Some(vec![VariableInput::plain("TOKEN", "b")]), ..Default::default() });
     let marked = next_status(&mut events, &app, |status| status.is_restart_needed).await;
     assert!(marked.state.is_active());
 
-    edit(AppChanges { variables: Some(vec![VariableInput::secret("TOKEN", "a")]), ..Default::default() });
+    edit(AppChanges { variables: Some(vec![VariableInput::plain("TOKEN", "a")]), ..Default::default() });
     next_status(&mut events, &app, |status| !status.is_restart_needed).await;
 
     s.manager.stop(app.id, Origin::MainWindow).await.unwrap();
@@ -152,22 +88,6 @@ async fn editing_the_command_line_marks_a_running_app() {
     s.library.edit_app(app.id, changes, Origin::MainWindow).unwrap();
 
     next_status(&mut events, &app, |status| status.is_restart_needed).await;
-    s.manager.stop(app.id, Origin::MainWindow).await.unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn renaming_a_profile_does_not_mark_anything() {
-    let s = Apps::new();
-    let profile = s.library.add_profile("Testing", vec![], Origin::MainWindow).unwrap();
-    s.library.set_active_profile(Some(profile.id), Origin::MainWindow).unwrap();
-    let app = printing_app(&s, &[], vec![], None);
-    run_output(&s, &app).await;
-
-    let changes = ProfileChanges { name: Some("Renamed".into()), ..Default::default() };
-    s.library.edit_profile(profile.id, changes, Origin::MainWindow).unwrap();
-    tokio::time::sleep(Duration::from_millis(200)).await;
-
-    assert!(!s.manager.status(app.id).is_restart_needed);
     s.manager.stop(app.id, Origin::MainWindow).await.unwrap();
 }
 

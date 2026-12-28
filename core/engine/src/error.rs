@@ -12,7 +12,6 @@ use crate::{Id, Key, Listener};
 pub enum AppdError {
     // Validation
     InvalidKey(String),
-    InvalidName,
     InvalidPath(String),
     /// No folder exists at the path on this machine.
     FolderMissing(String),
@@ -20,7 +19,6 @@ pub enum AppdError {
     EmptyCommandLine,
     InvalidEnvironmentVariableName(String),
     DuplicateVariableName(String),
-    DuplicateProfileName(String),
     InvalidPort(i64),
     InvalidUrl(String),
     InvalidRestartTime(String),
@@ -32,7 +30,6 @@ pub enum AppdError {
 
     // Lookup
     AppNotFound(Id),
-    ProfileNotFound(Id),
     /// An App being added starts after a Key that no App has.
     DependencyNotFound(Key),
 
@@ -48,8 +45,6 @@ pub enum AppdError {
     CommandNotExecutable,
     /// A Dependency Failed, so the App was not started.
     DependencyFailed(Key),
-    /// A Secret of the Run's environment has no value.
-    SecretMissing(String),
     /// Another appd server can't be reached, or the connection to it was lost.
     RemoteUnavailable(String),
     /// The shared core on this machine (`remote::shared`) can't be started
@@ -80,6 +75,11 @@ pub enum AppdError {
         version: i64,
         path: String,
     },
+    /// A file from an older version whose format this version no longer reads.
+    LegacySchemaVersion {
+        version: i64,
+        path: String,
+    },
     PersistenceFailed {
         path: String,
         reason: String,
@@ -100,14 +100,12 @@ impl AppdError {
             InvalidKey(raw) => {
                 format!("“{raw}” is not a valid key. Use lowercase letters, digits and single hyphens, e.g. my-app.")
             }
-            InvalidName => "Enter a name.".into(),
             InvalidPath(_) => "The folder path must be absolute.".into(),
             FolderMissing(path) => format!("There is no folder at {path}. Use an existing folder."),
             InvalidWorkingDirectory(_) => "The working directory must be an absolute path.".into(),
             EmptyCommandLine => "Enter a command line.".into(),
             InvalidEnvironmentVariableName(name) => format!("“{name}” is not a valid environment variable name."),
             DuplicateVariableName(name) => format!("“{name}” is defined more than once."),
-            DuplicateProfileName(name) => format!("Another profile is already called “{name}”."),
             InvalidPort(port) => format!("{port} is not a valid port. Use a number from 1 to 65535."),
             InvalidUrl(raw) => format!("“{raw}” is not a valid URL. Use a full http:// or https:// address."),
             InvalidRestartTime(raw) => {
@@ -119,7 +117,6 @@ impl AppdError {
                 format!("{} would be a dependency cycle.", path.join(" → "))
             }
             AppNotFound(_) => "The app no longer exists.".into(),
-            ProfileNotFound(_) => "The environment profile no longer exists.".into(),
             DependencyNotFound(key) => {
                 format!("It starts after “{key}”, but no app has that key.")
             }
@@ -129,7 +126,6 @@ impl AppdError {
             CommandNotFound => "Command not found.".into(),
             CommandNotExecutable => "The command is not executable.".into(),
             DependencyFailed(key) => format!("Not started: its dependency “{key}” failed."),
-            SecretMissing(name) => format!("The secret “{name}” has no value. Set it again."),
             RemoteUnavailable(reason) => format!("appd can’t reach the server: {reason}."),
             CoreUnavailable(reason) => {
                 format!("appd’s background core isn’t running: {reason}. Quit appd and open it again.")
@@ -151,6 +147,9 @@ impl AppdError {
             UnsupportedSchemaVersion { version, path } => {
                 format!("{path} was saved by a newer version of appd (schema {version}).")
             }
+            LegacySchemaVersion { version, path } => format!(
+                "{path} uses schema {version}, which this version of appd no longer reads. Environment Profiles, Secrets and shared environment variables were removed; migrate it to schema 4 (see docs/configuration.md) and try again."
+            ),
             PersistenceFailed { path, reason } => format!("Could not read or write {path}: {reason}"),
             FolderUnreadable { path, reason } => format!("{path} can’t be opened: {reason}."),
         }

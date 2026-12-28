@@ -170,8 +170,8 @@ export function AppForm({ apps, editing, machine, onAdded }: Props) {
           <TextField id={id} value={restartTime} onChange={setRestartTime} placeholder="03:00" isMonospaced />
         )}
       </Field>
-      <Field title="Environment" note="overrides the shared environment · applies on next start">
-        {() => <VariableEditor variables={variables} setVariables={setVariables} label="App variables" />}
+      <Field title="Environment" note="applies on next start">
+        {() => <VariableEditor variables={variables} setVariables={setVariables} label="App environment variables" />}
       </Field>
       {others.length > 0 && (
         <Field

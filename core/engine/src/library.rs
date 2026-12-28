@@ -5,9 +5,8 @@ use std::sync::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
-use crate::model::VariableValue;
 use crate::storage::{ConfigStorage, UnreadableConfigFile};
-use crate::{App, AppdError, Environment, EnvironmentProfile, Id, Key, NewApp, Origin, VariableInput, validate};
+use crate::{App, AppdError, Environment, Id, Key, NewApp, Origin, VariableInput, validate};
 
 /// A change to the configuration, tagged with the Origin that caused it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,14 +26,6 @@ pub enum AppLibraryEvent {
         id: Id,
         origin: Origin,
     },
-    /// The environment, Profiles or active Profile changed.
-    EnvironmentUpdated {
-        environment: Environment,
-        profiles: Vec<EnvironmentProfile>,
-        #[serde(rename = "activeProfileID", skip_serializing_if = "Option::is_none")]
-        active_profile_id: Option<Id>,
-        origin: Origin,
-    },
 }
 
 /// Everything the library holds at one moment.
@@ -43,12 +34,6 @@ pub enum AppLibraryEvent {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct LibrarySnapshot {
     pub apps: Vec<App>,
-    #[serde(default)]
-    pub environment: Environment,
-    #[serde(default)]
-    pub profiles: Vec<EnvironmentProfile>,
-    #[serde(rename = "activeProfileID", default, skip_serializing_if = "Option::is_none")]
-    pub active_profile_id: Option<Id>,
 }
 
 /// The fields of an App to change; `None` leaves a field as it is. For
@@ -89,23 +74,12 @@ mod double_option {
     }
 }
 
-/// The fields of an Environment Profile to change; `None` leaves a field as it is.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct ProfileChanges {
-    pub name: Option<String>,
-    pub variables: Option<Vec<VariableInput>>,
-}
-
-/// Owns every App and the shared environment: validates changes, persists
-/// them, and broadcasts them as [`AppLibraryEvent`]s.
+/// Owns every App: validates changes, persists them, and broadcasts them as
+/// [`AppLibraryEvent`]s.
 ///
 /// A change is persisted before it becomes visible; if writing fails, the
 /// library is left unchanged and the error is returned. Changes are applied
 /// one at a time, in call order.
-///
-/// Secret values are kept with the other variables; only their names tell
-/// the app to mask them.
 pub struct AppLibrary {
     /// `None` for a mirror: its Apps are kept elsewhere.
     storage: Option<ConfigStorage>,
@@ -115,15 +89,11 @@ pub struct AppLibrary {
 
 struct State {
     apps: HashMap<Id, App>,
-    environment: Environment,
-    profiles: Vec<EnvironmentProfile>,
-    active_profile_id: Option<Id>,
     subscribers: Vec<mpsc::UnboundedSender<AppLibraryEvent>>,
 }
 
 impl AppLibrary {
-    /// Loads the configuration from `storage_root/config.json`, migrating
-    /// earlier storage on first launch.
+    /// Loads the configuration from `storage_root/config.json`.
     pub fn open(storage_root: &Path) -> Result<AppLibrary, AppdError> {
         let storage = ConfigStorage::new(storage_root);
         let loaded = storage.load_all()?;
@@ -131,9 +101,6 @@ impl AppLibrary {
             storage: Some(storage),
             state: Mutex::new(State {
                 apps: loaded.apps.into_iter().map(|app| (app.id, app)).collect(),
-                environment: loaded.environment,
-                profiles: loaded.profiles,
-                active_profile_id: loaded.active_profile_id,
                 subscribers: Vec::new(),
             }),
             unreadable_files: loaded.unreadable,
@@ -145,19 +112,13 @@ impl AppLibrary {
     pub fn mirror() -> AppLibrary {
         AppLibrary {
             storage: None,
-            state: Mutex::new(State {
-                apps: HashMap::new(),
-                environment: Environment::default(),
-                profiles: Vec::new(),
-                active_profile_id: None,
-                subscribers: Vec::new(),
-            }),
+            state: Mutex::new(State { apps: HashMap::new(), subscribers: Vec::new() }),
             unreadable_files: Vec::new(),
         }
     }
 
     /// Replaces the library with another client's snapshot, announcing each
-    /// App and environment change.
+    /// App change.
     pub fn replace_library(&self, snapshot: LibrarySnapshot, origin: Origin) {
         let mut state = self.state();
         replace(&mut state, snapshot, origin);
@@ -168,12 +129,7 @@ impl AppLibrary {
         let Some(storage) = &self.storage else { return Ok(()) };
         let mut state = self.state();
         let loaded = storage.load_all()?;
-        let snapshot = LibrarySnapshot {
-            apps: sorted(&loaded.apps),
-            environment: loaded.environment,
-            profiles: loaded.profiles,
-            active_profile_id: loaded.active_profile_id,
-        };
+        let snapshot = LibrarySnapshot { apps: sorted(&loaded.apps) };
         replace(&mut state, snapshot, origin);
         Ok(())
     }
@@ -197,50 +153,10 @@ impl AppLibrary {
         self.state().apps.get(&id).cloned().ok_or(AppdError::AppNotFound(id))
     }
 
-    pub fn environment(&self) -> Environment {
-        self.state().environment.clone()
-    }
-
-    pub fn profiles(&self) -> Vec<EnvironmentProfile> {
-        self.state().profiles.clone()
-    }
-
-    pub fn active_profile(&self) -> Option<EnvironmentProfile> {
-        let state = self.state();
-        state.active_profile_id.and_then(|id| state.profiles.iter().find(|profile| profile.id == id).cloned())
-    }
-
     /// The snapshot every client starts from.
     pub fn snapshot(&self) -> LibrarySnapshot {
         let state = self.state();
-        LibrarySnapshot {
-            apps: sorted(&state.apps.values().cloned().collect::<Vec<_>>()),
-            environment: state.environment.clone(),
-            profiles: state.profiles.clone(),
-            active_profile_id: state.active_profile_id,
-        }
-    }
-
-    /// The environment of a Run of the App: the shared environment, the
-    /// App's, then the active Environment Profile's, each overriding the one
-    /// before.
-    pub(crate) fn resolved_environment(&self, app_id: Id) -> Result<BTreeMap<String, String>, AppdError> {
-        let state = self.state();
-        let app = state.apps.get(&app_id).ok_or(AppdError::AppNotFound(app_id))?;
-        let mut layers = vec![state.environment.clone(), app.environment.clone()];
-        if let Some(profile) = state.active_profile_id.and_then(|id| state.profiles.iter().find(|p| p.id == id)) {
-            layers.push(profile.environment.clone());
-        }
-        let mut resolved = BTreeMap::new();
-        for environment in layers {
-            for name in environment.secret_names {
-                if !environment.values.contains_key(&name) {
-                    return Err(AppdError::SecretMissing(name));
-                }
-            }
-            resolved.extend(environment.values);
-        }
-        Ok(resolved)
+        LibrarySnapshot { apps: sorted(&state.apps.values().cloned().collect::<Vec<_>>()) }
     }
 
     /// The snapshot plus a stream of every change after it.
@@ -248,12 +164,7 @@ impl AppLibrary {
         let mut state = self.state();
         let (sender, receiver) = mpsc::unbounded_channel();
         state.subscribers.push(sender);
-        let snapshot = LibrarySnapshot {
-            apps: sorted(&state.apps.values().cloned().collect::<Vec<_>>()),
-            environment: state.environment.clone(),
-            profiles: state.profiles.clone(),
-            active_profile_id: state.active_profile_id,
-        };
+        let snapshot = LibrarySnapshot { apps: sorted(&state.apps.values().cloned().collect::<Vec<_>>()) };
         (snapshot, receiver)
     }
 
@@ -306,7 +217,7 @@ impl AppLibrary {
         ensure_app_key_is_free(&state, &new.key)?;
         let dependency_keys = new.dependency_keys.clone();
         let mut app = make_app(new, next_sort_order(&state))?;
-        app.set_environment(self.apply(&variables)?);
+        app.set_environment(validate_environment(&variables)?);
         let mut candidate: Vec<App> = state.apps.values().cloned().collect();
         candidate.push(app.clone());
         let app_id = app.id;
@@ -314,7 +225,7 @@ impl AppLibrary {
         dependencies.extend(dependency_ids(&dependency_keys, &candidate)?);
         set_dependencies(&mut candidate, app_id, &dependencies)?;
         let app = candidate.iter().find(|app| app.id == app_id).cloned().expect("just added");
-        self.save_apps(&state, &candidate)?;
+        self.save_apps(&candidate)?;
         state.apps.insert(app.id, app.clone());
         broadcast(&mut state, AppLibraryEvent::AppAdded { app: app.clone(), origin });
         Ok(app)
@@ -349,7 +260,7 @@ impl AppLibrary {
             .iter()
             .map(|id| candidate.iter().find(|candidate| candidate.id == *id).cloned().expect("present"))
             .collect();
-        self.save_apps(&state, &candidate)?;
+        self.save_apps(&candidate)?;
         for app in &added_with_deps {
             state.apps.insert(app.id, app.clone());
         }
@@ -375,7 +286,7 @@ impl AppLibrary {
             app.command_line = validate::command_line(&command_line)?;
         }
         if let Some(variables) = changes.variables {
-            app.set_environment(self.apply(&variables)?);
+            app.set_environment(validate_environment(&variables)?);
         }
         if let Some(manual) = changes.manual {
             app.manual = manual;
@@ -395,7 +306,7 @@ impl AppLibrary {
             set_dependencies(&mut candidate, id, &dependencies)?;
         }
         let app = candidate.iter().find(|candidate| candidate.id == id).cloned().expect("present");
-        self.save_apps(&state, &candidate)?;
+        self.save_apps(&candidate)?;
         state.apps.insert(app.id, app.clone());
         broadcast(&mut state, AppLibraryEvent::AppUpdated { app: app.clone(), origin });
         Ok(app)
@@ -416,7 +327,7 @@ impl AppLibrary {
                 updated.push(app.clone());
             }
         }
-        self.save_apps(&state, &candidate)?;
+        self.save_apps(&candidate)?;
         state.apps.remove(&id);
         broadcast(&mut state, AppLibraryEvent::AppRemoved { id, origin });
         for app in updated {
@@ -426,134 +337,17 @@ impl AppLibrary {
         Ok(())
     }
 
-    // MARK: Environment Profiles and environment
-
-    /// Replaces the shared environment.
-    pub fn edit_environment(&self, variables: Vec<VariableInput>, origin: Origin) -> Result<Environment, AppdError> {
-        let mut state = self.state();
-        let next = self.apply(&variables)?;
-        let apps: Vec<App> = state.apps.values().cloned().collect();
-        self.save_environment(&state, &apps, &next, &state.profiles, state.active_profile_id)?;
-        state.environment = next.clone();
-        broadcast_environment(&mut state, origin);
-        Ok(next)
-    }
-
-    pub fn add_profile(
-        &self,
-        name: &str,
-        variables: Vec<VariableInput>,
-        origin: Origin,
-    ) -> Result<EnvironmentProfile, AppdError> {
-        let mut state = self.state();
-        let name = validate::name(name)?;
-        ensure_profile_name_is_free(&state, &name)?;
-        let id = Id::new();
-        let profile = EnvironmentProfile::new(id, name, self.apply(&variables)?);
-        let mut profiles = state.profiles.clone();
-        profiles.push(profile.clone());
-        let apps: Vec<App> = state.apps.values().cloned().collect();
-        self.save_environment(&state, &apps, &state.environment, &profiles, state.active_profile_id)?;
-        state.profiles = profiles;
-        broadcast_environment(&mut state, origin);
-        Ok(profile)
-    }
-
-    pub fn edit_profile(
-        &self,
-        id: Id,
-        changes: ProfileChanges,
-        origin: Origin,
-    ) -> Result<EnvironmentProfile, AppdError> {
-        let mut state = self.state();
-        let index = state.profiles.iter().position(|profile| profile.id == id).ok_or(AppdError::ProfileNotFound(id))?;
-        let mut profile = state.profiles[index].clone();
-        if let Some(name) = changes.name {
-            let name = validate::name(&name)?;
-            if name != profile.name && state.profiles.iter().any(|other| other.name == name) {
-                return Err(AppdError::DuplicateProfileName(name));
-            }
-            profile.name = name;
-        }
-        if let Some(variables) = changes.variables {
-            profile.environment = self.apply(&variables)?;
-        }
-        let mut profiles = state.profiles.clone();
-        profiles[index] = profile.clone();
-        let apps: Vec<App> = state.apps.values().cloned().collect();
-        self.save_environment(&state, &apps, &state.environment, &profiles, state.active_profile_id)?;
-        state.profiles = profiles;
-        broadcast_environment(&mut state, origin);
-        Ok(profile)
-    }
-
-    /// Removes the Profile; if it was active, none is active.
-    pub fn remove_profile(&self, id: Id, origin: Origin) -> Result<(), AppdError> {
-        let mut state = self.state();
-        if !state.profiles.iter().any(|profile| profile.id == id) {
-            return Err(AppdError::ProfileNotFound(id));
-        }
-        let profiles: Vec<EnvironmentProfile> =
-            state.profiles.iter().filter(|profile| profile.id != id).cloned().collect();
-        let active = state.active_profile_id.filter(|active| *active != id);
-        let apps: Vec<App> = state.apps.values().cloned().collect();
-        self.save_environment(&state, &apps, &state.environment, &profiles, active)?;
-        state.profiles = profiles;
-        state.active_profile_id = active;
-        broadcast_environment(&mut state, origin);
-        Ok(())
-    }
-
-    /// Makes `profile_id` the active Profile, or none with `None`.
-    pub fn set_active_profile(&self, profile_id: Option<Id>, origin: Origin) -> Result<(), AppdError> {
-        let mut state = self.state();
-        if let Some(profile_id) = profile_id
-            && !state.profiles.iter().any(|profile| profile.id == profile_id)
-        {
-            return Err(AppdError::ProfileNotFound(profile_id));
-        }
-        if state.active_profile_id == profile_id {
-            return Ok(());
-        }
-        let apps: Vec<App> = state.apps.values().cloned().collect();
-        self.save_environment(&state, &apps, &state.environment, &state.profiles, profile_id)?;
-        state.active_profile_id = profile_id;
-        broadcast_environment(&mut state, origin);
-        Ok(())
-    }
-
     // MARK: Private
 
-    /// The layer's new environment from `inputs`: every value, plus the names
-    /// of the Secrets among them.
-    fn apply(&self, inputs: &[VariableInput]) -> Result<Environment, AppdError> {
-        validate_environment(inputs)
-    }
-
-    fn save_apps(&self, state: &State, apps: &[App]) -> Result<(), AppdError> {
+    fn save_apps(&self, apps: &[App]) -> Result<(), AppdError> {
         let Some(storage) = &self.storage else { return Ok(()) };
         let apps = sorted(apps);
-        storage.save(&apps, &state.environment, &state.profiles, state.active_profile_id)
-    }
-
-    fn save_environment(
-        &self,
-        _state: &State,
-        apps: &[App],
-        environment: &Environment,
-        profiles: &[EnvironmentProfile],
-        active_profile_id: Option<Id>,
-    ) -> Result<(), AppdError> {
-        let Some(storage) = &self.storage else { return Ok(()) };
-        let mut apps = apps.to_vec();
-        apps.sort_by(|a, b| (a.sort_order, &a.key).cmp(&(b.sort_order, &b.key)));
-        storage.save(&apps, environment, profiles, active_profile_id)
+        storage.save(&apps)
     }
 }
 
 fn validate_environment(inputs: &[VariableInput]) -> Result<Environment, AppdError> {
     let mut values = BTreeMap::new();
-    let mut secret_names = Vec::new();
     for input in inputs {
         if !validate::is_valid_variable_name(&input.name) {
             return Err(AppdError::InvalidEnvironmentVariableName(input.name.clone()));
@@ -561,16 +355,9 @@ fn validate_environment(inputs: &[VariableInput]) -> Result<Environment, AppdErr
         if values.contains_key(&input.name) {
             return Err(AppdError::DuplicateVariableName(input.name.clone()));
         }
-        let value = match &input.value {
-            VariableValue::Plain(value) | VariableValue::Secret(value) => value.clone(),
-        };
-        if matches!(&input.value, VariableValue::Secret(_)) {
-            secret_names.push(input.name.clone());
-        }
-        values.insert(input.name.clone(), value);
+        values.insert(input.name.clone(), input.value.clone());
     }
-    secret_names.sort();
-    Ok(Environment { values, secret_names })
+    Ok(values)
 }
 
 fn sorted(apps: &[App]) -> Vec<App> {
@@ -595,27 +382,6 @@ fn replace(state: &mut State, snapshot: LibrarySnapshot, origin: Origin) {
     for id in removed.into_keys() {
         broadcast(state, AppLibraryEvent::AppRemoved { id, origin });
     }
-    let environment_changed = state.environment != snapshot.environment
-        || state.profiles != snapshot.profiles
-        || state.active_profile_id != snapshot.active_profile_id;
-    state.environment = snapshot.environment;
-    state.profiles = snapshot.profiles;
-    state.active_profile_id = snapshot.active_profile_id;
-    if environment_changed {
-        broadcast_environment(state, origin);
-    }
-}
-
-fn broadcast_environment(state: &mut State, origin: Origin) {
-    broadcast(
-        state,
-        AppLibraryEvent::EnvironmentUpdated {
-            environment: state.environment.clone(),
-            profiles: state.profiles.clone(),
-            active_profile_id: state.active_profile_id,
-            origin,
-        },
-    );
 }
 
 fn broadcast(state: &mut State, event: AppLibraryEvent) {
@@ -692,13 +458,6 @@ fn set_dependencies(apps: &mut [App], app_id: Id, dependencies: &[Id]) -> Result
 fn ensure_app_key_is_free(state: &State, key: &Key) -> Result<(), AppdError> {
     if state.apps.values().any(|app| app.key == *key) {
         return Err(AppdError::DuplicateAppKey { key: key.clone() });
-    }
-    Ok(())
-}
-
-fn ensure_profile_name_is_free(state: &State, name: &str) -> Result<(), AppdError> {
-    if state.profiles.iter().any(|profile| profile.name == name) {
-        return Err(AppdError::DuplicateProfileName(name.to_string()));
     }
     Ok(())
 }

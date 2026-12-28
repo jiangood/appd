@@ -1,9 +1,8 @@
 use std::collections::BTreeMap;
 
 /// Builds the environment of a Run. Later layers override earlier ones:
-/// base (the app's environment) → variables (shared → App → active
-/// Environment Profile) → `PORT`, plus output hints that keep colour and
-/// unbuffered output when writing to pipes.
+/// base (see `AppManagerOptions`), the App's `environment`, then `PORT`.
+/// Output hints keep colour and unbuffered output when writing to pipes.
 ///
 /// The command runs through a login shell, so the user's login profile is
 /// applied on top when the shell starts. On Windows, where no

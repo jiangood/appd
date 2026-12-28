@@ -4,14 +4,6 @@
 use crate::AppdError;
 use crate::paths::{expand_tilde, standardize_posix, standardize_windows};
 
-pub(crate) fn name(raw: &str) -> Result<String, AppdError> {
-    let name = raw.trim();
-    if name.is_empty() {
-        return Err(AppdError::InvalidName);
-    }
-    Ok(name.to_string())
-}
-
 /// An absolute working directory, standardized: POSIX, or on Windows a
 /// drive's or a share's (`C:\Code\shop`). A leading `~` is expanded.
 pub(crate) fn working_directory(raw: &str) -> Result<String, AppdError> {

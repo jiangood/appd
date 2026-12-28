@@ -261,27 +261,6 @@ async mergeSuggestions(suggestions: AppSuggestion[]) : Promise<AppSuggestion | n
     return await TAURI_INVOKE("merge_suggestions", { suggestions });
 },
 /**
- * Saves the Environment editor: the global variables, its Profiles
- * (added, edited, removed), then which one is active (an index into
- * `profiles`, or none).
- */
-async saveEnvironment(variables: VariableEdit[], profiles: ProfileEdit[], active: number | null) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("save_environment", { variables, profiles, active }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async setActiveProfile(profileId: Id | null) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_active_profile", { profileId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Writes the whole `config.json` to `file`, for Export Configuration.
  */
 async exportConfig(file: string) : Promise<Result<null, CommandError>> {
@@ -530,9 +509,9 @@ export type App = { id: Id; key: Key; sortOrder?: number;
  */
 workingDirectory: string; commandLine: string; 
 /**
- * Every variable, plain and Secret.
+ * Variables for this App.
  */
-environment: Environment; 
+environment: Partial<{ [key in string]: string }>; 
 /**
  * The Apps this one needs before it can start.
  */
@@ -580,11 +559,7 @@ export type AppLibraryEvent = { kind: "appAdded"; app: App; origin: Origin } |
 /**
  * The App itself or one of its fields was edited.
  */
-{ kind: "appUpdated"; app: App; origin: Origin } | { kind: "appRemoved"; id: Id; origin: Origin } | 
-/**
- * The environment, Profiles or active Profile changed.
- */
-{ kind: "environmentUpdated"; environment: Environment; profiles: EnvironmentProfile[]; activeProfileID?: Id | null; origin: Origin }
+{ kind: "appUpdated"; app: App; origin: Origin } | { kind: "appRemoved"; id: Id; origin: Origin }
 /**
  * What an App's editor needs to know about the others.
  */
@@ -656,15 +631,15 @@ detail: string }
  * Every failure the core reports. Clients match on these cases; they are
  * never flattened into strings inside the core.
  */
-export type AppdError = { kind: "invalidKey"; detail: string } | { kind: "invalidName" } | { kind: "invalidPath"; detail: string } | 
+export type AppdError = { kind: "invalidKey"; detail: string } | { kind: "invalidPath"; detail: string } | 
 /**
  * No folder exists at the path on this machine.
  */
-{ kind: "folderMissing"; detail: string } | { kind: "invalidWorkingDirectory"; detail: string } | { kind: "emptyCommandLine" } | { kind: "invalidEnvironmentVariableName"; detail: string } | { kind: "duplicateVariableName"; detail: string } | { kind: "duplicateProfileName"; detail: string } | { kind: "invalidPort"; detail: number } | { kind: "invalidUrl"; detail: string } | { kind: "invalidRestartTime"; detail: string } | { kind: "duplicateAppKey"; detail: { key: Key } } | 
+{ kind: "folderMissing"; detail: string } | { kind: "invalidWorkingDirectory"; detail: string } | { kind: "emptyCommandLine" } | { kind: "invalidEnvironmentVariableName"; detail: string } | { kind: "duplicateVariableName"; detail: string } | { kind: "invalidPort"; detail: number } | { kind: "invalidUrl"; detail: string } | { kind: "invalidRestartTime"; detail: string } | { kind: "duplicateAppKey"; detail: { key: Key } } | 
 /**
  * The Dependency would make an App depend on itself, e.g. `[api, worker, api]`.
  */
-{ kind: "dependencyCycle"; detail: Key[] } | { kind: "appNotFound"; detail: Id } | { kind: "profileNotFound"; detail: Id } | 
+{ kind: "dependencyCycle"; detail: Key[] } | { kind: "appNotFound"; detail: Id } | 
 /**
  * An App being added starts after a Key that no App has.
  */
@@ -681,10 +656,6 @@ export type AppdError = { kind: "invalidKey"; detail: string } | { kind: "invali
  * A Dependency Failed, so the App was not started.
  */
 { kind: "dependencyFailed"; detail: Key } | 
-/**
- * A Secret of the Run's environment has no value.
- */
-{ kind: "secretMissing"; detail: string } | 
 /**
  * Another appd server can't be reached, or the connection to it was lost.
  */
@@ -711,7 +682,11 @@ export type AppdError = { kind: "invalidKey"; detail: string } | { kind: "invali
 /**
  * launchd would restart it (a Homebrew app, an app): stop it there instead.
  */
-{ kind: "listenerIsLaunchdJob"; detail: { label: string } } | { kind: "unsupportedSchemaVersion"; detail: { version: number; path: string } } | { kind: "persistenceFailed"; detail: { path: string; reason: string } } | 
+{ kind: "listenerIsLaunchdJob"; detail: { label: string } } | { kind: "unsupportedSchemaVersion"; detail: { version: number; path: string } } | 
+/**
+ * A file from an older version whose format this version no longer reads.
+ */
+{ kind: "legacySchemaVersion"; detail: { version: number; path: string } } | { kind: "persistenceFailed"; detail: { path: string; reason: string } } | 
 /**
  * A folder exists but can't be listed: the system's reason.
  */
@@ -749,21 +724,6 @@ export type CoreEvent = { kind: "library"; event: AppLibraryEvent } |
 { kind: "status"; event: StatusView }
 export type Cycle = { appId: Id; message: string }
 export type DirListing = { path: string; parent: string | null; entries: FileEntry[] }
-/**
- * One layer of a Run's environment (the shared environment, an App, or an
- * Environment Profile): every value, and the names of the Secrets among
- * them, which are masked in the app.
- */
-export type Environment = { values: Partial<{ [key in string]: string }>; 
-/**
- * Sorted.
- */
-secretNames: string[] }
-/**
- * A named set of environment variables (e.g. Development, Testing) applying
- * to every App; at most one is active at a time.
- */
-export type EnvironmentProfile = { id: Id; name: string; environment: Environment }
 export type ExtractProgress = { files: number; totalFiles: number; bytes: number; current: string }
 export type ExtractSummary = { files: number; directories: number; bytes: number }
 export type FileEntry = { name: string; path: string; isDir: boolean; size: number; modifiedMs: number | null }
@@ -779,7 +739,7 @@ export type Folder =
 { kind: "app"; appId: Id }
 export type FolderApp = "fileManager" | "terminal"
 /**
- * The identity of an App, Profile or Run.
+ * The identity of an App or Run.
  * 
  * Written uppercase, as earlier (Swift) versions wrote UUIDs in file names
  * and in JSON, so existing data keeps working.
@@ -977,10 +937,6 @@ export type PortChangeReason =
  */
 export type ProcessStartTime = { seconds: number; microseconds: number }
 /**
- * One Environment Profile as edited; `profile_id` is `None` for a new one.
- */
-export type ProfileEdit = { profileId: Id | null; name: string; variables: VariableEdit[] }
-/**
  * Where the window should go when the tray opens it.
  */
 export type Reveal = 
@@ -1087,7 +1043,7 @@ activeServer: string | null }
 /**
  * Everything the UI shows, at the moment it subscribed.
  */
-export type Snapshot = { apps: App[]; environment: Environment; profiles: EnvironmentProfile[]; activeProfileID?: Id | null; 
+export type Snapshot = { apps: App[]; 
 /**
  * Apps that never ran have no status: they are Stopped.
  */
@@ -1150,12 +1106,7 @@ export type UploadSummary = { files: number; bytes: number }
 /**
  * One variable row as the user left it.
  */
-export type VariableEdit = { name: string; value: VariableEditValue }
-export type VariableEditValue = { kind: "plain"; value: string } | 
-/**
- * A Secret, masked in the editor.
- */
-{ kind: "secret"; value: string }
+export type VariableEdit = { name: string; value: string }
 
 /** tauri-specta globals **/
 

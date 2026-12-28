@@ -2,7 +2,6 @@ import {
   commands,
   type App,
   type AppSuggestion,
-  type Environment,
   type Id,
   type SuggestionEdit,
   type VariableEdit,
@@ -24,7 +23,7 @@ export async function importConfig() {
   showAlert({
     kind: "confirm",
     title: "Replace configuration?",
-    message: "Every App, Environment Profile and setting will be replaced by the chosen config.json. Running apps are stopped first.",
+    message: "Every App, its environment and every setting will be replaced by the chosen config.json. Running apps are stopped first.",
     confirmLabel: "Replace",
     isDestructive: true,
     onConfirm: async () => {
@@ -38,60 +37,38 @@ export async function importConfig() {
   });
 }
 
-// What the editors work on before saving: variable rows and reviewed
-// Suggestions, and the actions around them (removal, the active Profile).
-// Parsing and validation happen in the core, on save.
+// Variable rows and reviewed Suggestions. Parsing and validation happen in
+// the core, on save.
 
 let nextDraftId = 0;
 const draftId = () => ++nextDraftId;
 
-/** One variable row being edited. A Secret is masked until it is revealed. */
+/** One variable row being edited. */
 export type VariableDraft = {
   id: number;
   name: string;
   value: string;
-  isSecret: boolean;
-  /** Whether the configuration has a value. */
-  isValueKnown: boolean;
-  isRevealed: boolean;
 };
 
 export function newVariableDraft(): VariableDraft {
-  return {
-    id: draftId(),
-    name: "",
-    value: "",
-    isSecret: false,
-    isValueKnown: true,
-    isRevealed: false,
-  };
+  return { id: draftId(), name: "", value: "" };
 }
 
-/** Plain variables first, then Secrets, each sorted by name. */
+/** Every variable sorted by name. */
 export function variableDrafts(
-  environment: Environment | undefined,
+  environment: Partial<Record<string, string>>,
 ): VariableDraft[] {
-  if (!environment) return [];
-  const plain = Object.entries(environment.values)
-    .filter(([name]) => !environment.secretNames.includes(name))
+  return Object.entries(environment)
     .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([name, value]) => ({
       ...newVariableDraft(),
       name,
       value: value ?? "",
     }));
-  const secrets = environment.secretNames.map((name) => ({
-    ...newVariableDraft(),
-    name,
-    value: environment.values[name] ?? "",
-    isSecret: true,
-    isValueKnown: name in environment.values,
-  }));
-  return [...plain, ...secrets];
 }
 
-/** The app's variables, as its layer. */
-export function appVariables(app: App): Environment {
+/** The app's variables. */
+export function appVariables(app: App): Partial<Record<string, string>> {
   return app.environment;
 }
 
@@ -99,12 +76,7 @@ export function appVariables(app: App): Environment {
 export function variableEdits(drafts: VariableDraft[]): VariableEdit[] {
   return drafts
     .filter((draft) => draft.name !== "" || draft.value !== "")
-    .map((draft): VariableEdit => {
-      return {
-        name: draft.name,
-        value: { kind: draft.isSecret ? "secret" : "plain", value: draft.value },
-      };
-    });
+    .map((draft): VariableEdit => ({ name: draft.name, value: draft.value }));
 }
 
 /** A Suggestion as reviewed before saving: checked or not, and edited. */
@@ -281,10 +253,6 @@ export function directoryLabel(workingDirectory: string): string {
 }
 
 // Each on this computer.
-
-export async function setActiveProfile(profileId: Id | null, _machineId: Id | null = null) {
-  report(await commands.setActiveProfile(profileId));
-}
 
 /** Asks before removing the App, naming the Apps that depend on it. */
 export async function requestRemoveApp(appId: Id, _machine: MachineRef | null = null) {

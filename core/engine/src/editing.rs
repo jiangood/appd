@@ -1,26 +1,14 @@
-//! The editors' changes that take more than one library call: removing an
-//! App (stopped first, logs removed after), and saving the whole Environment
-//! editor.
+//! The editors' change that takes more than one library call: removing an
+//! App (stopped first, logs removed after).
 //!
 //! Also what a folder picker shows of a folder (`list_directory`).
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::paths::{expand_tilde, home_directory};
-use crate::{AppLibrary, AppdError, Id, Origin, ProfileChanges, Targets, VariableInput};
-
-/// One Environment Profile as the Environment editor saves it; `profile_id`
-/// is `None` for a new one.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProfileInput {
-    pub profile_id: Option<Id>,
-    pub name: String,
-    pub variables: Vec<VariableInput>,
-}
+use crate::{AppLibrary, AppdError, Id, Origin, Targets};
 
 /// Stops the App, then removes it and its logs.
 pub async fn remove_app(library: &AppLibrary, targets: &Targets, app_id: Id, origin: Origin) -> Result<(), AppdError> {
@@ -29,37 +17,6 @@ pub async fn remove_app(library: &AppLibrary, targets: &Targets, app_id: Id, ori
     library.remove_app(app_id, origin)?;
     targets.remove_logs(app_id).await?;
     Ok(())
-}
-
-/// Saves the Environment editor: the global variables, its Profiles (added,
-/// edited, removed), then which one is active (an index into `profiles`, or none).
-pub fn save_environment(
-    library: &AppLibrary,
-    variables: Vec<VariableInput>,
-    profiles: Vec<ProfileInput>,
-    active: Option<u32>,
-    origin: Origin,
-) -> Result<(), AppdError> {
-    let existing = library.profiles();
-    library.edit_environment(variables, origin)?;
-    let kept: HashSet<Id> = profiles.iter().filter_map(|profile| profile.profile_id).collect();
-    for profile in existing.iter().filter(|profile| !kept.contains(&profile.id)) {
-        library.remove_profile(profile.id, origin)?;
-    }
-    let mut active_id = None;
-    for (index, edit) in profiles.into_iter().enumerate() {
-        let id = match edit.profile_id {
-            Some(id) => {
-                let changes = ProfileChanges { name: Some(edit.name), variables: Some(edit.variables) };
-                library.edit_profile(id, changes, origin)?.id
-            }
-            None => library.add_profile(&edit.name, edit.variables, origin)?.id,
-        };
-        if active == Some(index as u32) {
-            active_id = Some(id);
-        }
-    }
-    library.set_active_profile(active_id, origin)
 }
 
 // MARK: Folders

@@ -2,7 +2,7 @@
 
 appd is a desktop and command-line app for Windows and Linux that starts your local development apps when you sign in, then stays in the tray. It remembers how each App runs, so you open one window instead of a row of terminal tabs, and Start All brings everything you need up in dependency order.
 
-appd is a fork of [localhost](https://github.com/marcellosso/localhost), MIT licensed. It keeps the shared Rust core (Apps, Runs, logs, Ports, environment and Secrets), the Tauri desktop app for Windows and Linux, and the `appd` command. Automatic updates and the desktop coding-agent integration are removed.
+appd is a fork of [localhost](https://github.com/marcellosso/localhost), MIT licensed. It keeps the shared Rust core (Apps, Runs, logs, Ports and environment), the Tauri desktop app for Windows and Linux, and the `appd` command. Automatic updates and the desktop coding-agent integration are removed.
 
 ## What it does
 
@@ -12,9 +12,9 @@ appd is a fork of [localhost](https://github.com/marcellosso/localhost), MIT lic
 - **Port readiness**: an App with a Port counts as Running once the Port accepts connections. If the Port is taken, appd says who holds it.
 - **Ports view**: every TCP listener on the machine, attributed to a Run or shown as an Unmanaged Listener.
 - **Logs**: each Run keeps its output in memory and on disk. All apps merges every App's logs, each line prefixed with its App Key.
-- **Environment and Secrets**: shared variables, per-App overrides and named Environment Profiles. Any variable can be a Secret: masked in the app, stored in `config.json` like the others.
-- **Configuration**: one `config.json` in appd's storage holds every App, the shared environment, Environment Profiles and the app's settings. Export Configuration writes the whole file; Import Configuration validates and replaces it. See [docs/configuration.md](docs/configuration.md).
-- **Command line**: control the same Apps and storage as the app: `apps`, `ps`, `status`, `stats`, `logs`, `start`, `stop`, `restart`, `up` and `down`. `up` runs Apps in the foreground until Ctrl-C; `start` runs them in the background.
+- **Environment**: per-App variables, stored as plain name/value maps in `config.json`.
+- **Configuration**: one `config.json` in appd's storage holds every App with its environment and the app's settings. Export Configuration writes the whole file; Import Configuration validates and replaces it. See [docs/configuration.md](docs/configuration.md).
+- **Command line**: control the same Apps and storage as the app: `ls`, `logs`, `start`, `stop`, `restart`, `add`, `edit`, `remove`, `info`, `serve` and `service`. `appd info` shows the version, storage root and the path of `config.json`. `appd serve` exposes LAN access on a headless host, and `appd service install` runs it as a systemd service at boot.
 
 appd is not a bootloader, a CI runner, a production process manager or a terminal emulator. It runs the commands you already use, on your own machine, and never restarts an App on its own.
 
@@ -40,19 +40,34 @@ The Linux packages install the app as `appd-app` and the `appd` command as `/usr
 The `appd` command uses the same core and the same data as the app:
 
 ```sh
-appd apps                         # every App
-appd ps [app] [-a]                # running Apps; -a includes the rest
-appd status [app]                 # which Apps are running
-appd stats [app…] [--no-stream]   # CPU and memory, all running Apps by default
-appd logs <app>                   # the latest Run's output
+appd ls [app] [--json] [--stats] [--watch]   # every App and its state; --stats adds CPU/memory
+appd logs <app> [--follow|-f] [--lines|-n N] [--clear]
 appd start [app…]                 # start in the background
-appd stop [app…]                  # stop running Apps
+appd stop [app…]                  # stop Apps
 appd restart [app…]               # stop and start again
-appd up [app…]                    # run in the foreground; Ctrl-C stops everything
-appd down [app]                   # stop one App, or every App
+appd add <key> --working-directory <dir> --command <line> [--port N] [--depends-on KEY…]
+         [--manual] [--run-before LINE] [--restart-time HH:MM]
+appd edit <key> [--key NEW] [--working-directory DIR] [--command LINE]
+         [--port N|--no-port] [--depends-on KEY…|--no-dependencies]
+         [--manual|--no-manual] [--run-before LINE|--no-run-before]
+         [--restart-time HH:MM|--no-restart-time]
+appd remove <key>                 # stop it, then remove it and its logs
+appd info                         # version, storage root and config.json path
+appd serve [--bind ADDR] [--port N] --password-file <file>
+appd service install|uninstall|status [--user] [--password-file <file> ...]
 ```
 
-With no App names, `start` and `up` act on every App not excluded from Start All, while `stop`, `restart` and `down` act on every App. Apps are matched by their keys, or by letters in order: `appd up ap` finds `api`, `appd up wb` finds `web`. See [core/README.md](core/README.md#the-appd-command) for more.
+With no App names, `start` acts on every App that is not Manual, while `stop` and `restart` act on every App. Apps are matched by their keys, or by letters in order: `appd start ap` finds `api`, `appd start wb` finds `web`. `ls`, `logs`, `add`, `edit`, `remove` and `start`/`stop`/`restart` drive the same shared core as the desktop app; with no shared core running, Apps show as Stopped. There are no CLI import/export commands: `appd info` shows the one `config.json` to copy or back up. See [core/README.md](core/README.md#the-appd-command) for more.
+
+### Headless Linux hosts
+
+`appd serve` runs the shared core and the LAN server without the desktop app, so existing desktop clients can connect to a headless machine:
+
+```sh
+appd serve --bind 0.0.0.0 --port 47820 --password-file /etc/appd/lan-password
+```
+
+`appd service install` writes a systemd unit that runs `appd serve` at boot and keeps it running in the background. Without `--user` it installs a system service under `/etc/systemd/system/appd.service` (run with sudo); with `--user` it writes `~/.config/systemd/user/appd.service` and enables lingering so the service starts at boot without signing in. `service uninstall` removes it, and `service status` shows whether it is installed, active and enabled. The unit keeps the storage root (`APPD_STORAGE_ROOT`), bind address, port and password file given at install time. The password file is kept as plain text and LAN traffic is plain TCP, so only use it on a trusted local network.
 
 ## LAN access
 
@@ -63,7 +78,7 @@ One appd can drive another appd on the same local network:
 3. The app then shows the host's Apps and Ports, and edits and start/stop actions happen there.
 4. While connected, **Files** in the sidebar browses the host's folders: upload files or folders (including a `.zip` archive such as a build's `dist\cvs-server.zip`), create and delete folders or files, and choose **Extract Here** on a `.zip` to extract it into the folder that holds it. Stop Apps that use the files before replacing them; extracting replaces same-named files and leaves other files in place.
 
-The server address and password are kept in the `settings` block of the connecting computer's `config.json`. Passwords are stored in plain text, like Secrets in the configuration, and LAN traffic is plain TCP without encryption for now, so only use this on a trusted local network. Windows may ask to let appd through the firewall the first time; allow **Private networks**.
+The server address and password are kept in the `settings` block of the connecting computer's `config.json`. Passwords are stored in plain text, like environment values in the configuration, and LAN traffic is plain TCP without encryption for now, so only use this on a trusted local network. Windows may ask to let appd through the firewall the first time; allow **Private networks**.
 
 ## Build from source
 
@@ -106,17 +121,17 @@ Configuration, logs and Run records live in appd's own storage, never in your pr
 
 Set `APPD_STORAGE_ROOT` to use another folder, for example to try a build without touching your data.
 
-The storage root holds one `config.json` with every App and its environment, the shared `environment`, Environment Profiles, the active Profile, and the desktop app's settings. Secret values are kept with the other variables in `config.json`; they are masked in the app but **written in plain text**, so anyone who can read your files can read them. Earlier versions kept one `projects/<PROJECT-ID>.json` per Project, a separate desktop `settings.json`, or a schema-2 `config.json`; those files are read once on the first launch and migrated into `config.json`, and the old project and settings files are left untouched.
+The storage root holds one `config.json` with every App and its environment, and the desktop app's settings. Every environment value is **written in plain text**, including keys and passwords, so anyone who can read your files can read them. Earlier versions kept one `projects/<PROJECT-ID>.json` per Project or a schema-2 or schema-3 `config.json` with Environment Profiles, Secrets and a shared environment; this version refuses those files and leaves them untouched. The desktop app still migrates its earlier `settings.json` into `config.json` when needed.
 
 ## Platform notes
 
 - **Linux tray**: the tray icon uses AppIndicator. Stock GNOME needs the AppIndicator and KStatusNotifierItem Support extension; without a tray, closing the window still leaves Apps running and launching appd again opens it.
 - **Linux AppImage**: AppImage builds rely on the system's WebKitGTK and tray libraries, as listed under Build from source.
-- **Secrets**: Secret values are stored in `config.json` in plain text on every platform in this fork; see [Data](#data).
+- **Plain-text values**: every environment value is stored in `config.json` in plain text on every platform in this fork; see [Data](#data).
 
 ## Known gaps in this fork
 
-- **WSL**: not supported. Apps run on Windows itself; a schema-2 file's WSL target is dropped when it migrates.
+- **WSL**: not supported. Apps run on Windows itself.
 - **Coding agents**: the app doesn't connect Claude Code, Cursor or Codex, and the core no longer serves an `mcp` command.
 - **Updates**: no updater, no update notices, no update feeds.
 - **macOS**: not built or supported.

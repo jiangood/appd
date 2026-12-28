@@ -238,7 +238,7 @@ impl Remote {
 
     // MARK: Library
 
-    /// Makes `snapshot` the Apps and environment the core runs. It keeps
+    /// Makes `snapshot` the Apps the core runs. It keeps
     /// them in memory only.
     pub async fn set_library(&self, snapshot: LibrarySnapshot) -> Result<(), AppdError> {
         self.call(Request::SetLibrary { snapshot }).await
@@ -265,6 +265,11 @@ impl Remote {
 
     pub fn status(&self, app_id: Id) -> AppStatus {
         self.state().statuses.get(&app_id).cloned().unwrap_or_else(|| AppStatus::never_run(app_id))
+    }
+
+    /// Every App's last known status.
+    pub fn statuses(&self) -> HashMap<Id, AppStatus> {
+        self.state().statuses.clone()
     }
 
     /// The status of every App that has run, plus a stream of every

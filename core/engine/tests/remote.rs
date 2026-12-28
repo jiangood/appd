@@ -64,13 +64,13 @@ fn reached(state: AppRunState) -> impl Fn(&AppEvent) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn runs_a_app_with_its_secret_and_streams_its_output() {
+async fn runs_a_app_with_its_environment_and_streams_its_output() {
     let setup = setup().await;
     let app = setup
         .library
         .add_app(
             NewApp::new(key("web"), "echo \"token=$TOKEN\"; sleep 30"),
-            vec![VariableInput::secret("TOKEN", "s3cret")],
+            vec![VariableInput::plain("TOKEN", "s3cret")],
             vec![],
             Origin::MainWindow,
         )

@@ -25,35 +25,30 @@ function suggestion(name: string, isRecommended: boolean, port: number | null = 
 }
 
 describe("editors", () => {
-  it("lists plain variables by name, then Secrets with their values", () => {
+  it("lists variables sorted by name", () => {
     const drafts = variableDrafts({
-      values: { MODE: "dev", API: "http://localhost", TOKEN: "s3cret" },
-      secretNames: ["TOKEN"],
+      MODE: "dev",
+      API: "http://localhost",
+      TOKEN: "s3cret",
     });
-    expect(
-      drafts.map(({ name, value, isSecret, isValueKnown }) => [name, value, isSecret, isValueKnown]),
-    ).toEqual([
-      ["API", "http://localhost", false, true],
-      ["MODE", "dev", false, true],
-      ["TOKEN", "s3cret", true, true],
+    expect(drafts.map(({ name, value }) => [name, value])).toEqual([
+      ["API", "http://localhost"],
+      ["MODE", "dev"],
+      ["TOKEN", "s3cret"],
     ]);
   });
 
-  it("keeps a Secret's value masked and drops empty rows", () => {
-    const [mode, a, b, c] = variableDrafts({ values: { MODE: "dev" }, secretNames: ["A", "B", "C"] });
+  it("drops empty rows when saving", () => {
+    const [mode] = variableDrafts({ MODE: "dev" });
     const empty = { ...mode, id: -1, name: "", value: "" };
     const edits = variableEdits([
       mode,
-      a,
-      { ...b, name: "B2" },
-      { ...c, value: "s3cret", isValueKnown: true },
+      { ...mode, id: -2, name: "TOKEN", value: "s3cret" },
       empty,
     ]);
     expect(edits).toEqual([
-      { name: "MODE", value: { kind: "plain", value: "dev" } },
-      { name: "A", value: { kind: "secret", value: "" } },
-      { name: "B2", value: { kind: "secret", value: "" } },
-      { name: "C", value: { kind: "secret", value: "s3cret" } },
+      { name: "MODE", value: "dev" },
+      { name: "TOKEN", value: "s3cret" },
     ]);
   });
 

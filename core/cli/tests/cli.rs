@@ -3,20 +3,20 @@
 //! Its Apps are shell command lines, stopped with Unix signals.
 #![cfg(unix)]
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
-use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use engine::{App, AppChanges, AppLibrary, Id, Key, NewApp, Origin};
+use engine::lan::RemoteConn;
+use engine::{AppLibrary, Id};
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 /// How long a test waits for something before failing instead of hanging.
 const PATIENCE: Duration = Duration::from_secs(20);
-
-const SWIFT_FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../engine/tests/fixtures/swift-schema-1");
 
 /// A home folder for the command, removed when dropped.
 struct Home {
@@ -45,13 +45,6 @@ impl Home {
         AppLibrary::open(&self.storage_root()).unwrap()
     }
 
-    /// An App with `key` and `command_line` added by the test.
-    fn app(&self, key: &str, command_line: &str, dependencies: Vec<Id>) -> App {
-        let mut app = NewApp::new(Key::new(key).unwrap(), command_line);
-        app.working_directory = self.path().to_string_lossy().into_owned();
-        self.library().add_app(app, vec![], dependencies, Origin::MainWindow).unwrap()
-    }
-
     fn command(&self, arguments: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_appd"));
         command
@@ -59,7 +52,9 @@ impl Home {
             .current_dir(self.path())
             .env("HOME", self.path())
             .env("XDG_DATA_HOME", self.path().join("data"))
+            .env("XDG_CONFIG_HOME", self.path().join("config"))
             .env("SHELL", "/bin/sh")
+            .env_remove("APPD_STORAGE_ROOT")
             .env_remove("NO_COLOR");
         command
     }
@@ -68,30 +63,28 @@ impl Home {
         self.command(arguments).output().unwrap()
     }
 
-    /// Starts `appd up …`, collecting its output as it comes.
-    fn up(&self, arguments: &[&str]) -> Up {
+    /// Runs `appd serve` in the background, keeping the shared core alive for
+    /// the lifecycle commands.
+    fn serve(&self) -> Serve {
+        let password_file = self.path().join("lan-password");
+        std::fs::write(&password_file, "secret\n").unwrap();
+        let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = probe.local_addr().unwrap().port();
+        drop(probe);
+        let port_text = port.to_string();
+        let password = password_file.to_string_lossy().into_owned();
         let mut child = self
-            .command(&[&["up"], arguments].concat())
+            .command(&["serve", "--bind", "127.0.0.1", "--port", &port_text, "--password-file", &password])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
         let output = Arc::new(Mutex::new(String::new()));
-        for stream in [
-            Box::new(child.stdout.take().unwrap()) as Box<dyn std::io::Read + Send>,
-            Box::new(child.stderr.take().unwrap()),
-        ] {
-            let output = output.clone();
-            std::thread::spawn(move || {
-                for line in BufReader::new(stream).lines().map_while(Result::ok) {
-                    let mut output = output.lock().unwrap();
-                    output.push_str(&line);
-                    output.push('\n');
-                }
-            });
-        }
-        Up { child, output }
+        collect_output(&mut child, output.clone());
+        let serve = Serve { child, output, port };
+        serve.wait_for_output("serving LAN clients on");
+        serve
     }
 
     /// Waits for the file an App writes when it has started, and returns
@@ -101,15 +94,42 @@ impl Home {
         wait_until(|| std::fs::read_to_string(&path).is_ok_and(|text| text.ends_with('\n')), name);
         std::fs::read_to_string(&path).unwrap().trim().parse().unwrap()
     }
+
+    fn add(&self, key: &str, command_line: &str) {
+        let working = self.path().to_string_lossy().into_owned();
+        let output = self.run(&["add", key, "--working-directory", &working, "--command", command_line]);
+        assert_eq!(output.status.code(), Some(0), "{key}: {}", stderr(&output));
+    }
+
+    fn add_long_running(&self, key: &str, pid_file: &str) -> Id {
+        self.add(key, &long_running(self, pid_file));
+        self.library().apps().into_iter().find(|app| app.key.as_str() == key).unwrap().id
+    }
 }
 
-/// A running `appd up`.
-struct Up {
+fn collect_output(child: &mut Child, output: Arc<Mutex<String>>) {
+    for stream in
+        [Box::new(child.stdout.take().unwrap()) as Box<dyn Read + Send>, Box::new(child.stderr.take().unwrap())]
+    {
+        let output = output.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                let mut output = output.lock().unwrap();
+                output.push_str(&line);
+                output.push('\n');
+            }
+        });
+    }
+}
+
+/// A running `appd serve`.
+struct Serve {
     child: Child,
     output: Arc<Mutex<String>>,
+    port: u16,
 }
 
-impl Up {
+impl Serve {
     fn output(&self) -> String {
         self.output.lock().unwrap().clone()
     }
@@ -117,24 +137,43 @@ impl Up {
     fn wait_for_output(&self, text: &str) {
         wait_until(|| self.output().contains(text), &format!("{text:?} in:\n{}", self.output()));
     }
+}
 
-    fn signal(&self, signal: i32) {
-        unsafe { libc::kill(self.child.id() as i32, signal) };
+impl Drop for Serve {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// A command started by a test, killed when dropped.
+struct Running {
+    child: Child,
+    output: Arc<Mutex<String>>,
+}
+
+impl Running {
+    fn start(home: &Home, arguments: &[&str]) -> Running {
+        let mut child =
+            home.command(arguments).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let output = Arc::new(Mutex::new(String::new()));
+        collect_output(&mut child, output.clone());
+        Running { child, output }
     }
 
-    /// Waits for the command to exit, returning its exit code and output.
-    fn wait(mut self) -> (i32, String) {
-        let (sender, receiver) = mpsc::channel();
-        let pid = self.child.id();
-        std::thread::spawn(move || sender.send(self.child.wait().unwrap()).unwrap());
-        let Ok(status) = receiver.recv_timeout(PATIENCE) else {
-            unsafe { libc::kill(pid as i32, libc::SIGKILL) };
-            panic!("`appd up` did not exit:\n{}", self.output.lock().unwrap());
-        };
-        // Let the reader threads take the last lines.
-        std::thread::sleep(Duration::from_millis(100));
-        let output = self.output.lock().unwrap().clone();
-        (status.code().unwrap_or(-1), output)
+    fn output(&self) -> String {
+        self.output.lock().unwrap().clone()
+    }
+
+    fn wait_for_output(&self, text: &str) {
+        wait_until(|| self.output().contains(text), &format!("{text:?} in:\n{}", self.output()));
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
@@ -183,7 +222,24 @@ fn long_running(home: &Home, name: &str) -> String {
     format!("echo started {name}; sleep 1000 & echo $$ > '{}'; wait", home.path().join(name).display())
 }
 
-// MARK: Usage
+fn ls_json(home: &Home) -> Vec<Value> {
+    let output = home.run(&["ls", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    serde_json::from_str(&stdout(&output)).unwrap()
+}
+
+fn state_of(home: &Home, key: &str) -> Option<String> {
+    ls_json(home)
+        .into_iter()
+        .find(|entry| entry["key"] == key)
+        .and_then(|entry| entry["state"].as_str().map(str::to_string))
+}
+
+fn wait_for_state(home: &Home, key: &str, state: &str) {
+    wait_until(|| state_of(home, key).as_deref() == Some(state), &format!("{key} to be {state}: {:?}", ls_json(home)));
+}
+
+// MARK: Usage and info
 
 #[test]
 fn without_a_command_it_prints_usage_and_fails() {
@@ -193,430 +249,192 @@ fn without_a_command_it_prints_usage_and_fails() {
 }
 
 #[test]
-fn help_lists_every_command() {
+fn help_lists_the_headless_commands_and_not_the_removed_ones() {
     let output = Home::new().run(&["--help"]);
     assert_eq!(output.status.code(), Some(0));
     for command in [
-        "apps",
-        "ps [app] [-a]",
-        "status [app]",
-        "stats [app…] [--no-stream]",
+        "ls [app] [--json] [--stats] [--watch]",
         "logs <app>",
         "start [app…]",
         "stop [app…]",
         "restart [app…]",
-        "up [app…]",
-        "down [app]",
+        "add <key>",
+        "edit <key>",
+        "remove <key>",
+        "info",
+        "serve",
+        "service install|uninstall|status",
     ] {
         assert!(stdout(&output).contains(command), "{command} in {}", stdout(&output));
+    }
+    for removed in ["  up ", "  down ", "  hold ", "  apps ", "  ps ", "  status ", "  stats "] {
+        assert!(!stdout(&output).contains(removed), "{removed} still in {}", stdout(&output));
     }
 }
 
 #[test]
-fn version_prints_the_cores_version() {
-    let output = Home::new().run(&["--version"]);
-    assert_eq!(stdout(&output), format!("appd {}\n", engine::VERSION));
+fn version_and_info_name_the_version_storage_and_config_path() {
+    let home = Home::new();
+    for arguments in [&["--version"][..], &["version"], &["info"]] {
+        let output = home.run(arguments);
+        assert_eq!(output.status.code(), Some(0), "{arguments:?}: {}", stderr(&output));
+        let text = stdout(&output);
+        assert!(text.contains(&format!("appd {}", engine::VERSION)), "{arguments:?}: {text}");
+        assert!(text.contains(&home.storage_root().display().to_string()), "{arguments:?}: {text}");
+        assert!(text.contains(&home.storage_root().join("config.json").display().to_string()), "{arguments:?}: {text}");
+    }
 }
 
 #[test]
-fn an_unknown_command_or_a_missing_argument_is_a_usage_error() {
+fn removed_commands_and_bad_arguments_are_usage_errors() {
     let home = Home::new();
     for arguments in [
-        &["bogus"][..],
-        &["status", "a", "b"],
+        &["up"][..],
+        &["down"],
+        &["apps"],
+        &["ps"],
+        &["status"],
+        &["stats"],
+        &["bogus"],
         &["logs"],
         &["logs", "a", "b"],
-        &["apps", "extra"],
-        &["down", "a", "b"],
-        &["ps", "a", "b"],
+        &["ls", "a", "b"],
+        &["info", "extra"],
+        &["serve"],
+        &["service", "bogus"],
     ] {
         let output = home.run(arguments);
-        assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}: {}", stderr(&output));
         assert!(stderr(&output).contains("appd --help"), "{arguments:?}: {}", stderr(&output));
     }
 }
 
-// MARK: apps
+// MARK: Configuration
 
 #[test]
-fn apps_lists_every_app_in_sort_order() {
+fn add_and_edit_change_the_one_config_file() {
     let home = Home::new();
-    home.app("web", "true", vec![]);
-    home.app("api", "echo api", vec![]);
+    let working = home.path().to_string_lossy().into_owned();
+    home.add("db", "sleep 100");
 
-    let output = home.run(&["apps"]);
-
+    let output = home.run(&[
+        "add",
+        "web",
+        "--working-directory",
+        &working,
+        "--command",
+        "npm run dev",
+        "--port",
+        "3000",
+        "--depends-on",
+        "db",
+        "--manual",
+        "--run-before",
+        "echo setup",
+        "--restart-time",
+        "03:00",
+    ]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    let lines: Vec<String> =
-        stdout(&output).lines().map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
-    assert_eq!(lines[0], "KEY COMMAND");
-    assert_eq!(lines[1], "web true");
-    assert_eq!(lines[2], "api echo api");
-    assert_eq!(lines.len(), 3);
-}
+    assert_eq!(stdout(&output), "Added web.\n");
+    let apps = home.library().apps();
+    let db = apps.iter().find(|app| app.key.as_str() == "db").unwrap();
+    let web = apps.iter().find(|app| app.key.as_str() == "web").unwrap();
+    assert_eq!(web.working_directory, working);
+    assert_eq!(web.command_line, "npm run dev");
+    assert_eq!(web.port, Some(3000));
+    assert!(web.manual);
+    assert_eq!(web.run_before.as_deref(), Some("echo setup"));
+    assert_eq!(web.restart_time.as_deref(), Some("03:00"));
+    assert_eq!(web.dependencies, vec![db.id]);
 
-#[test]
-fn apps_reads_the_data_the_swift_app_wrote() {
-    let home = Home::new();
-    let projects = home.storage_root().join("projects");
-    std::fs::create_dir_all(&projects).unwrap();
-    for entry in std::fs::read_dir(Path::new(SWIFT_FIXTURE).join("projects")).unwrap() {
-        let entry = entry.unwrap();
-        std::fs::copy(entry.path(), projects.join(entry.file_name())).unwrap();
-    }
-
-    let output = home.run(&["apps"]);
-
+    let output = home.run(&[
+        "edit",
+        "web",
+        "--key",
+        "site",
+        "--working-directory",
+        &working,
+        "--command",
+        "echo bye",
+        "--no-port",
+        "--no-dependencies",
+        "--no-manual",
+        "--no-run-before",
+        "--no-restart-time",
+    ]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    let listed = stdout(&output);
-    let keys: Vec<&str> = listed.lines().skip(1).filter_map(|line| line.split_whitespace().next()).collect();
-    assert_eq!(keys, ["postgres", "api", "storybook"]);
-}
+    assert_eq!(stdout(&output), "Updated site.\n");
+    let apps = home.library().apps();
+    let site = apps.iter().find(|app| app.key.as_str() == "site").unwrap();
+    assert_eq!(site.command_line, "echo bye");
+    assert_eq!(site.port, None);
+    assert!(site.dependencies.is_empty());
+    assert!(!site.manual);
+    assert_eq!(site.run_before, None);
+    assert_eq!(site.restart_time, None);
+    assert!(!apps.iter().any(|app| app.key.as_str() == "web"));
 
-#[test]
-fn apps_without_any_says_so() {
-    let output = Home::new().run(&["apps"]);
-    assert_eq!(output.status.code(), Some(0));
-    assert_eq!(stdout(&output), "");
-    assert!(stderr(&output).contains("No Apps yet"), "{}", stderr(&output));
-}
-
-#[test]
-fn apps_reports_an_unreadable_config() {
-    let home = Home::new();
-    std::fs::create_dir_all(home.storage_root()).unwrap();
-    std::fs::write(home.storage_root().join("config.json"), r#"{"schemaVersion":2,"apps":"not an array"}"#).unwrap();
-
-    let output = home.run(&["apps"]);
-
-    assert_eq!(output.status.code(), Some(0));
-    assert_eq!(stdout(&output), "");
-    assert!(stderr(&output).contains("config.json"), "{}", stderr(&output));
-}
-
-// MARK: Names
-
-#[test]
-fn names_match_by_key_or_letters_in_order() {
-    let home = Home::new();
-    home.app("acme", "true", vec![]);
-    home.app("blog", "true", vec![]);
-    for query in ["acme", "ACME", "acm"] {
-        let output = home.run(&["status", query]);
-        assert_eq!(output.status.code(), Some(0), "{query}: {}", stderr(&output));
-        let first = stdout(&output)
-            .lines()
-            .nth(1)
-            .unwrap_or_default()
-            .split_whitespace()
-            .next()
-            .unwrap_or_default()
-            .to_string();
-        assert_eq!(first, "acme", "{query}: {}", stdout(&output));
-    }
-}
-
-#[test]
-fn an_unknown_app_lists_the_apps() {
-    let home = Home::new();
-    home.app("acme", "true", vec![]);
-    home.app("blog", "true", vec![]);
-
-    let output = home.run(&["status", "zzz"]);
-
-    assert_eq!(output.status.code(), Some(1));
-    assert_eq!(stderr(&output), "No App matches “zzz”. Apps: acme, blog.\n");
-}
-
-#[test]
-fn an_ambiguous_name_lists_the_candidates() {
-    let home = Home::new();
-    home.app("shop-one", "true", vec![]);
-    home.app("shop-two", "true", vec![]);
-
-    let output = home.run(&["status", "shop"]);
-
-    assert_eq!(output.status.code(), Some(1));
-    assert_eq!(stderr(&output), "“shop” matches more than one App: shop-one, shop-two. Use its full name.\n");
-}
-
-// MARK: status
-
-#[test]
-fn status_shows_each_app_and_which_are_running() {
-    let home = Home::new();
-    let db = home.app("db", &long_running(&home, "db.pid"), vec![]);
-    home.app("web", "true", vec![db.id]);
-    let changes = AppChanges { port: Some(Some(54_321)), ..Default::default() };
-    home.library().edit_app(db.id, changes, Origin::MainWindow).unwrap();
-
-    let output = home.run(&["status"]);
-    let table: Vec<Vec<String>> = stdout(&output)
-        .lines()
-        .skip(1)
-        .map(|line| line.split("  ").filter(|c| !c.is_empty()).map(|c| c.trim().to_string()).collect())
-        .collect();
-    assert_eq!(table[0], ["APP", "STATE", "PORT", "PID", "UP"]);
-    assert_eq!(table[1], ["db", "not running", "54321"]);
-    assert_eq!(table[2], ["web", "not running"]);
-
-    let up = home.up(&["db"]);
-    let pid = home.wait_for_pid("db.pid");
-
-    let output = home.run(&["status"]);
-    let db_line = stdout(&output).lines().find(|line| line.starts_with("db")).unwrap().to_string();
-    let db_columns: Vec<&str> = db_line.split_whitespace().collect();
-    assert_eq!(&db_columns[..4], ["db", "running", "54321", &pid.to_string()], "{db_line}");
-
-    up.signal(libc::SIGINT);
-    up.wait();
-}
-
-// MARK: up
-
-#[test]
-fn up_starts_apps_in_dependency_order_and_ctrl_c_leaves_no_process_behind() {
-    let home = Home::new();
-    let order = home.path().join("order");
-    let record =
-        |name: &str| format!("echo {name} >> '{}'; {}", order.display(), long_running(&home, &format!("{name}.pid")));
-    // Added dependents first, so only the dependency order puts db first.
-    let web = home.app("web", &record("web"), vec![]);
-    let api = home.app("api", &record("api"), vec![]);
-    let db = home.app("db", &record("db"), vec![]);
-    let library = home.library();
-    for (app, dependencies) in [(&web, vec![api.id]), (&api, vec![db.id])] {
-        let changes = AppChanges { dependencies: Some(dependencies), ..Default::default() };
-        library.edit_app(app.id, changes, Origin::MainWindow).unwrap();
-    }
-
-    let up = home.up(&[]);
-    let groups: Vec<i32> = ["db.pid", "api.pid", "web.pid"].iter().map(|name| home.wait_for_pid(name)).collect();
-    up.wait_for_output("web | started web");
-    assert_eq!(std::fs::read_to_string(&order).unwrap(), "db\napi\nweb\n");
-
-    up.signal(libc::SIGINT);
-    let (code, output) = up.wait();
-
-    assert_eq!(code, 0, "{output}");
-    for group in groups {
-        assert!(!process_group_exists(group), "process group {group} survived:\n{output}");
-    }
-    assert!(output.contains("db  | started db"), "{output}");
-    assert!(output.contains("web ▸ waiting for api"), "{output}");
-    assert!(output.contains("Stopping"), "{output}");
-    // Every Run record is gone: the next session finds no Orphans.
-    let runs = home.storage_root().join("runs");
-    assert_eq!(std::fs::read_dir(&runs).map(|entries| entries.count()).unwrap_or(0), 0);
-}
-
-#[test]
-fn up_stops_everything_when_terminated_or_hung_up_too() {
-    for signal in [libc::SIGTERM, libc::SIGHUP] {
-        let home = Home::new();
-        home.app("web", &long_running(&home, "web.pid"), vec![]);
-
-        let up = home.up(&[]);
-        let group = home.wait_for_pid("web.pid");
-        up.signal(signal);
-        let (code, output) = up.wait();
-
-        assert_eq!(code, 0, "{output}");
-        assert!(!process_group_exists(group), "signal {signal}:\n{output}");
-    }
-}
-
-#[test]
-fn up_with_apps_starts_only_those_and_their_dependencies() {
-    let home = Home::new();
-    let db = home.app("db", &long_running(&home, "db.pid"), vec![]);
-    home.app("web", &long_running(&home, "web.pid"), vec![db.id]);
-    home.app("worker", &long_running(&home, "worker.pid"), vec![]);
-
-    let up = home.up(&["web"]);
-    let groups = [home.wait_for_pid("db.pid"), home.wait_for_pid("web.pid")];
-    up.signal(libc::SIGINT);
-    let (code, output) = up.wait();
-
-    assert_eq!(code, 0, "{output}");
-    assert!(!home.path().join("worker.pid").exists(), "{output}");
-    assert!(groups.iter().all(|&group| !process_group_exists(group)));
-}
-
-#[test]
-fn up_ends_by_itself_once_every_app_has_ended() {
-    let home = Home::new();
-    home.app("migrate", "echo migrated", vec![]);
-
-    let (code, output) = home.up(&[]).wait();
-
-    assert_eq!(code, 0, "{output}");
-    assert!(output.contains("migrate | migrated"), "{output}");
-    assert!(output.contains("migrate | Exited with code 0"), "{output}");
-}
-
-#[test]
-fn up_fails_when_an_app_failed() {
-    let home = Home::new();
-    home.app("broken", "echo nope >&2; exit 3", vec![]);
-    home.app("missing", "no-such-command-anywhere", vec![]);
-
-    let (code, output) = home.up(&[]).wait();
-
-    assert_eq!(code, 1, "{output}");
-    assert!(output.contains("broken  | nope"), "{output}");
-    assert!(output.contains("broken  ▸ failed: Exited with code 3"), "{output}");
-    assert!(output.contains("missing ▸ failed:"), "{output}");
-}
-
-#[test]
-fn up_refuses_apps_another_session_is_running() {
-    let home = Home::new();
-    home.app("db", &long_running(&home, "db.pid"), vec![]);
-
-    let first = home.up(&[]);
-    let group = home.wait_for_pid("db.pid");
-    let second = home.run(&["up"]);
-
-    assert_eq!(second.status.code(), Some(1));
-    assert_eq!(
-        stderr(&second),
-        format!("db is already running (pid {group}) in another appd session. Stop it there first.\n")
-    );
-    first.signal(libc::SIGINT);
-    first.wait();
-    assert!(!process_group_exists(group));
-}
-
-#[test]
-fn up_with_an_unknown_app_lists_the_apps() {
-    let home = Home::new();
-    home.app("db", "true", vec![]);
-    home.app("web", "true", vec![]);
-
-    let output = home.run(&["up", "zzz"]);
-
-    assert_eq!(output.status.code(), Some(1));
-    assert_eq!(stderr(&output), "No App matches “zzz”. Apps: db, web.\n");
-}
-
-// MARK: logs
-
-#[test]
-fn logs_print_the_latest_run_of_an_app() {
-    let home = Home::new();
-    home.app("db", "echo db one; sleep 0.3; echo db two", vec![]);
-    home.app("web", "sleep 0.15; echo web one", vec![]);
-    let (code, output) = home.up(&[]).wait();
-    assert_eq!(code, 0, "{output}");
-
-    let output = home.run(&["logs", "db"]);
+    // The notification reached a running shared core.
+    let serve = home.serve();
+    let output = home.run(&["edit", "site", "--command", "echo again"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    let printed = stdout(&output);
-    let lines: Vec<&str> = printed.lines().filter(|line| !line.contains("Exited")).collect();
-    assert_eq!(lines, ["db one", "db two"]);
-
-    let output = home.run(&["logs", "web"]);
-    assert_eq!(stdout(&output), "web one\nExited with code 0\n");
-}
-
-#[test]
-fn logs_of_an_app_that_never_ran_say_so() {
-    let home = Home::new();
-    home.app("web", "true", vec![]);
-
-    let output = home.run(&["logs", "web"]);
-
-    assert_eq!(output.status.code(), Some(0));
-    assert_eq!(stdout(&output), "");
-    assert_eq!(stderr(&output), "No logs yet for web.\n");
-}
-
-#[test]
-fn logs_leave_out_colours_when_not_writing_to_a_terminal() {
-    let home = Home::new();
-    home.app("web", r"printf '\033[31mred\033[0m\n'", vec![]);
-    home.up(&[]).wait();
-
-    let output = home.run(&["logs", "web"]);
-
-    assert_eq!(stdout(&output).lines().next(), Some("red"));
-}
-
-// MARK: ps and stats
-
-#[test]
-fn ps_lists_running_apps_and_all_apps_with_a_flag() {
-    let home = Home::new();
-    home.app("web", &long_running(&home, "web.pid"), vec![]);
-    home.app("db", "true", vec![]);
-
-    let output = home.run(&["ps"]);
+    let output = home.run(&["ls", "site", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    let lines: Vec<&str> = stdout(&output).lines().collect();
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(lines[0].starts_with("APP"), "{lines:?}");
+    drop(serve);
+}
 
+#[test]
+fn add_and_edit_reject_invalid_input_in_the_cores_words() {
+    let home = Home::new();
+    let working = home.path().to_string_lossy().into_owned();
+    home.add("db", "sleep 100");
+
+    let duplicate = home.run(&["add", "db", "--working-directory", &working, "--command", "true"]);
+    assert_eq!(duplicate.status.code(), Some(1));
+    assert!(stderr(&duplicate).contains("already uses the key"), "{}", stderr(&duplicate));
+
+    let missing_dependency =
+        home.run(&["add", "web", "--working-directory", &working, "--command", "true", "--depends-on", "gone"]);
+    assert_eq!(missing_dependency.status.code(), Some(1));
+    assert!(stderr(&missing_dependency).contains("no app has that key"), "{}", stderr(&missing_dependency));
+
+    let bad_port = home.run(&["add", "web", "--working-directory", &working, "--command", "true", "--port", "0"]);
+    assert_eq!(bad_port.status.code(), Some(1));
+    assert!(stderr(&bad_port).contains("not a valid port"), "{}", stderr(&bad_port));
+
+    let nothing = home.run(&["edit", "db"]);
+    assert_eq!(nothing.status.code(), Some(1));
+    assert!(stderr(&nothing).contains("Nothing to change"), "{}", stderr(&nothing));
+}
+
+#[test]
+fn remove_stops_the_app_then_deletes_its_configuration_and_logs() {
+    let home = Home::new();
+    let serve = home.serve();
+    let app_id = home.add_long_running("web", "web.pid");
+    let logs = home.storage_root().join("logs").join(app_id.to_string());
     let started = home.run(&["start", "web"]);
     assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
     let group = home.wait_for_pid("web.pid");
+    wait_until(|| logs.is_dir(), "the App's logs directory");
 
-    let output = home.run(&["ps"]);
-    let listed = stdout(&output);
-    assert!(listed.lines().any(|line| line.starts_with("web")), "{listed}");
-    assert!(!listed.lines().any(|line| line.starts_with("db")), "{listed}");
-
-    let output = home.run(&["ps", "-a"]);
-    let listed = stdout(&output);
-    assert!(listed.contains("running"), "{listed}");
-    assert!(listed.contains("not running"), "{listed}");
-
-    let output = home.run(&["ps", "db", "-a"]);
-    let listed = stdout(&output);
-    assert!(listed.lines().any(|line| line.starts_with("db") && line.contains("not running")), "{listed}");
-    assert!(!listed.lines().any(|line| line.starts_with("web")), "{listed}");
-
-    let stopped = home.run(&["stop", "web"]);
-    assert_eq!(stopped.status.code(), Some(0), "{}", stderr(&stopped));
-    assert!(!process_group_exists(group));
+    let removed = home.run(&["remove", "web"]);
+    assert_eq!(removed.status.code(), Some(0), "{}", stderr(&removed));
+    assert_eq!(stdout(&removed), "Removed web.\n");
+    wait_until(|| !process_group_exists(group), "the removed App's process group");
+    assert!(!home.library().apps().iter().any(|app| app.key.as_str() == "web"));
+    assert!(!logs.exists());
+    drop(serve);
 }
 
-#[test]
-fn stats_prints_cpu_and_memory_of_running_apps() {
-    let home = Home::new();
-    home.app("web", &long_running(&home, "web.pid"), vec![]);
-
-    let none = home.run(&["stats", "--no-stream"]);
-    assert_eq!(none.status.code(), Some(0));
-    assert!(stderr(&none).contains("No running Apps."), "{}", stderr(&none));
-
-    let started = home.run(&["start", "web"]);
-    assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
-    let group = home.wait_for_pid("web.pid");
-
-    let output = home.run(&["stats", "--no-stream", "web"]);
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    let listed = stdout(&output);
-    let lines: Vec<&str> = listed.lines().collect();
-    assert!(lines[0].starts_with("APP") && lines[0].contains("CPU %") && lines[0].contains("MEM USAGE"), "{listed}");
-    let row: Vec<&str> = lines[1].split_whitespace().collect();
-    assert_eq!(row[0], "web", "{listed}");
-    assert!(row[1].ends_with('%'), "{listed}");
-    let group_text = group.to_string();
-    assert!(row.contains(&group_text.as_str()), "{listed}");
-
-    let stopped = home.run(&["stop", "web"]);
-    assert_eq!(stopped.status.code(), Some(0), "{}", stderr(&stopped));
-    assert!(!process_group_exists(group));
-}
-
-// MARK: start, stop, restart, down
+// MARK: Lifecycle and status
 
 #[test]
-fn start_stop_restart_and_down_manage_apps_in_the_background() {
+fn start_stop_and_restart_drive_the_shared_core() {
     let home = Home::new();
-    home.app("web", &long_running(&home, "web.pid"), vec![]);
-    home.app("api", &long_running(&home, "api.pid"), vec![]);
+    let serve = home.serve();
+    home.add_long_running("web", "web.pid");
+    home.add_long_running("api", "api.pid");
 
     let started = home.run(&["start", "web"]);
     assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
@@ -650,66 +468,271 @@ fn start_stop_restart_and_down_manage_apps_in_the_background() {
     wait_until(|| !process_group_exists(second), "the stopped web process group");
     assert!(process_group_exists(api));
 
-    let down = home.run(&["down", "api"]);
-    assert_eq!(down.status.code(), Some(0), "{}", stderr(&down));
+    let stopped_all = home.run(&["stop"]);
+    assert_eq!(stopped_all.status.code(), Some(0), "{}", stderr(&stopped_all));
     wait_until(|| !process_group_exists(api), "the stopped api process group");
+    drop(serve);
 }
 
 #[test]
-fn start_stop_restart_and_down_without_names_act_on_every_app() {
+fn start_keeps_an_app_running_without_another_client() {
     let home = Home::new();
-    home.app("web", &long_running(&home, "web.pid"), vec![]);
-    home.app("api", &long_running(&home, "api.pid"), vec![]);
+    home.add_long_running("web", "web.pid");
 
-    let started = home.run(&["start"]);
+    let started = home.run(&["start", "web"]);
     assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
-    let first_web = home.wait_for_pid("web.pid");
-    let first_api = home.wait_for_pid("api.pid");
+    let group = home.wait_for_pid("web.pid");
+    wait_for_state(&home, "web", "running");
+    assert!(process_group_exists(group));
 
-    let restarted = home.run(&["restart"]);
-    assert_eq!(restarted.status.code(), Some(0), "{}", stderr(&restarted));
-    wait_until(
-        || {
-            ["web.pid", "api.pid"].iter().all(|name| {
-                std::fs::read_to_string(home.path().join(name)).is_ok_and(|text| {
-                    text.trim()
-                        .parse::<i32>()
-                        .is_ok_and(|pid| pid != first_web && pid != first_api && text.ends_with('\n'))
-                })
-            })
-        },
-        "the restarted apps",
-    );
-    let second_web: i32 = std::fs::read_to_string(home.path().join("web.pid")).unwrap().trim().parse().unwrap();
-    let second_api: i32 = std::fs::read_to_string(home.path().join("api.pid")).unwrap().trim().parse().unwrap();
-    wait_until(|| !process_group_exists(first_web) && !process_group_exists(first_api), "the old process groups");
-    assert!(process_group_exists(second_web));
-    assert!(process_group_exists(second_api));
-
-    let stopped = home.run(&["stop"]);
+    let stopped = home.run(&["stop", "web"]);
     assert_eq!(stopped.status.code(), Some(0), "{}", stderr(&stopped));
-    wait_until(|| !process_group_exists(second_web) && !process_group_exists(second_api), "the stopped process groups");
-
-    let started = home.run(&["start"]);
-    assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
-    let web = home.wait_for_pid("web.pid");
-    let api = home.wait_for_pid("api.pid");
-
-    let down = home.run(&["down"]);
-    assert_eq!(down.status.code(), Some(0), "{}", stderr(&down));
-    wait_until(|| !process_group_exists(web) && !process_group_exists(api), "the stopped process groups");
+    wait_until(|| !process_group_exists(group), "the stopped web process group");
 }
 
 #[test]
-fn a_background_start_that_fails_to_launch_says_why() {
+fn a_start_that_cannot_launch_says_why() {
     let home = Home::new();
-    let broken = home.app("broken", "echo hi", vec![]);
+    let _serve = home.serve();
+    home.add("broken", "echo hi");
     let missing = home.path().join("missing").to_string_lossy().into_owned();
-    let changes = AppChanges { working_directory: Some(missing), ..Default::default() };
-    home.library().edit_app(broken.id, changes, Origin::MainWindow).unwrap();
+    let output = home.run(&["edit", "broken", "--working-directory", &missing]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
 
     let output = home.run(&["start", "broken"]);
-
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert!(stderr(&output).to_lowercase().contains("working directory"), "{}", stderr(&output));
+}
+
+#[test]
+fn ls_shows_states_pids_ports_and_stats() {
+    let home = Home::new();
+    let serve = home.serve();
+    let db = home.add_long_running("db", "db.pid");
+    let output = home.run(&["edit", "db", "--port", "54321"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    home.add("once", "echo done");
+    home.add("broken", "echo nope; exit 3");
+
+    let output = home.run(&["ls"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let first = stdout(&output);
+    let header = first.lines().next().unwrap();
+    for column in ["APP", "STATE", "PORT", "PID", "UPTIME"] {
+        assert!(header.contains(column), "{header}");
+    }
+    assert!(first.contains("db") && first.contains("stopped"), "{first}");
+
+    let started = home.run(&["start", "once"]);
+    assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
+    wait_for_state(&home, "once", "exited");
+
+    let failed = home.run(&["start", "broken"]);
+    assert_eq!(failed.status.code(), Some(0), "{}", stderr(&failed));
+    wait_for_state(&home, "broken", "failed");
+
+    let started = home.run(&["start", "db"]);
+    assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
+    let group = home.wait_for_pid("db.pid");
+    wait_for_state(&home, "db", "running");
+
+    let output = home.run(&["ls", "db"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let text = stdout(&output);
+    let row: Vec<&str> = text.lines().nth(1).unwrap().split_whitespace().collect();
+    assert_eq!(&row[..4], ["db", "running", "54321", &group.to_string()], "{text}");
+
+    let json = ls_json(&home);
+    let once = json.iter().find(|entry| entry["key"] == "once").unwrap();
+    assert_eq!(once["state"], "exited");
+    let broken = json.iter().find(|entry| entry["key"] == "broken").unwrap();
+    assert_eq!(broken["state"], "failed");
+    assert!(broken["detail"].as_str().unwrap_or_default().contains("Exited with code 3"), "{broken}");
+    let db_entry = json.iter().find(|entry| entry["key"] == "db").unwrap();
+    assert_eq!(db_entry["state"], "running");
+    assert_eq!(db_entry["port"], 54321);
+    assert_eq!(db_entry["pid"], group);
+
+    let output = home.run(&["ls", "db", "--json", "--stats"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let stats: Vec<Value> = serde_json::from_str(&stdout(&output)).unwrap();
+    let stats = stats[0]["stats"].as_object().expect("stats are sampled");
+    assert!(stats["memoryBytes"].as_u64().unwrap() > 0);
+    assert!(stats["processCount"].as_u64().unwrap() >= 1);
+
+    let output = home.run(&["ls", "db", "--stats"]);
+    let header = stdout(&output);
+    let header = header.lines().next().unwrap();
+    for column in ["CPU %", "MEM", "PIDS"] {
+        assert!(header.contains(column), "{header}");
+    }
+
+    let watch = Running::start(&home, &["ls", "--watch", "--json", "db"]);
+    watch.wait_for_output("\"key\":\"db\"");
+    drop(watch);
+
+    let stopped = home.run(&["stop", "db"]);
+    assert_eq!(stopped.status.code(), Some(0), "{}", stderr(&stopped));
+    wait_until(|| !process_group_exists(group), "the stopped db process group");
+    wait_for_state(&home, "db", "stopped");
+    let _ = db;
+    drop(serve);
+}
+
+// MARK: Logs
+
+#[test]
+fn logs_tail_clear_and_follow() {
+    let home = Home::new();
+    let serve = home.serve();
+    home.add("web", "echo one; sleep 0.2; echo two");
+    let started = home.run(&["start", "web"]);
+    assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
+    wait_for_state(&home, "web", "exited");
+
+    let output = home.run(&["logs", "web"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let printed = stdout(&output);
+    assert!(printed.contains("one"), "{printed}");
+    assert!(printed.contains("two"), "{printed}");
+
+    let output = home.run(&["logs", "web", "--lines", "2"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let printed = stdout(&output);
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+
+    let cleared = home.run(&["logs", "web", "--clear"]);
+    assert_eq!(cleared.status.code(), Some(0), "{}", stderr(&cleared));
+    assert_eq!(stdout(&cleared), "");
+
+    let output = home.run(&["logs", "never"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("No App matches"), "{}", stderr(&output));
+
+    home.add("follow", "echo hello-follow; sleep 1000");
+    let started = home.run(&["start", "follow"]);
+    assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
+    let follow = Running::start(&home, &["logs", "follow", "--follow"]);
+    follow.wait_for_output("hello-follow");
+    drop(follow);
+    let stopped = home.run(&["stop", "follow"]);
+    assert_eq!(stopped.status.code(), Some(0), "{}", stderr(&stopped));
+    drop(serve);
+}
+
+// MARK: Headless LAN server
+
+#[test]
+fn serve_accepts_desktop_lan_commands_and_reports_desktop_only_ones() {
+    let home = Home::new();
+    let serve = home.serve();
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let wrong = runtime.block_on(RemoteConn::connect("127.0.0.1", serve.port, "wrong"));
+    assert!(wrong.is_err());
+
+    let conn = runtime
+        .block_on(RemoteConn::connect("127.0.0.1", serve.port, "secret"))
+        .expect("sign in with the password file");
+    let working = home.path().to_string_lossy().into_owned();
+    let command = long_running(&home, "lan.pid");
+    let app: Value = runtime
+        .block_on(conn.call(
+            "add_app",
+            json!({
+                "app": {
+                    "key": "lanapp",
+                    "workingDirectory": working.clone(),
+                    "commandLine": command.clone(),
+                    "port": "",
+                    "variables": [],
+                    "dependencies": [],
+                    "manual": false,
+                    "runBefore": "",
+                    "restartTime": "",
+                }
+            }),
+        ))
+        .expect("add_app over LAN");
+    let app_id: Id = serde_json::from_value(app["id"].clone()).unwrap();
+    assert!(home.library().apps().iter().any(|candidate| candidate.id == app_id));
+
+    let snapshot: Value = runtime.block_on(conn.call("subscribe", json!({}))).expect("subscribe over LAN");
+    assert!(snapshot["apps"].as_array().unwrap().iter().any(|app| app["key"] == "lanapp"), "{snapshot}");
+    assert!(snapshot.get("environment").is_none(), "{snapshot}");
+    assert!(snapshot["statuses"].is_array(), "{snapshot}");
+
+    let edited: Value = runtime
+        .block_on(conn.call(
+            "edit_app",
+            json!({
+                "app_id": app_id,
+                "app": {
+                    "key": "lanapp",
+                    "workingDirectory": working.clone(),
+                    "commandLine": command.clone(),
+                    "port": "",
+                    "variables": [],
+                    "dependencies": [],
+                    "manual": false,
+                    "runBefore": "",
+                    "restartTime": "",
+                }
+            }),
+        ))
+        .expect("edit_app over LAN");
+    assert!(edited.is_null(), "{edited}");
+
+    let stats: Value = runtime
+        .block_on(conn.call("start_app", json!({ "app_id": app_id, "port": null })))
+        .expect("start_app over LAN");
+    assert!(stats.is_null());
+    let group = home.wait_for_pid("lan.pid");
+    let stats: Value = runtime
+        .block_on(conn.call("run_stats", json!({ "app_id": app_id, "previous": null })))
+        .expect("run_stats over LAN");
+    assert!(stats["memoryBytes"].as_u64().unwrap() > 0, "{stats}");
+
+    let (stream, mut batches) = runtime
+        .block_on(conn.open_log::<Value, Value>(json!({ "kind": "apps", "appIds": [app_id] })))
+        .expect("open_log over LAN");
+    let batch = runtime
+        .block_on(async { tokio::time::timeout(PATIENCE, batches.recv()).await })
+        .expect("a log batch in time")
+        .expect("a log batch");
+    assert!(batch["lines"].is_array(), "{batch}");
+    conn.close_log_stream(stream);
+
+    runtime.block_on(conn.call::<Value>("stop_app", json!({ "app_id": app_id }))).expect("stop_app over LAN");
+    wait_until(|| !process_group_exists(group), "the LAN-stopped process group");
+
+    let unsupported = runtime.block_on(conn.call::<Value>("fs_places", json!({})));
+    let error = unsupported.expect_err("desktop-only commands are refused");
+    assert!(error.message.contains("headless"), "{}", error.message);
+    drop(serve);
+}
+
+#[test]
+fn serve_needs_a_readable_nonempty_password_file() {
+    let home = Home::new();
+    let missing = home.path().join("missing-password");
+    let output = home.run(&["serve", "--bind", "127.0.0.1", "--password-file", &missing.to_string_lossy()]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("password file"), "{}", stderr(&output));
+    let empty = home.path().join("empty-password");
+    std::fs::write(&empty, "\n").unwrap();
+    let output = home.run(&["serve", "--bind", "127.0.0.1", "--password-file", &empty.to_string_lossy()]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("empty"), "{}", stderr(&output));
+}
+
+// MARK: Service
+
+#[cfg(target_os = "linux")]
+#[test]
+fn service_status_reports_a_missing_user_unit() {
+    let home = Home::new();
+    let output = home.run(&["service", "status", "--user"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(stdout(&output).contains("not installed"), "{}", stdout(&output));
 }

@@ -1,4 +1,4 @@
-//! The appd Configuration: Apps, environment and Environment Profiles.
+//! The appd Configuration: Apps and their environments.
 //!
 //! Fields are public to read. Values are created and changed only through
 //! [`AppLibrary`](crate::AppLibrary), which validates them, so every App a
@@ -25,7 +25,7 @@ pub(crate) fn default_working_directory() -> String {
 /// The command line is run through the user's login shell, so there is no
 /// separate arguments field.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[non_exhaustive]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct App {
@@ -36,7 +36,7 @@ pub struct App {
     /// Absolute path of the directory the command runs in.
     pub working_directory: String,
     pub command_line: String,
-    /// Every variable, plain and Secret.
+    /// Variables for this App.
     pub environment: Environment,
     /// The Apps this one needs before it can start.
     #[serde(default)]
@@ -117,76 +117,26 @@ impl NewApp {
     }
 }
 
-/// One layer of a Run's environment (the shared environment, an App, or an
-/// Environment Profile): every value, and the names of the Secrets among
-/// them, which are masked in the app.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-pub struct Environment {
-    pub values: BTreeMap<String, String>,
-    /// Sorted.
-    pub secret_names: Vec<String>,
-}
-
-impl Environment {
-    pub fn is_empty(&self) -> bool {
-        self.values.is_empty() && self.secret_names.is_empty()
-    }
-
-    /// Every variable name, plain and Secret, sorted.
-    pub fn names(&self) -> Vec<String> {
-        let mut names: Vec<String> = self.values.keys().cloned().chain(self.secret_names.iter().cloned()).collect();
-        names.sort();
-        names
-    }
-}
+/// An App's environment: variable names mapped to text values.
+pub type Environment = BTreeMap<String, String>;
 
 /// One variable as set from an editor.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VariableInput {
     pub name: String,
-    pub value: VariableValue,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", content = "value", rename_all = "camelCase", rename_all_fields = "camelCase")]
-pub enum VariableValue {
-    Plain(String),
-    Secret(String),
+    pub value: String,
 }
 
 impl VariableInput {
     pub fn plain(name: impl Into<String>, value: impl Into<String>) -> VariableInput {
-        VariableInput { name: name.into(), value: VariableValue::Plain(value.into()) }
+        VariableInput { name: name.into(), value: value.into() }
     }
 
-    pub fn secret(name: impl Into<String>, value: impl Into<String>) -> VariableInput {
-        VariableInput { name: name.into(), value: VariableValue::Secret(value.into()) }
-    }
-
-    /// Plain variables, sorted by name.
+    /// Variables sorted by name.
     pub fn plain_all<K: Into<String>, V: Into<String>>(values: impl IntoIterator<Item = (K, V)>) -> Vec<VariableInput> {
         let mut inputs: Vec<VariableInput> = values.into_iter().map(|(k, v)| VariableInput::plain(k, v)).collect();
         inputs.sort_by(|a, b| a.name.cmp(&b.name));
         inputs
-    }
-}
-
-/// A named set of environment variables (e.g. Development, Testing) applying
-/// to every App; at most one is active at a time.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-pub struct EnvironmentProfile {
-    pub id: Id,
-    pub name: String,
-    pub environment: Environment,
-}
-
-impl EnvironmentProfile {
-    pub(crate) fn new(id: Id, name: String, environment: Environment) -> EnvironmentProfile {
-        EnvironmentProfile { id, name, environment }
     }
 }
 
@@ -229,8 +179,8 @@ mod tests {
     }
 
     #[test]
-    fn reads_apps_saved_before_dependencies_existed() {
-        let json = r#"{"id":"6F9A2C1E-0000-4000-8000-000000000001","name":"Web","key":"web","workingDirectory":"/tmp","commandLine":"pnpm dev","environment":{"values":{},"secretNames":[]}}"#;
+    fn reads_apps_without_optional_fields() {
+        let json = r#"{"id":"6F9A2C1E-0000-4000-8000-000000000001","key":"web","workingDirectory":"/tmp","commandLine":"pnpm dev","environment":{}}"#;
         let app: Result<App, _> = serde_json::from_str(json);
         let app = app.unwrap();
         assert!(app.dependencies.is_empty());
@@ -242,7 +192,7 @@ mod tests {
 
     #[test]
     fn reads_the_earlier_manual_name() {
-        let json = r#"{"id":"6F9A2C1E-0000-4000-8000-000000000001","key":"web","workingDirectory":"/tmp","commandLine":"pnpm dev","environment":{"values":{},"secretNames":[]},"isExcludedFromStartAll":true}"#;
+        let json = r#"{"id":"6F9A2C1E-0000-4000-8000-000000000001","key":"web","workingDirectory":"/tmp","commandLine":"pnpm dev","environment":{},"isExcludedFromStartAll":true}"#;
         let app: App = serde_json::from_str(json).unwrap();
         assert!(app.manual);
         assert_eq!(serde_json::to_value(&app).unwrap().get("manual"), Some(&serde_json::json!(true)));

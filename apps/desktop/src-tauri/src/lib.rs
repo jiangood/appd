@@ -128,8 +128,6 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             editors::app_relations,
             editors::scan_folder,
             editors::merge_suggestions,
-            editors::save_environment,
-            editors::set_active_profile,
             editors::export_config,
             editors::import_config,
             dialogs::choose_folder,

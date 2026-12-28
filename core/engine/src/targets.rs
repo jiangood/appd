@@ -4,9 +4,8 @@
 //! `connect`. A client reaches both the same way.
 //!
 //! The client keeps the one `AppLibrary`. The connected core is sent the
-//! Apps and environment whenever they change and before every start, Secret
-//! values included. The statuses and events are merged, so a client
-//! observes them as it would one `AppManager`.
+//! Apps whenever they change and before every start. The statuses and events
+//! are merged, so a client observes them as it would one `AppManager`.
 //!
 //! When another client of the shared core says it saved the configuration
 //! (`announce_library_saved`), the library reads it again from disk, so its
@@ -464,7 +463,7 @@ impl Inner {
         });
     }
 
-    /// Sends the core the Apps and the shared environment.
+    /// Sends the core the library snapshot.
     async fn send_library(&self, remote: &Remote) -> Result<(), AppdError> {
         let _sending = self.slot.sending.lock().await;
         let snapshot = self.library.snapshot();

@@ -37,7 +37,6 @@ export type Sheet =
   | { kind: "addApp" }
   | { kind: "editApp"; appId: Id }
   | { kind: "detectApps" }
-  | { kind: "environment" }
   /** Another appd on the local network. */
   | { kind: "addServer" }
   /** A folder path typed for a remote server's editors. */

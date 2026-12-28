@@ -2,7 +2,7 @@ import { type CSSProperties, useId, useState } from "react";
 import { openFolder, restart, start, startAll, stop, stopAll } from "../actions";
 import type { App, Folder, StatusView } from "../bindings";
 import { type CoreView, appStatus } from "../core";
-import { exportConfig, importConfig, requestRemoveApp, setActiveProfile } from "../editors";
+import { exportConfig, importConfig, requestRemoveApp } from "../editors";
 import { SHORTCUTS, shortcutLabel } from "../keyboard";
 import type { AppSelection } from "../selection";
 import {
@@ -18,7 +18,7 @@ import {
 import { showSheet } from "../ui";
 import { AppDots } from "./AppDots";
 import { EmptyState } from "./EmptyState";
-import { GaugeIcon, LayersIcon, PlayIcon, PlusIcon, StopIcon, TerminalIcon } from "./Icons";
+import { GaugeIcon, PlayIcon, PlusIcon, StopIcon, TerminalIcon } from "./Icons";
 import { Menu, type MenuItem, useContextMenu } from "./Menu";
 import { ShortcutBadge } from "./ShortcutBadge";
 import { StateGlyph } from "./StateGlyph";
@@ -110,11 +110,10 @@ export function AppsColumn({ view, selection, onSelect }: Props) {
   );
 }
 
-/** The Apps toolbar actions: Start All, Stop All, Stats, Environment, Add. */
+/** The Apps toolbar actions: Start All, Stop All, Stats and More. */
 export function AppsActions({ view }: { view: CoreView }) {
   const anyStoppable = view.apps.some((app) => isStoppable(appStatus(view, app.id).state));
   const [showsStats, setShowsStats] = useState(false);
-  const active = view.profiles.find((profile) => profile.id === view.activeProfileID);
   return (
     <>
       <button
@@ -149,33 +148,10 @@ export function AppsActions({ view }: { view: CoreView }) {
         {showsStats && <AppsStats view={view} onClose={() => setShowsStats(false)} />}
       </span>
       <Menu
-        label="Environment profile"
-        button={{
-          className: "button",
-          content: (
-            <>
-              <LayersIcon size={12} />
-              {active?.name ?? "No Profile"}
-            </>
-          ),
-        }}
-        items={[
-          { label: "No Profile", isChecked: !active, onSelect: () => void setActiveProfile(null) },
-          ...view.profiles.map((profile) => ({
-            label: profile.name,
-            isChecked: profile.id === active?.id,
-            onSelect: () => void setActiveProfile(profile.id),
-          })),
-          "separator",
-          { label: "Edit Environment…", onSelect: () => showSheet({ kind: "environment" }) },
-        ]}
-      />
-      <Menu
         label="More actions"
         items={[
           { label: "Add App…", onSelect: () => showSheet({ kind: "addApp" }) },
           { label: "Detect from Folder…", onSelect: () => showSheet({ kind: "detectApps" }) },
-          { label: "Edit Environment…", onSelect: () => showSheet({ kind: "environment" }) },
           "separator",
           { label: "Export Configuration…", onSelect: () => void exportConfig() },
           { label: "Import Configuration…", onSelect: () => void importConfig() },

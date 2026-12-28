@@ -80,13 +80,6 @@ export function paletteItems(
     run: () => showSheet({ kind: "detectApps" }),
   });
   items.push({
-    id: "environment",
-    title: "Edit Environment…",
-    icon: { kind: "symbol", name: "terminal" },
-    keywords: "variables secrets profiles",
-    run: () => showSheet({ kind: "environment" }),
-  });
-  items.push({
     id: "export-config",
     title: "Export Configuration…",
     icon: { kind: "symbol", name: "app" },

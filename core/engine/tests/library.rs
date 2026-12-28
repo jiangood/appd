@@ -19,7 +19,7 @@ fn opens_empty_with_no_config_and_persists_apps_in_config_json() {
 
     let json: serde_json::Value =
         serde_json::from_slice(&std::fs::read(fixture.path().join("config.json")).unwrap()).unwrap();
-    assert_eq!(json["schemaVersion"], 3);
+    assert_eq!(json["schemaVersion"], 4);
     assert_eq!(json["apps"][0]["key"], "web");
     assert!(json.get("projects").is_none());
 }
@@ -32,7 +32,7 @@ fn saves_and_reloads_apps_with_environment() {
         .add_app(web("  pnpm dev\n"), VariableInput::plain_all([("PORT", "3000")]), vec![], Origin::MainWindow)
         .unwrap();
     assert_eq!(app.command_line, "pnpm dev");
-    assert_eq!(app.environment.values.get("PORT").map(String::as_str), Some("3000"));
+    assert_eq!(app.environment.get("PORT").map(String::as_str), Some("3000"));
     assert_eq!(fixture.library().apps(), library.apps());
 }
 
@@ -68,7 +68,7 @@ fn edits_and_removes_apps() {
         )
         .unwrap();
     assert_eq!(edited.command_line, "pnpm dev --host");
-    assert_eq!(edited.environment.values.get("MODE").map(String::as_str), Some("dev"));
+    assert_eq!(edited.environment.get("MODE").map(String::as_str), Some("dev"));
     assert_eq!(edited.port, Some(3000));
 
     library.remove_app(app.id, Origin::MainWindow).unwrap();
@@ -118,7 +118,7 @@ fn mirror_takes_snapshots_and_announces_changes() {
     assert_eq!(mirror.apps().as_slice(), std::slice::from_ref(&one));
     let mut renamed = one.clone();
     renamed.key = key("renamed");
-    let snapshot = LibrarySnapshot { apps: vec![renamed], ..library.snapshot() };
+    let snapshot = LibrarySnapshot { apps: vec![renamed] };
     mirror.replace_library(snapshot, Origin::MainWindow);
     assert_eq!(mirror.apps()[0].key, key("renamed"));
 }
@@ -164,14 +164,26 @@ fn settings_in_config_json_are_kept_when_apps_change() {
 }
 
 #[test]
-fn saving_the_environment_reloads_it() {
+fn saving_an_apps_environment_reloads_it() {
     let fixture = Fixture::new();
     let library = fixture.library();
-    library.edit_environment(vec![VariableInput::plain("MODE", "dev")], Origin::MainWindow).unwrap();
-    let profile =
-        library.add_profile("Testing", vec![VariableInput::plain("MODE", "test")], Origin::MainWindow).unwrap();
-    library.set_active_profile(Some(profile.id), Origin::MainWindow).unwrap();
+    let app = library.add_app(web("pnpm dev"), vec![], vec![], Origin::MainWindow).unwrap();
+    library
+        .edit_app(
+            app.id,
+            AppChanges { variables: Some(vec![VariableInput::plain("MODE", "dev")]), ..Default::default() },
+            Origin::MainWindow,
+        )
+        .unwrap();
     let reloaded = fixture.library();
-    assert_eq!(reloaded.environment().values.get("MODE").map(String::as_str), Some("dev"));
-    assert_eq!(reloaded.active_profile().unwrap().name, "Testing");
+    assert_eq!(reloaded.app(app.id).unwrap().environment.get("MODE").map(String::as_str), Some("dev"));
+}
+
+#[test]
+fn refuses_configs_from_older_schema_versions() {
+    let fixture = Fixture::new();
+    let path = fixture.path().join("config.json");
+    std::fs::write(&path, r#"{"schemaVersion":3,"apps":[],"environment":{},"profiles":[]}"#).unwrap();
+    assert!(matches!(AppLibrary::open(fixture.path()), Err(AppdError::LegacySchemaVersion { version: 3, .. })));
+    assert!(path.exists());
 }

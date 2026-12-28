@@ -35,6 +35,15 @@ pub struct Orphan {
     pub(crate) start_time: ProcessStartTime,
 }
 
+/// The pid recorded for a Run, e.g. for a CLI status view. `None` until the
+/// Run is recorded or once its record has been removed.
+pub fn run_pid(storage_root: &Path, run_id: Id) -> Option<i32> {
+    let path = storage_root.join("runs").join(format!("{run_id}.json"));
+    let data = fs::read(path).ok()?;
+    let record: Record = serde_json::from_slice(&data).ok()?;
+    Some(record.pid)
+}
+
 impl Orphan {
     /// What the Orphans alert lists, e.g. "My SaaS › API".
     pub fn description(&self, apps: &[App]) -> String {

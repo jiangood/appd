@@ -4,7 +4,6 @@ import { type CoreView, findApp } from "../core";
 import { closeSheet, type Sheet, useUi } from "../ui";
 import { AddServerForm } from "./AddServerForm";
 import { AppForm } from "./AppForm";
-import { EnvironmentForm } from "./EnvironmentForm";
 import { NewFolderForm } from "./NewFolderForm";
 import { RemotePathForm } from "./RemotePathForm";
 import { DetectAppsForm } from "./SuggestionReview";
@@ -36,8 +35,6 @@ function sheetContent(sheet: Sheet, view: CoreView, onSelectApp: Props["onSelect
     }
     case "detectApps":
       return <DetectAppsForm existingApps={view.apps} onAdded={onSelectApp} />;
-    case "environment":
-      return <EnvironmentForm view={view} />;
     case "addServer":
       return <AddServerForm />;
     case "remotePath":

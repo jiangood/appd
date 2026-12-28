@@ -45,11 +45,9 @@ The code, the UI and the docs use the same words. Use these, and avoid the alter
 |---|---|---|
 | **App** | One independently manageable long-running command: a working directory, a command line, an environment and an optional Port. Never inherently "a Node app". | service, process, task, job, script |
 | **Key** | The short, stable slug of an App (`my-saas`, `api`): lowercase letters and digits in groups separated by single hyphens, at most 64 characters. Unique app-wide. The **name** is the free-form label in a Suggestion before it gets a Key. | slug, id |
-| **Configuration** | Everything appd remembers: Apps, shared environment variables, Environment Profiles and the desktop settings in one `config.json` in appd's storage, never in your project folders. | config file, manifest, Project Configuration |
+| **Configuration** | Everything appd remembers: Apps, their environments and the desktop settings in one `config.json` in appd's storage, never in your project folders. | config file, manifest, Project Configuration |
 | **Dependency** | An App that must be Running, or have Exited, before another starts. | requirement, prerequisite |
-| **Environment** | One layer of variables: the shared environment, an App's environment or an Environment Profile's, each stored as `values` and `secretNames`. | variables, env vars (as a layer name) |
-| **Environment Profile** | A named Environment (Development, Testing) for every App; at most one is active. | env, mode, stage |
-| **Secret** | A variable masked in the app; its value is kept with the other variables in `config.json`, in plain text. Any variable on any layer can be one. | credential |
+| **Environment** | An App's variables in `config.json`: a plain map of variable names to text values. | variables, env vars (as a layer name) |
 | **Port** | The one TCP port an App is expected to listen on. It decides when the App is Running and where its URL points. Other ports it opens are not its Port. | listening port |
 | **Suggestion** | An App proposed by scanning a folder, applied only once the user checks it. | detected app |
 | **Run** | One execution of an App, launch until its whole process tree has ended. An App has at most one active Run. | process, session, instance |
@@ -75,7 +73,7 @@ These are product rules, not implementation details. A change that breaks one ne
 
 **Running a command**
 - A command line is one string. On Windows it runs as `cmd.exe /s /c "<command line>"` in a kill-on-close Job Object, with the user's environment read fresh from the registry at every start. On Linux it runs as `$SHELL -l -c "<command line>"` in a new session and process group, so the user's login profile applies. There is no arguments field and no per-language runner.
-- A Run's environment, later layers winning: the user environment as a new sign-in would see it (on Windows; elsewhere the login shell's environment) → shared `environment` → App `environment` → the active Environment Profile's `environment` → `PORT`. Plus `FORCE_COLOR=1`, `CLICOLOR_FORCE=1`, `PYTHONUNBUFFERED=1`, because output goes through pipes.
+- A Run's environment, later layers winning: the user environment as a new sign-in would see it (on Windows; elsewhere the login shell's environment) → the App's `environment` → `PORT`. Plus `FORCE_COLOR=1`, `CLICOLOR_FORCE=1`, `PYTHONUNBUFFERED=1`, because output goes through pipes.
 - stdout and stderr are separate pipes, not a PTY. Lines over 64 KB arrive in pieces cut at a UTF-8 boundary; invalid UTF-8 shows as U+FFFD.
 
 **States**
@@ -98,9 +96,9 @@ These are product rules, not implementation details. A change that breaks one ne
 - Listeners are scanned on demand and polled about every 2 s only while a view shows them. appd refuses to stop itself, launchd jobs and Windows services or session 0 processes.
 
 **Configuration**
-- Configuration lives in one `config.json` in appd's storage root, holding Apps, shared `environment`, Environment Profiles, the active Profile and the desktop `settings` block. Changes are written atomically under a lock, and apply on the next start. A running App whose launch configuration changed shows "Restart to apply". Nothing restarts on its own.
-- A damaged `config.json` is moved aside as `config.json.unreadable`, reported at launch and never loaded or overwritten; a file from a newer schema version is refused and left in place.
-- Secret values are kept with the other variables in `config.json`, in plain text; only the app's masking sets them apart. Starting a Run reads nothing from elsewhere.
+- Configuration lives in one `config.json` in appd's storage root, holding the Apps, each with its `environment`, and the desktop `settings` block. Changes are written atomically under a lock, and apply on the next start. A running App whose launch configuration changed shows "Restart to apply". Nothing restarts on its own.
+- A damaged `config.json` is moved aside as `config.json.unreadable`, reported at launch and never loaded or overwritten. A file from an older or newer schema version is refused and left in place; schema 4 is the only version read.
+- Environment values are kept in `config.json` in plain text. Starting a Run reads nothing from elsewhere.
 - Removing an App stops it first and deletes its logs. Your project folders are never touched.
 - Export Configuration writes the whole `config.json`; Import Configuration validates the file, stops running Apps, replaces the whole configuration including `settings`, and reloads. There is no merge or clash review.
 
@@ -121,7 +119,7 @@ These are product rules, not implementation details. A change that breaks one ne
 - Detectors (Node, Python, Cargo) are small and independent and return plain command lines. Every Suggestion is reviewed: likely ones checked, the rest folded away, each editable before anything is saved.
 
 **Data**
-- One `config.json` (schema version 3) is the source of truth; logs and Run records sit beside it in the storage root. A schema-2 `config.json` and earlier storage (`projects/<PROJECT-ID>.json` and the desktop `settings.json`) are read once and migrated into `config.json`; old project and settings files are left untouched. WSL targets are not supported and are dropped in migration.
+- One `config.json` (schema version 4) is the source of truth; logs and Run records sit beside it in the storage root. Older storage (`projects/<PROJECT-ID>.json` and schema-2 or schema-3 `config.json`) is refused with an error and left untouched. The desktop app still migrates its earlier `settings.json` into `config.json`. WSL targets are not supported.
 
 ## Architecture
 
@@ -143,7 +141,7 @@ All state, process management, logs and persistence live in the core, which neve
 - **snapshots plus events**: clients read the current state and subscribe to a stream of changes, taken together so nothing falls between them;
 - **every state-changing call takes an `Origin`**;
 - **failures are `AppdError`**, a typed enum, never strings; `message()` is the user-facing text;
-- **identity**: Apps have a UUID and a Key; Environment Profiles have a UUID and a name. Internal references (Dependencies, log files) use UUIDs; Keys are for people and the CLI.
+- **identity**: Apps have a UUID and a Key. Internal references (Dependencies, log files) use UUIDs; Keys are for people and the CLI.
 
 | Piece | Job |
 |---|---|
@@ -156,12 +154,12 @@ All state, process management, logs and persistence live in the core, which neve
 | `remote::shared` | The shared core: the `remote` protocol on a Unix socket in the storage root on Linux, or a named pipe named after it on Windows, started by its first client, one per storage root. Decides which Runs a disconnecting client takes with it. |
 | `listener` | Finds Listeners (`GetExtendedTcpTable`, `/proc`, libproc) and attributes them to Runs. |
 | `AppScanner` + detectors | Reads a folder and returns Suggestions. |
-| `storage` | Reads, validates, atomically writes `config.json`, imports and exports it, and migrates earlier storage. |
+| `storage` | Reads, validates, atomically writes `config.json`, imports and exports it, and refuses outdated schemas. |
 | `platform` | What differs per OS, behind small traits: launching and stopping, Listener scans, process start times and usage, storage paths. |
 
 **The desktop bridge.** `apps/desktop/src-tauri/` exposes typed commands and events; `src/bindings.ts` is generated from them and the core's types (its `specta` feature) by `cargo test` in `src-tauri/`. The UI receives a snapshot, then diffs; log lines arrive in batches at most once per frame.
 
-**The app.** `AppModel` in the Rust shell owns the core and turns UI actions into core calls; views read it and never own processes or Runs. The window shows one Apps column and a log pane, with Ports (and remote Files) in the sidebar; Environment and settings are sheets/dialogs. Every action has a command-palette entry and a shortcut; Ctrl+/ shows them all.
+**The app.** `AppModel` in the Rust shell owns the core and turns UI actions into core calls; views read it and never own processes or Runs. The window shows one Apps column and a log pane, with Ports (and remote Files) in the sidebar; App editing and settings are sheets/dialogs. Every action has a command-palette entry and a shortcut; Ctrl+/ shows them all.
 
 ## Platforms
 
@@ -177,7 +175,7 @@ All state, process management, logs and persistence live in the core, which neve
 | Shared core | named pipe `\\.\pipe\appd-<hash>`, DACL for the user only | Unix socket `appd.sock` in the storage root, mode 0600 |
 | CLI location | `appd.exe` beside `appd-app.exe` | `/usr/bin/appd` in `.deb` and `.rpm`; inside the AppImage |
 
-The `config.json` schema and the legacy-storage migration must never change incompatibly: existing users' data depends on them. `core/engine/tests/swift_compatibility.rs` checks files written by earlier versions.
+The `config.json` schema is versioned; files from earlier versions are refused and left in place rather than migrated. `core/engine/tests/swift_compatibility.rs` checks that files written by earlier versions are refused untouched.
 
 The macOS code paths remain so the core builds and its unit tests run there; macOS is not a shipped app.
 
@@ -193,7 +191,7 @@ The hard-to-reverse choices, and why. Changing one is an issue and a discussion 
 - **Configuration stored by appd, not in user project folders.** Writing into users' repos is a surprising side effect. One `config.json` in appd's storage is the source of truth; Export/Import Configuration is the explicit bridge.
 - **Pipes, not a PTY.** Keeping stderr distinct matters for failures. The colour hints make up for the missing terminal.
 - **`$PORT`.** It is the existing convention, needs no parser and works the same from any client. A start never rewrites the configuration.
-- **Run stats sampled on request.** Nothing is sampled unless a stats popover is open (every 1.5 s), or `appd stats` asks for a sample. The tree includes descendants that left the session. Memory is each platform's honest number.
+- **Run stats sampled on request.** Nothing is sampled unless a stats popover is open (every 1.5 s), or `appd ls --stats` asks for a sample. The tree includes descendants that left the session. Memory is each platform's honest number.
 - **One release channel: GitHub Releases.** The Windows NSIS installer and the Linux `.deb`, `.rpm` and AppImage (each bundling the `appd` command) are built from a tag and attached to the release. No updater, no Homebrew, no npm package, no website: fewer moving parts and nothing to keep in step across channels.
 - **One `appd` command, one app binary.** The desktop binary is `appd-app` so the bundled command can be `appd` in `/usr/bin` on Linux and beside `appd-app.exe` on Windows. The CLI is a sidecar built from `core/cli` and stamped with the release version through `APPD_VERSION`.
 - **Not sandboxed.** Sandboxes can't run arbitrary host commands or manage process trees and Job Objects.

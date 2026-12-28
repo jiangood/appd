@@ -1,9 +1,9 @@
-//! Global variables, Environment Profiles and Secrets in the library.
+//! App environment variables in the library.
 
 mod common;
 
 use common::{Fixture, key};
-use engine::{App, AppChanges, AppLibrary, AppdError, Environment, Id, NewApp, Origin, ProfileChanges, VariableInput};
+use engine::{App, AppChanges, AppLibrary, AppdError, NewApp, Origin, VariableInput};
 
 struct Setup {
     fixture: Fixture,
@@ -31,80 +31,42 @@ impl Setup {
 }
 
 #[test]
-fn profiles_have_unique_names_and_removing_the_active_one_leaves_none_active() {
+fn variables_are_saved_in_config_json_as_plain_name_value_maps() {
     let setup = Setup::new();
-    let library = &setup.library;
-    let development = library.add_profile("Development", vec![], Origin::MainWindow).unwrap();
-    let testing = library.add_profile("Testing", vec![], Origin::MainWindow).unwrap();
-    assert_eq!(
-        library.edit_profile(
-            testing.id,
-            ProfileChanges { name: Some("Development".into()), ..Default::default() },
-            Origin::MainWindow
-        ),
-        Err(AppdError::DuplicateProfileName("Development".into()))
-    );
-    let missing = Id::new();
-    assert_eq!(library.set_active_profile(Some(missing), Origin::MainWindow), Err(AppdError::ProfileNotFound(missing)));
-    library.set_active_profile(Some(development.id), Origin::MainWindow).unwrap();
-    assert_eq!(library.active_profile().unwrap().name, "Development");
-    library.remove_profile(development.id, Origin::MainWindow).unwrap();
-    let reloaded = setup.fixture.library();
-    assert_eq!(reloaded.active_profile(), None);
-    assert_eq!(reloaded.profiles().iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Testing"]);
-}
-
-#[test]
-fn an_older_config_without_profiles_loads_with_none() {
-    let fixture = Fixture::new();
-    std::fs::write(fixture.path().join("config.json"), r#"{"schemaVersion":2,"apps":[]}"#).unwrap();
-    let library = fixture.library();
-    assert_eq!(library.environment(), Environment::default());
-    assert!(library.profiles().is_empty());
-    assert!(library.active_profile().is_none());
-}
-
-#[test]
-fn a_secrets_value_is_kept_with_the_other_variables_of_its_layer() {
-    let setup = Setup::new();
-    let app = setup.app(vec![VariableInput::secret("TOKEN", "s3cr3t-value"), VariableInput::plain("DEBUG", "1")]);
+    let app = setup.app(vec![VariableInput::plain("TOKEN", "s3cr3t-value"), VariableInput::plain("DEBUG", "1")]);
     let json = std::fs::read_to_string(setup.fixture.path().join("config.json")).unwrap();
-    assert!(json.contains("s3cr3t-value"));
-    assert_eq!(app.environment.values.get("TOKEN").map(String::as_str), Some("s3cr3t-value"));
-    assert_eq!(app.environment.secret_names, ["TOKEN"]);
-
-    let plain = setup
-        .edit_variables(&app, vec![VariableInput::plain("TOKEN", "visible"), VariableInput::plain("DEBUG", "1")])
-        .unwrap();
-    assert!(plain.environment.secret_names.is_empty());
-    assert_eq!(plain.environment.values.get("TOKEN").map(String::as_str), Some("visible"));
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(value["schemaVersion"], 4);
+    assert_eq!(value["apps"][0]["environment"]["TOKEN"], "s3cr3t-value");
+    assert_eq!(value["apps"][0]["environment"]["DEBUG"], "1");
+    assert!(value["apps"][0]["environment"].get("values").is_none());
+    assert!(value["apps"][0]["environment"].get("secretNames").is_none());
+    assert!(value.get("environment").is_none());
+    assert_eq!(app.environment.get("TOKEN").map(String::as_str), Some("s3cr3t-value"));
 }
 
 #[test]
-fn a_secret_can_be_renamed_or_take_the_name_another_had() {
+fn a_variable_can_be_renamed_or_take_the_name_another_had() {
     let setup = Setup::new();
-    let app = setup.app(vec![VariableInput::secret("TOKEN", "old")]);
+    let app = setup.app(vec![VariableInput::plain("TOKEN", "old")]);
     let renamed = setup
-        .edit_variables(&app, vec![VariableInput::secret("OLD_TOKEN", "old"), VariableInput::secret("TOKEN", "new")])
+        .edit_variables(&app, vec![VariableInput::plain("OLD_TOKEN", "old"), VariableInput::plain("TOKEN", "new")])
         .unwrap();
-    assert_eq!(renamed.environment.values.get("OLD_TOKEN").map(String::as_str), Some("old"));
-    assert_eq!(renamed.environment.values.get("TOKEN").map(String::as_str), Some("new"));
-    assert_eq!(renamed.environment.secret_names, ["OLD_TOKEN", "TOKEN"]);
+    assert_eq!(renamed.environment.get("OLD_TOKEN").map(String::as_str), Some("old"));
+    assert_eq!(renamed.environment.get("TOKEN").map(String::as_str), Some("new"));
+    assert_eq!(renamed.environment.len(), 2);
 }
 
 #[test]
-fn variable_names_are_validated_on_every_layer() {
+fn variable_names_are_validated() {
     let setup = Setup::new();
+    let app = setup.app(vec![]);
     assert_eq!(
-        setup.library.edit_environment(vec![VariableInput::secret("MY-VAR", "x")], Origin::MainWindow),
+        setup.edit_variables(&app, vec![VariableInput::plain("MY-VAR", "x")]),
         Err(AppdError::InvalidEnvironmentVariableName("MY-VAR".into()))
     );
     assert_eq!(
-        setup.library.add_profile(
-            "P",
-            vec![VariableInput::plain("A", "1"), VariableInput::secret("A", "2")],
-            Origin::MainWindow
-        ),
+        setup.edit_variables(&app, vec![VariableInput::plain("A", "1"), VariableInput::plain("A", "2")]),
         Err(AppdError::DuplicateVariableName("A".into()))
     );
 }

@@ -1,41 +1,33 @@
 //! LAN access between two appd apps.
 //!
 //! The host turns on Settings › Remote › Allow LAN access and sets a
-//! password. This module serves plain TCP on [`LAN_PORT`]. A client stores a
-//! server's address and password locally and sends every command the UI
-//! makes over that connection, so the remote app behaves like a window of
-//! the host's app. Traffic is not encrypted yet; use it only on a trusted
-//! local network.
+//! password. The engine's LAN module serves plain TCP on [`LAN_PORT`]; this
+//! module answers the desktop window's commands and keeps the GUI-specific
+//! ones. A client stores a server's address and password locally and sends
+//! every command the UI makes over that connection, so the remote app behaves
+//! like a window of the host's app. Traffic is not encrypted yet; use it only
+//! on a trusted local network.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
+use engine::lan::{self, Host, HostFuture, LanError, RemoteConn, ServerMessage};
 use engine::{AppdError, Id, Listener, RunStats};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
-use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::AppState;
-use crate::bridge::{CommandError, CommandResult, CoreEvent};
+use crate::bridge::{CommandError, CommandResult};
 use crate::desktop::{Folder, FolderApp};
-use crate::editors::{AppEdit, ProfileEdit, SuggestionEdit, VariableEdit};
-use crate::logs::{LogBatch, LogSource};
-use crate::settings::{ServerConfig, Settings};
+use crate::editors::{AppEdit, SuggestionEdit};
+use crate::logs::LogSource;
+use crate::settings::Settings;
 
-/// The TCP port every appd listens on when LAN access is on.
-pub const LAN_PORT: u16 = 47820;
-
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const AUTH_TIMEOUT: Duration = Duration::from_secs(5);
-const LOST_MESSAGE: &str =
-    "The connection to the server was lost. Check that it is still running and that LAN access is on there.";
+pub use engine::lan::LAN_PORT;
 
 // MARK: Host side
 
@@ -44,7 +36,6 @@ pub struct LanRuntime {
     password: Option<String>,
     shutdown: Option<oneshot::Sender<()>>,
     task: Option<tauri::async_runtime::JoinHandle<()>>,
-    connections: Arc<Mutex<Vec<tauri::async_runtime::JoinHandle<()>>>>,
 }
 
 /// Starts or stops serving LAN access to match `settings`.
@@ -58,9 +49,6 @@ pub fn apply(app: &AppHandle, settings: &Settings) {
     if let Some(shutdown) = runtime.shutdown.take() {
         let _ = shutdown.send(());
     }
-    for connection in runtime.connections.lock().unwrap_or_else(|p| p.into_inner()).drain(..) {
-        connection.abort();
-    }
     if let Some(task) = runtime.task.take() {
         task.abort();
     }
@@ -71,10 +59,16 @@ pub fn apply(app: &AppHandle, settings: &Settings) {
     let password = settings.lan_password.clone();
     let (shutdown, receiver) = oneshot::channel();
     let app = app.clone();
-    let connections = Arc::new(Mutex::new(Vec::new()));
-    runtime.connections = connections.clone();
     let task = tauri::async_runtime::spawn(async move {
-        serve(app, password, receiver, connections).await;
+        let host: Arc<dyn Host> = Arc::new(DesktopHost::new(app));
+        let bind = SocketAddr::from(([0, 0, 0, 0], LAN_PORT));
+        let result = lan::serve(bind, password, host, 20, async move {
+            let _ = receiver.await;
+        })
+        .await;
+        if let Err(error) = result {
+            eprintln!("appd: couldn't listen for LAN access on port {LAN_PORT}: {error}");
+        }
     });
     runtime.password = Some(settings.lan_password.clone());
     runtime.shutdown = Some(shutdown);
@@ -100,292 +94,178 @@ fn local_ipv4() -> Option<Ipv4Addr> {
     None
 }
 
-fn password_matches(expected: &str, given: &str) -> bool {
-    let a = expected.as_bytes();
-    let b = given.as_bytes();
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+fn lan_error(error: CommandError) -> LanError {
+    LanError { error: error.error, message: error.message }
 }
 
-async fn serve(
+impl From<LanError> for CommandError {
+    fn from(error: LanError) -> CommandError {
+        CommandError { error: error.error, message: error.message }
+    }
+}
+
+fn command_error(error: LanError) -> CommandError {
+    CommandError { error: error.error, message: error.message }
+}
+
+struct DesktopHost {
     app: AppHandle,
-    password: String,
-    mut shutdown: oneshot::Receiver<()>,
-    connections: Arc<Mutex<Vec<tauri::async_runtime::JoinHandle<()>>>>,
-) {
-    // A restarted listener may be releasing the port for a moment.
-    let mut listener = None;
-    for _ in 0..20 {
-        match TcpListener::bind(("0.0.0.0", LAN_PORT)).await {
-            Ok(bound) => {
-                listener = Some(bound);
-                break;
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-            Err(error) => {
-                eprintln!("appd: couldn't listen for LAN access on port {LAN_PORT}: {error}");
-                return;
-            }
+    subscribed: Mutex<HashSet<u64>>,
+    background: Mutex<HashMap<u64, Vec<tauri::async_runtime::JoinHandle<()>>>>,
+    log_streams: Mutex<HashMap<u64, HashMap<u64, tauri::async_runtime::JoinHandle<()>>>>,
+}
+
+impl DesktopHost {
+    fn new(app: AppHandle) -> DesktopHost {
+        DesktopHost {
+            app,
+            subscribed: Mutex::new(HashSet::new()),
+            background: Mutex::new(HashMap::new()),
+            log_streams: Mutex::new(HashMap::new()),
         }
     }
-    let Some(listener) = listener else {
-        eprintln!("appd: couldn't listen for LAN access on port {LAN_PORT}");
-        return;
-    };
-    let next_connection = AtomicU64::new(1);
-    loop {
-        tokio::select! {
-            _ = &mut shutdown => break,
-            accepted = listener.accept() => {
-                match accepted {
-                    Ok((stream, _)) => {
-                        let app = app.clone();
-                        let password = password.clone();
-                        let connection_id = next_connection.fetch_add(1, Ordering::Relaxed);
-                        let task = tauri::async_runtime::spawn(async move {
-                            handle_connection(app, stream, password, connection_id).await;
-                        });
-                        connections.lock().unwrap_or_else(|p| p.into_inner()).push(task);
-                    }
-                    Err(error) => {
-                        eprintln!("appd: a LAN connection failed: {error}");
-                        tokio::time::sleep(Duration::from_millis(100)).await;
-                    }
-                }
-            }
-        }
-    }
-    for connection in connections.lock().unwrap_or_else(|p| p.into_inner()).drain(..) {
-        connection.abort();
-    }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-enum ClientMessage {
-    Auth { password: String },
-    Call { id: u64, command: String, args: Value },
-    CloseLog { stream: u64 },
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-enum ServerMessage {
-    Auth { ok: bool, message: Option<String> },
-    Reply { id: u64, result: RemoteResult },
-    Event { event: CoreEvent },
-    Log { stream: u64, batch: LogBatch },
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "camelCase")]
-enum RemoteResult {
-    Ok { data: Value },
-    Error { error: AppdError, message: String },
-}
-
-async fn send_line<W: AsyncWrite + Unpin>(write: &mut W, message: &ServerMessage) -> Result<(), ()> {
-    let mut line = serde_json::to_string(message).map_err(|_| ())?;
-    line.push('\n');
-    write.write_all(line.as_bytes()).await.map_err(|_| ())?;
-    write.flush().await.map_err(|_| ())
-}
-
-async fn handle_connection(app: AppHandle, stream: TcpStream, password: String, connection_id: u64) {
-    let _ = stream.set_nodelay(true);
-    let (read, mut write) = stream.into_split();
-    let mut lines = BufReader::new(read).lines();
-    let first = match tokio::time::timeout(AUTH_TIMEOUT, lines.next_line()).await {
-        Ok(Ok(Some(line))) => line,
-        _ => return,
-    };
-    let message: ClientMessage = match serde_json::from_str(&first) {
-        Ok(message) => message,
-        Err(_) => {
-            let _ =
-                send_line(&mut write, &ServerMessage::Auth { ok: false, message: Some("Malformed greeting.".into()) })
-                    .await;
-            return;
-        }
-    };
-    let ClientMessage::Auth { password: given } = message else {
-        let _ = send_line(&mut write, &ServerMessage::Auth { ok: false, message: Some("Sign in first.".into()) }).await;
-        return;
-    };
-    if !password_matches(&password, &given) {
-        tokio::time::sleep(Duration::from_millis(250)).await;
-        let _ =
-            send_line(&mut write, &ServerMessage::Auth { ok: false, message: Some("Wrong password.".into()) }).await;
-        return;
-    }
-    if send_line(&mut write, &ServerMessage::Auth { ok: true, message: None }).await.is_err() {
-        return;
+impl Host for DesktopHost {
+    fn call(&self, connection_id: u64, command: String, args: Value) -> HostFuture<'_, Result<Value, LanError>> {
+        Box::pin(async move { handle_call(&self.app, connection_id, &command, args).await })
     }
 
-    let (output, mut outgoing) = mpsc::unbounded_channel::<ServerMessage>();
-    let writer = tauri::async_runtime::spawn(async move {
-        while let Some(message) = outgoing.recv().await {
-            let Ok(mut line) = serde_json::to_string(&message) else { continue };
-            line.push('\n');
-            if write.write_all(line.as_bytes()).await.is_err() || write.flush().await.is_err() {
-                break;
-            }
-        }
-    });
-
-    let background: Arc<Mutex<Vec<tauri::async_runtime::JoinHandle<()>>>> = Arc::new(Mutex::new(Vec::new()));
-    let log_streams: Arc<Mutex<HashMap<u64, tauri::async_runtime::JoinHandle<()>>>> =
-        Arc::new(Mutex::new(HashMap::new()));
-    let mut subscribed = false;
-
-    while let Ok(Some(line)) = lines.next_line().await {
-        let Ok(message) = serde_json::from_str::<ClientMessage>(&line) else { continue };
-        match message {
-            ClientMessage::Auth { .. } => {}
-            ClientMessage::CloseLog { stream } => {
-                if let Some(task) = log_streams.lock().unwrap_or_else(|p| p.into_inner()).remove(&stream) {
-                    task.abort();
-                }
-            }
-            ClientMessage::Call { id, command, args } => {
-                if command == "subscribe" {
-                    let state = app.state::<AppState>();
-                    let snapshot = match state.core() {
-                        Ok(core) => {
-                            if subscribed {
-                                crate::bridge::snapshot(core)
-                            } else {
-                                subscribed = true;
-                                let send = output.clone();
-                                let (snapshot, task) = crate::bridge::subscribe_task(core, move |event| {
-                                    send.send(ServerMessage::Event { event }).is_ok()
-                                });
-                                background.lock().unwrap_or_else(|p| p.into_inner()).push(task);
-                                snapshot
-                            }
-                        }
-                        Err(error) => {
-                            let _ = output.send(ServerMessage::Reply {
-                                id,
-                                result: RemoteResult::Error { error: error.clone(), message: error.message() },
-                            });
-                            continue;
-                        }
-                    };
-                    let _ = output.send(ServerMessage::Reply { id, result: to_remote(Ok(snapshot)) });
-                    continue;
-                }
-                if command == "open_log" {
-                    let result = open_log_stream(&app, &output, &log_streams, args).await;
-                    let _ = output.send(ServerMessage::Reply { id, result });
-                    continue;
-                }
-                let app = app.clone();
-                let output = output.clone();
-                tauri::async_runtime::spawn(async move {
-                    let result = handle_call(&app, connection_id, &command, args).await;
-                    let _ = output.send(ServerMessage::Reply { id, result });
+    fn subscribe(
+        &self,
+        connection_id: u64,
+        output: mpsc::UnboundedSender<ServerMessage>,
+    ) -> HostFuture<'_, Result<Value, LanError>> {
+        Box::pin(async move {
+            let state = self.app.state::<AppState>();
+            let core = state.core().map_err(LanError::from)?;
+            let mut subscribed = self.subscribed.lock().unwrap_or_else(|p| p.into_inner());
+            let snapshot = if subscribed.insert(connection_id) {
+                let (snapshot, task) = crate::bridge::subscribe_task(core, move |event| {
+                    let event = serde_json::to_value(&event).unwrap_or(Value::Null);
+                    output.send(ServerMessage::Event { event }).is_ok()
                 });
-            }
-        }
+                self.background.lock().unwrap_or_else(|p| p.into_inner()).entry(connection_id).or_default().push(task);
+                snapshot
+            } else {
+                crate::bridge::snapshot(core)
+            };
+            drop(subscribed);
+            serde_json::to_value(snapshot).map_err(|error| {
+                LanError::new(
+                    AppdError::RemoteUnavailable(error.to_string()),
+                    format!("The server couldn’t send its answer: {error}."),
+                )
+            })
+        })
     }
 
-    for task in background.lock().unwrap_or_else(|p| p.into_inner()).drain(..) {
-        task.abort();
-    }
-    for (_, task) in log_streams.lock().unwrap_or_else(|p| p.into_inner()).drain() {
-        task.abort();
-    }
-    let state = app.state::<AppState>();
-    crate::files::drop_connection(&state.files, connection_id).await;
-    drop(output);
-    drop(writer);
-}
-
-async fn open_log_stream(
-    app: &AppHandle,
-    output: &mpsc::UnboundedSender<ServerMessage>,
-    log_streams: &Arc<Mutex<HashMap<u64, tauri::async_runtime::JoinHandle<()>>>>,
-    args: Value,
-) -> RemoteResult {
-    let args: OpenLogArgs = match parse(args) {
-        Ok(args) => args,
-        Err(error) => return error,
-    };
-    let state = app.state::<AppState>();
-    let core = match state.core() {
-        Ok(core) => core,
-        Err(error) => return error_result(CommandError::from(error)),
-    };
-    match crate::logs::remote_lines(core, args.source).await {
-        Ok((buffered, receiver)) => {
-            let stream = args.stream;
-            let output = (*output).clone();
+    fn open_log(
+        &self,
+        connection_id: u64,
+        stream: u64,
+        output: mpsc::UnboundedSender<ServerMessage>,
+        args: Value,
+    ) -> HostFuture<'_, Result<Value, LanError>> {
+        Box::pin(async move {
+            let args: OpenLogArgs = parse(args)?;
+            let state = self.app.state::<AppState>();
+            let core = state.core().map_err(LanError::from)?;
+            let (buffered, receiver) = crate::logs::remote_lines(core, args.source).await.map_err(lan_error)?;
             let task = tauri::async_runtime::spawn(async move {
                 crate::logs::remote_batches(buffered, receiver, move |batch| {
+                    let batch = serde_json::to_value(&batch).unwrap_or(Value::Null);
                     output.send(ServerMessage::Log { stream, batch }).is_ok()
                 })
                 .await;
             });
-            if let Some(previous) = log_streams.lock().unwrap_or_else(|p| p.into_inner()).insert(stream, task) {
+            if let Some(previous) = self
+                .log_streams
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .entry(connection_id)
+                .or_default()
+                .insert(stream, task)
+            {
                 previous.abort();
             }
-            to_remote(Ok(()))
+            Ok(Value::Null)
+        })
+    }
+
+    fn close_log(&self, connection_id: u64, stream: u64) {
+        if let Some(task) = self
+            .log_streams
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get_mut(&connection_id)
+            .and_then(|streams| streams.remove(&stream))
+        {
+            task.abort();
         }
-        Err(error) => error_result(error),
+    }
+
+    fn connection_closed(&self, connection_id: u64) -> HostFuture<'_, ()> {
+        Box::pin(async move {
+            self.subscribed.lock().unwrap_or_else(|p| p.into_inner()).remove(&connection_id);
+            for task in
+                self.background.lock().unwrap_or_else(|p| p.into_inner()).remove(&connection_id).unwrap_or_default()
+            {
+                task.abort();
+            }
+            for (_, task) in
+                self.log_streams.lock().unwrap_or_else(|p| p.into_inner()).remove(&connection_id).unwrap_or_default()
+            {
+                task.abort();
+            }
+            let state = self.app.state::<AppState>();
+            crate::files::drop_connection(&state.files, connection_id).await;
+        })
     }
 }
 
 #[derive(Deserialize)]
 struct OpenLogArgs {
-    stream: u64,
     source: LogSource,
 }
 
 // MARK: Host commands
 
-fn parse<T: DeserializeOwned>(args: Value) -> Result<T, RemoteResult> {
-    serde_json::from_value(args).map_err(|error| RemoteResult::Error {
-        error: AppdError::RemoteUnavailable("malformed request".into()),
-        message: format!("The request couldn’t be read: {error}."),
+fn parse<T: DeserializeOwned>(args: Value) -> Result<T, LanError> {
+    serde_json::from_value(args).map_err(|error| {
+        LanError::new(
+            AppdError::RemoteUnavailable("malformed request".into()),
+            format!("The request couldn’t be read: {error}."),
+        )
     })
 }
 
-fn error_result(error: CommandError) -> RemoteResult {
-    RemoteResult::Error { error: error.error, message: error.message }
-}
-
-fn to_remote<T: Serialize>(result: CommandResult<T>) -> RemoteResult {
+fn to_remote<T: Serialize>(result: CommandResult<T>) -> Result<Value, LanError> {
     match result {
-        Ok(data) => match serde_json::to_value(data) {
-            Ok(data) => RemoteResult::Ok { data },
-            Err(error) => RemoteResult::Error {
-                error: AppdError::RemoteUnavailable(error.to_string()),
-                message: format!("The server couldn’t send its answer: {error}."),
-            },
-        },
-        Err(error) => error_result(error),
+        Ok(data) => serde_json::to_value(data).map_err(|error| {
+            LanError::new(
+                AppdError::RemoteUnavailable(error.to_string()),
+                format!("The server couldn’t send its answer: {error}."),
+            )
+        }),
+        Err(error) => Err(lan_error(error)),
     }
 }
 
-async fn handle_call(app: &AppHandle, connection_id: u64, command: &str, args: Value) -> RemoteResult {
+async fn handle_call(app: &AppHandle, connection_id: u64, command: &str, args: Value) -> Result<Value, LanError> {
     let state = app.state::<AppState>();
     match command {
         "start_app" => {
             let a: AppStartArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::apps::start_app(state, a.app_id, a.port).await)
         }
         "stop_app" => {
             let a: AppIdArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             let result = crate::apps::stop_app(state, a.app_id).await;
             to_remote(result)
@@ -393,14 +273,14 @@ async fn handle_call(app: &AppHandle, connection_id: u64, command: &str, args: V
         "restart_app" => {
             let a: AppIdArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::apps::restart_app(state, a.app_id).await)
         }
         "stop_holder_and_start" => {
             let a: StopHolderArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::apps::stop_holder_and_start(state, a.app_id, a.holder).await)
         }
@@ -409,7 +289,7 @@ async fn handle_call(app: &AppHandle, connection_id: u64, command: &str, args: V
         "run_stats" => {
             let a: RunStatsArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::apps::run_stats(state, a.app_id, a.previous).await)
         }
@@ -417,79 +297,65 @@ async fn handle_call(app: &AppHandle, connection_id: u64, command: &str, args: V
         "stop_listener" => {
             let a: StopListenerArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::listeners::stop_listener(state, a.listener).await)
         }
         "open_folder" => {
             let a: OpenFolderArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::desktop::open_folder(state, a.folder, a.app).await)
         }
         "suggested_app_key" => {
             let a: SuggestedAppArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::editors::suggested_app_key(state, a.name, a.excluding).await)
         }
         "add_app" => {
             let a: AddAppArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::editors::add_app(state, a.app).await)
         }
         "edit_app" => {
             let a: EditAppArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::editors::edit_app(state, a.app_id, a.app).await)
         }
         "add_apps" => {
             let a: AddAppsArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::editors::add_apps(state, a.apps).await)
         }
         "remove_app" => {
             let a: AppIdArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::editors::remove_app(state, a.app_id).await)
         }
         "app_relations" => {
             let a: AppIdArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::editors::app_relations(state, a.app_id).await)
         }
         "scan_folder" => {
             let a: ScanFolderArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::editors::scan_folder(state, a.path).await)
-        }
-        "save_environment" => {
-            let a: SaveEnvironmentArgs = match parse(args) {
-                Ok(a) => a,
-                Err(e) => return e,
-            };
-            to_remote(crate::editors::save_environment(state, a.variables, a.profiles, a.active).await)
-        }
-        "set_active_profile" => {
-            let a: SetActiveProfileArgs = match parse(args) {
-                Ok(a) => a,
-                Err(e) => return e,
-            };
-            to_remote(crate::editors::set_active_profile(state, a.profile_id).await)
         }
         "export_config" => {
             let result = engine::export_config_text(&state.storage_root).map_err(CommandError::from);
@@ -498,7 +364,7 @@ async fn handle_call(app: &AppHandle, connection_id: u64, command: &str, args: V
         "import_config_text" => {
             let a: ImportConfigArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::editors::import_config_local(&state, &a.text).await)
         }
@@ -506,7 +372,7 @@ async fn handle_call(app: &AppHandle, connection_id: u64, command: &str, args: V
         "dismiss_unreadable_files" => {
             let a: RevealArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::launch::dismiss_unreadable_files(state, a.reveal).await)
         }
@@ -515,7 +381,7 @@ async fn handle_call(app: &AppHandle, connection_id: u64, command: &str, args: V
         "clear_logs" => {
             let a: ClearLogsArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::logs::clear_logs(state, a.app_ids).await)
         }
@@ -523,70 +389,70 @@ async fn handle_call(app: &AppHandle, connection_id: u64, command: &str, args: V
         "fs_list" => {
             let a: FsPathArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::files::list_dir(&a.path))
         }
         "fs_mkdir" => {
             let a: FsPathArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::files::make_dir(&a.path))
         }
         "fs_remove" => {
             let a: FsPathArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::files::remove_path(&a.path))
         }
         "fs_extract_start" => {
             let a: FsPathArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::files::extract_start(&state.files, connection_id, a.path).await)
         }
         "fs_extract_poll" => {
             let a: JobIdArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::files::extract_poll(&state.files, a.job_id).await)
         }
         "fs_upload_begin" => {
             let a: UploadBeginArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::files::upload_begin(&state.files, connection_id, &a.directory, &a.relative).await)
         }
         "fs_upload_chunk" => {
             let a: UploadChunkArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::files::upload_chunk(&state.files, a.upload_id, &a.data).await)
         }
         "fs_upload_finish" => {
             let a: UploadIdArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::files::upload_finish(&state.files, a.upload_id).await)
         }
         "fs_upload_abort" => {
             let a: UploadIdArgs = match parse(args) {
                 Ok(a) => a,
-                Err(e) => return e,
+                Err(e) => return Err(e),
             };
             to_remote(crate::files::upload_abort(&state.files, a.upload_id).await)
         }
-        _ => RemoteResult::Error {
-            error: AppdError::RemoteUnavailable("unknown command".into()),
-            message: format!("This server doesn’t know the command “{command}”."),
-        },
+        _ => Err(LanError::new(
+            AppdError::RemoteUnavailable("unknown command".into()),
+            format!("This server doesn’t know the command “{command}”."),
+        )),
     }
 }
 
@@ -641,16 +507,6 @@ struct ScanFolderArgs {
     path: String,
 }
 #[derive(Deserialize)]
-struct SaveEnvironmentArgs {
-    variables: Vec<VariableEdit>,
-    profiles: Vec<ProfileEdit>,
-    active: Option<u32>,
-}
-#[derive(Deserialize)]
-struct SetActiveProfileArgs {
-    profile_id: Option<Id>,
-}
-#[derive(Deserialize)]
 struct ImportConfigArgs {
     text: String,
 }
@@ -694,205 +550,6 @@ pub struct RemoteSlot {
     error: Option<CommandError>,
 }
 
-pub struct RemoteConn {
-    connected: AtomicBool,
-    outgoing: mpsc::UnboundedSender<String>,
-    next_id: AtomicU64,
-    next_stream: AtomicU64,
-    pending: Mutex<HashMap<u64, oneshot::Sender<Result<Value, CommandError>>>>,
-    events: Mutex<Vec<mpsc::UnboundedSender<CoreEvent>>>,
-    logs: Mutex<HashMap<u64, mpsc::UnboundedSender<LogBatch>>>,
-}
-
-fn lost_error() -> CommandError {
-    CommandError::new(AppdError::RemoteUnavailable("connection lost".into()), LOST_MESSAGE)
-}
-
-fn unreachable_error(server: &ServerConfig, reason: impl std::fmt::Display) -> CommandError {
-    let place =
-        if server.name.trim().is_empty() { format!("{}:{}", server.host, server.port) } else { server.name.clone() };
-    CommandError::new(
-        AppdError::RemoteUnavailable(reason.to_string()),
-        format!(
-            "Couldn’t reach {place}. Check the address, that appd is running there, and that Allow LAN access is on."
-        ),
-    )
-}
-
-impl RemoteConn {
-    pub async fn connect(server: &ServerConfig) -> CommandResult<Arc<RemoteConn>> {
-        let address = format!("{}:{}", server.host.trim(), server.port);
-        let stream = match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(&address)).await {
-            Ok(Ok(stream)) => stream,
-            Ok(Err(error)) => return Err(unreachable_error(server, error)),
-            Err(_) => return Err(unreachable_error(server, "timed out")),
-        };
-        let _ = stream.set_nodelay(true);
-        let (read, mut write) = stream.into_split();
-        let auth = ClientMessage::Auth { password: server.password.clone() };
-        let mut line = serde_json::to_string(&auth).expect("auth encodes");
-        line.push('\n');
-        match tokio::time::timeout(CONNECT_TIMEOUT, async {
-            write.write_all(line.as_bytes()).await?;
-            write.flush().await
-        })
-        .await
-        {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => return Err(unreachable_error(server, error)),
-            Err(_) => return Err(unreachable_error(server, "timed out")),
-        }
-        let mut lines = BufReader::new(read).lines();
-        let first = match tokio::time::timeout(AUTH_TIMEOUT, lines.next_line()).await {
-            Ok(Ok(Some(line))) => line,
-            Ok(Err(error)) => return Err(unreachable_error(server, error)),
-            Ok(Ok(None)) => return Err(unreachable_error(server, "it closed the connection")),
-            Err(_) => return Err(unreachable_error(server, "timed out")),
-        };
-        let accepted = match serde_json::from_str::<ServerMessage>(&first) {
-            Ok(ServerMessage::Auth { ok, message }) => (ok, message),
-            _ => {
-                return Err(CommandError::new(
-                    AppdError::RemoteUnavailable("not an appd server".into()),
-                    format!("The address {} answered, but it isn’t another appd.", address),
-                ));
-            }
-        };
-        if !accepted.0 {
-            let message = accepted.1.unwrap_or_else(|| "Wrong password.".to_string());
-            return Err(CommandError::new(
-                AppdError::RemoteUnavailable("sign in refused".into()),
-                format!("{} Sign in was refused: {message}", server.name.trim()),
-            ));
-        }
-        let (outgoing, mut queue) = mpsc::unbounded_channel::<String>();
-        tauri::async_runtime::spawn(async move {
-            while let Some(line) = queue.recv().await {
-                if write.write_all(line.as_bytes()).await.is_err() || write.flush().await.is_err() {
-                    return;
-                }
-            }
-        });
-        let conn = Arc::new(RemoteConn {
-            connected: AtomicBool::new(true),
-            outgoing,
-            next_id: AtomicU64::new(1),
-            next_stream: AtomicU64::new(1),
-            pending: Mutex::new(HashMap::new()),
-            events: Mutex::new(Vec::new()),
-            logs: Mutex::new(HashMap::new()),
-        });
-        let weak = Arc::downgrade(&conn);
-        tauri::async_runtime::spawn(async move {
-            while let Ok(Some(line)) = lines.next_line().await {
-                let Some(conn) = weak.upgrade() else { return };
-                let Ok(message) = serde_json::from_str::<ServerMessage>(&line) else { continue };
-                conn.receive(message);
-            }
-            if let Some(conn) = weak.upgrade() {
-                conn.disconnected();
-            }
-        });
-        Ok(conn)
-    }
-
-    fn receive(&self, message: ServerMessage) {
-        match message {
-            ServerMessage::Auth { .. } => {}
-            ServerMessage::Reply { id, result } => {
-                let result = match result {
-                    RemoteResult::Ok { data } => Ok(data),
-                    RemoteResult::Error { error, message } => Err(CommandError { error, message }),
-                };
-                if let Some(pending) = self.pending.lock().unwrap_or_else(|p| p.into_inner()).remove(&id) {
-                    let _ = pending.send(result);
-                }
-            }
-            ServerMessage::Event { event } => {
-                self.events
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .retain(|sender| sender.send(event.clone()).is_ok());
-            }
-            ServerMessage::Log { stream, batch } => {
-                let mut logs = self.logs.lock().unwrap_or_else(|p| p.into_inner());
-                let failed = logs.get(&stream).is_some_and(|sender| sender.send(batch).is_err());
-                if failed {
-                    logs.remove(&stream);
-                }
-            }
-        }
-    }
-
-    fn disconnected(&self) {
-        self.connected.store(false, Ordering::SeqCst);
-        for (_, pending) in self.pending.lock().unwrap_or_else(|p| p.into_inner()).drain() {
-            let _ = pending.send(Err(lost_error()));
-        }
-        self.events.lock().unwrap_or_else(|p| p.into_inner()).clear();
-        self.logs.lock().unwrap_or_else(|p| p.into_inner()).clear();
-    }
-
-    pub fn is_connected(&self) -> bool {
-        self.connected.load(Ordering::SeqCst)
-    }
-
-    fn send(&self, message: &ClientMessage) -> Result<(), ()> {
-        let mut line = serde_json::to_string(message).map_err(|_| ())?;
-        line.push('\n');
-        self.outgoing.send(line).map_err(|_| ())
-    }
-
-    pub async fn call<T: DeserializeOwned>(&self, command: &str, args: Value) -> CommandResult<T> {
-        if !self.is_connected() {
-            return Err(lost_error());
-        }
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let (sender, receiver) = oneshot::channel();
-        self.pending.lock().unwrap_or_else(|p| p.into_inner()).insert(id, sender);
-        let message = ClientMessage::Call { id, command: command.to_string(), args };
-        if self.send(&message).is_err() {
-            self.pending.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
-            return Err(lost_error());
-        }
-        let value = match receiver.await {
-            Ok(Ok(value)) => value,
-            Ok(Err(error)) => return Err(error),
-            Err(_) => return Err(lost_error()),
-        };
-        serde_json::from_value(value).map_err(|error| {
-            CommandError::new(
-                AppdError::RemoteUnavailable(error.to_string()),
-                "The server sent an answer this version of appd can’t read.",
-            )
-        })
-    }
-
-    pub fn add_event_listener(&self, sender: mpsc::UnboundedSender<CoreEvent>) {
-        self.events.lock().unwrap_or_else(|p| p.into_inner()).push(sender);
-    }
-
-    pub async fn open_log(&self, source: LogSource) -> CommandResult<(u64, mpsc::UnboundedReceiver<LogBatch>)> {
-        let stream = self.next_stream.fetch_add(1, Ordering::Relaxed);
-        let (sender, receiver) = mpsc::unbounded_channel();
-        self.logs.lock().unwrap_or_else(|p| p.into_inner()).insert(stream, sender);
-        let result: CommandResult<()> =
-            self.call("open_log", serde_json::json!({ "stream": stream, "source": source })).await;
-        match result {
-            Ok(()) => Ok((stream, receiver)),
-            Err(error) => {
-                self.logs.lock().unwrap_or_else(|p| p.into_inner()).remove(&stream);
-                Err(error)
-            }
-        }
-    }
-
-    pub fn close_log_stream(&self, stream: u64) {
-        self.logs.lock().unwrap_or_else(|p| p.into_inner()).remove(&stream);
-        let _ = self.send(&ClientMessage::CloseLog { stream });
-    }
-}
-
 /// Closes a log stream on the server when the UI stops reading it.
 pub struct RemoteLogGuard {
     conn: Arc<RemoteConn>,
@@ -934,12 +591,13 @@ pub async fn connection(state: &AppState) -> Option<CommandResult<Arc<RemoteConn
     if let Some(error) = &slot.error {
         return Some(Err(error.clone()));
     }
-    match RemoteConn::connect(&server).await {
+    match RemoteConn::connect(&server.host, server.port, &server.password).await {
         Ok(conn) => {
             slot.connection = Some(conn.clone());
             Some(Ok(conn))
         }
         Err(error) => {
+            let error = command_error(error);
             slot.error = Some(error.clone());
             Some(Err(error))
         }
@@ -951,20 +609,18 @@ pub async fn connection(state: &AppState) -> Option<CommandResult<Arc<RemoteConn
 pub async fn call<T: DeserializeOwned>(state: &AppState, command: &str, args: Value) -> Option<CommandResult<T>> {
     let result = connection(state).await?;
     Some(match result {
-        Ok(conn) => conn.call(command, args).await,
+        Ok(conn) => conn.call(command, args).await.map_err(command_error),
         Err(error) => Err(error),
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn a_password_must_match_exactly() {
-        assert!(password_matches("secret", "secret"));
-        assert!(!password_matches("secret", "Secret"));
-        assert!(!password_matches("secret", "sec"));
-        assert!(!password_matches("", "something"));
+        assert!(engine::lan::password_matches("secret", "secret"));
+        assert!(!engine::lan::password_matches("secret", "Secret"));
+        assert!(!engine::lan::password_matches("secret", "sec"));
+        assert!(!engine::lan::password_matches("", "something"));
     }
 }

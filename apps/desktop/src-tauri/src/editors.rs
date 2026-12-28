@@ -1,14 +1,10 @@
-//! The editors: adding, editing and removing Apps and the shared
-//! Environment, Secrets and Suggestions.
+//! The editors: adding, editing and removing Apps, and Suggestions.
 //!
 //! The UI sends what the user typed; this module parses it into the core's
 //! types (Keys, Ports, variables), so a mistake comes back in the core's
 //! words. Removing stops what is running first.
 
-use engine::{
-    App, AppChanges, AppLibrary, AppSuggestion, AppdError, Id, Key, NewApp, Origin, ProfileInput, VariableInput,
-    editing,
-};
+use engine::{App, AppChanges, AppLibrary, AppSuggestion, AppdError, Id, Key, NewApp, Origin, VariableInput, editing};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -22,32 +18,11 @@ const ORIGIN: Origin = Origin::MainWindow;
 #[serde(rename_all = "camelCase")]
 pub struct VariableEdit {
     name: String,
-    value: VariableEditValue,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, Type)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum VariableEditValue {
-    Plain {
-        value: String,
-    },
-    /// A Secret, masked in the editor.
-    Secret {
-        value: String,
-    },
-}
-
-impl From<VariableEdit> for VariableInput {
-    fn from(edit: VariableEdit) -> VariableInput {
-        match edit.value {
-            VariableEditValue::Plain { value } => VariableInput::plain(edit.name, value),
-            VariableEditValue::Secret { value } => VariableInput::secret(edit.name, value),
-        }
-    }
+    value: String,
 }
 
 pub(crate) fn inputs(variables: Vec<VariableEdit>) -> Vec<VariableInput> {
-    variables.into_iter().map(VariableInput::from).collect()
+    variables.into_iter().map(|edit| VariableInput::plain(edit.name, edit.value)).collect()
 }
 
 /// A reviewed Suggestion to add, as edited.
@@ -108,22 +83,6 @@ impl AppEdit {
             restart_time: Some(Some(self.restart_time)),
         })
     }
-}
-
-/// One Environment Profile as edited; `profile_id` is `None` for a new one.
-#[derive(Clone, Debug, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ProfileEdit {
-    profile_id: Option<Id>,
-    name: String,
-    variables: Vec<VariableEdit>,
-}
-
-pub(crate) fn profile_inputs(profiles: Vec<ProfileEdit>) -> Vec<ProfileInput> {
-    profiles
-        .into_iter()
-        .map(|edit| ProfileInput { profile_id: edit.profile_id, name: edit.name, variables: inputs(edit.variables) })
-        .collect()
 }
 
 /// What an App's editor needs to know about the others.
@@ -266,45 +225,6 @@ pub fn merge_suggestions(suggestions: Vec<AppSuggestion>) -> Option<AppSuggestio
     engine::merge_suggestions(&suggestions)
 }
 
-// MARK: Environment
-
-/// Saves the Environment editor: the global variables, its Profiles
-/// (added, edited, removed), then which one is active (an index into
-/// `profiles`, or none).
-#[tauri::command]
-#[specta::specta]
-pub async fn save_environment(
-    state: tauri::State<'_, AppState>,
-    variables: Vec<VariableEdit>,
-    profiles: Vec<ProfileEdit>,
-    active: Option<u32>,
-) -> CommandResult {
-    if let Some(result) = crate::lan::call(
-        &state,
-        "save_environment",
-        serde_json::json!({ "variables": variables, "profiles": profiles, "active": active }),
-    )
-    .await
-    {
-        return result;
-    }
-    let library = &state.core()?.library;
-    let (variables, profiles) = (inputs(variables), profile_inputs(profiles));
-    Ok(editing::save_environment(library, variables, profiles, active, ORIGIN)?)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn set_active_profile(state: tauri::State<'_, AppState>, profile_id: Option<Id>) -> CommandResult {
-    if let Some(result) =
-        crate::lan::call(&state, "set_active_profile", serde_json::json!({ "profile_id": profile_id })).await
-    {
-        return result;
-    }
-    state.core()?.library.set_active_profile(profile_id, ORIGIN)?;
-    Ok(())
-}
-
 // MARK: Configuration Backup
 
 /// Writes the whole `config.json` to `file`, for Export Configuration.
@@ -413,11 +333,8 @@ mod tests {
 
     #[test]
     fn variable_edits_become_the_cores_inputs() {
-        let edit = |value| VariableEdit { name: "API_KEY".into(), value };
-        assert_eq!(
-            VariableInput::from(edit(VariableEditValue::Secret { value: "s3cret".into() })),
-            VariableInput::secret("API_KEY", "s3cret")
-        );
+        let edit = VariableEdit { name: "API_KEY".into(), value: "s3cret".into() };
+        assert_eq!(inputs(vec![edit]), vec![VariableInput::plain("API_KEY", "s3cret")]);
     }
 
     #[tokio::test(flavor = "multi_thread")]

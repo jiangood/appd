@@ -34,22 +34,12 @@ describe("the core view", () => {
     expect(next.apps.map((a) => a.key)).toEqual(["store"]);
   });
 
-  it("updates the shared environment and App statuses", () => {
+  it("keeps App statuses", () => {
     const web = app("web", 3000);
     let view = viewFromSnapshot(snapshot([web]));
     expect(appState(view, web.id)).toBe("stopped");
 
     view = applyEvent(view, { kind: "status", event: status(web.id, "running") });
-    view = applyEvent(view, {
-      kind: "library",
-      event: {
-        kind: "environmentUpdated",
-        environment: { values: { MODE: "dev" }, secretNames: [] },
-        profiles: [],
-        origin: "mainWindow",
-      },
-    });
     expect(appState(view, web.id)).toBe("running");
-    expect(view.environment.values.MODE).toBe("dev");
   });
 });

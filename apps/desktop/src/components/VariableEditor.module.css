@@ -44,10 +44,6 @@
   color: var(--text-secondary);
 }
 
-.secret {
-  color: var(--accent-text);
-}
-
 .add {
   display: flex;
   align-items: center;

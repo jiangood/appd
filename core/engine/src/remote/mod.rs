@@ -7,8 +7,8 @@
 //! answers each with a reply carrying that id, in any order. App events
 //! and log batches arrive between replies.
 //!
-//! The client keeps the configuration: it sends the Apps and environment, and
-//! the core holds them in memory only, the latest a client sent winning.
+//! The client keeps the configuration: it sends the Apps, and the core holds
+//! them in memory only, the latest a client sent winning.
 //!
 //! The configuration is saved by clients, on disk. A client that changed it
 //! says so ([`Request::LibrarySaved`]), and the core tells every other
@@ -95,7 +95,7 @@ pub(crate) enum Request {
     Identify {
         client: Client,
     },
-    /// Replaces the Apps and the shared environment.
+    /// Replaces the Apps in the core.
     SetLibrary {
         snapshot: LibrarySnapshot,
     },

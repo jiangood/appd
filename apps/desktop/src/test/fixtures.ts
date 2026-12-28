@@ -10,7 +10,7 @@ export function app(key: string, port: number | null = null, changes: Partial<Ap
     sortOrder: 0,
     workingDirectory: "/tmp",
     commandLine: `run ${key}`,
-    environment: { values: {}, secretNames: [] },
+    environment: {},
     dependencies: [],
     manual: false,
     port,
@@ -48,11 +48,7 @@ export function run(appId: string, changes: Partial<Run> = {}): Run {
   };
 }
 
-export const emptyEnvironment = { values: {}, secretNames: [] };
 export const emptySnapshot = {
   apps: [],
-  environment: emptyEnvironment,
-  profiles: [],
-  activeProfileID: null,
   statuses: [],
 };
