@@ -42,9 +42,6 @@ function Window({ initial }: { initial: AppSelection }) {
   );
   return (
     <>
-      <nav data-column="sidebar">
-        <ul role="listbox" aria-label="Views" tabIndex={0} />
-      </nav>
       <section data-column="list">
         <ul role="listbox" aria-label="Apps" tabIndex={0}>
           {option({ kind: "all" }, "All apps")}
@@ -118,7 +115,7 @@ describe("window shortcuts", () => {
     press({ key: "Escape" });
     expect(document.activeElement).toBe(apps);
     press({ key: "ArrowLeft" });
-    expect(document.activeElement).toBe(screen.getByRole("listbox", { name: "Views" }));
+    expect(document.activeElement).toBe(apps);
   });
 
   it("steps through the rows with Ctrl+[ and Ctrl+], stopping at the ends", () => {

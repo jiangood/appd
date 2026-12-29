@@ -6,8 +6,8 @@ import { KeyboardIcon } from "./Icons";
 import styles from "./KeyboardShortcutsDialog.module.css";
 
 /**
- * Every keyboard shortcut, grouped (Ctrl+/, the sidebar's keyboard button or
- * the palette). Escape, Done or Ctrl+/ again closes it.
+ * Every keyboard shortcut, grouped (Ctrl+/ or the palette). Escape, Done or
+ * Ctrl+/ again closes it.
  */
 export function KeyboardShortcutsDialog({ onClose }: { onClose: () => void }) {
   const panel = useRef<HTMLDivElement>(null);

@@ -61,7 +61,7 @@ export function CommandPalette({ view, selection, navigator }: Props) {
     requestAnimationFrame(() => {
       const previous = previousFocus.current;
       if (previous?.isConnected && previous !== document.body) previous.focus();
-      else if (!focusColumn("list")) focusColumn("sidebar");
+      else focusColumn("list");
     });
   };
   const run = (item: PaletteItem | undefined) => {

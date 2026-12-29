@@ -29,19 +29,14 @@ body {
   color: var(--text-secondary);
 }
 
-/* Sidebar → Apps (or Ports) → log. The toolbar is one strip
- * across the last two: its title over the Apps column, its actions over the log. */
+/* Apps (or Ports) → log. The toolbar is one strip across both:
+ * its title over the list column, its actions over the log. */
 .app {
-  --sidebar-width: 220px;
   --column-width: 345px;
   display: grid;
-  grid-template-columns: var(--sidebar-width) var(--column-width) minmax(0, 1fr);
+  grid-template-columns: var(--column-width) minmax(0, 1fr);
   grid-template-rows: 52px minmax(0, 1fr);
   height: 100%;
-}
-
-.app > .contents > nav {
-  grid-row: span 2;
 }
 
 /* Buttons. */

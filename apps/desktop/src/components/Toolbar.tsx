@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
+import { SHORTCUTS, shortcutLabel } from "../keyboard";
 import { showAlert } from "../ui";
-import { GearIcon } from "./Icons";
+import { DesktopIcon, GearIcon, NetworkIcon } from "./Icons";
 import styles from "./Toolbar.module.css";
 
 type Props = {
@@ -8,6 +9,8 @@ type Props = {
   subtitle?: string;
   /** Over the log, right-aligned. */
   actions?: ReactNode;
+  onShowPorts?: () => void;
+  onShowApps?: () => void;
 };
 
 /**
@@ -15,7 +18,7 @@ type Props = {
  * its title over the column and its actions over the log, with Settings at
  * the window's top right.
  */
-export function Toolbar({ title, subtitle, actions }: Props) {
+export function Toolbar({ title, subtitle, actions, onShowPorts, onShowApps }: Props) {
   return (
     <>
       <div className={styles.title}>
@@ -24,6 +27,18 @@ export function Toolbar({ title, subtitle, actions }: Props) {
       </div>
       <div className={styles.actions}>
         {actions}
+        {onShowPorts && (
+          <button className="button" title={`Ports (${shortcutLabel(SHORTCUTS.ports)})`} onClick={onShowPorts}>
+            <NetworkIcon size={12} />
+            Ports
+          </button>
+        )}
+        {onShowApps && (
+          <button className="button" onClick={onShowApps}>
+            <DesktopIcon size={12} />
+            Apps
+          </button>
+        )}
         <button className="iconButton" aria-label="Settings" title="Settings" onClick={() => showAlert({ kind: "settings" })}>
           <GearIcon size={15} />
         </button>

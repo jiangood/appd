@@ -129,11 +129,9 @@ function navigate(event: KeyboardEvent): boolean {
       stepListbox(listbox, event.key === "ArrowDown" ? 1 : -1);
       return true;
     case "ArrowRight":
-      return column === "sidebar" ? focusColumn("list") : column === "list" ? focusColumn("detail") : false;
-    case "Enter":
-      return column === "sidebar" && focused === listbox ? focusColumn("list") : false;
+      return column === "list" ? focusColumn("detail") : false;
     case "ArrowLeft":
-      return column === "list" ? focusColumn("sidebar") : column === "detail" ? focusColumn("list") : false;
+      return column === "detail" ? focusColumn("list") : false;
     case "Escape":
       return column === "detail" ? focusColumn("list") : false;
     default:

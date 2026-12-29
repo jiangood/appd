@@ -71,9 +71,9 @@ export const appShortcut = (index: number): Shortcut | null => (index < 9 ? { co
 // MARK: Columns
 
 /** A column of the main window, left to right. */
-export type Column = "sidebar" | "list" | "detail";
+export type Column = "list" | "detail";
 
-const columns: Column[] = ["sidebar", "list", "detail"];
+const columns: Column[] = ["list", "detail"];
 
 /** The column holding `element`, from its `data-column`. */
 export function columnOf(element: Element | null): Column | null {
