@@ -97,7 +97,7 @@ These are product rules, not implementation details. A change that breaks one ne
 
 **Configuration**
 - Configuration lives in one `config.json` in appd's storage root, holding the Apps, each with its `environment`, and the desktop `settings` block. Changes are written atomically under a lock, and apply on the next start. A running App whose launch configuration changed shows "Restart to apply". Nothing restarts on its own.
-- A damaged `config.json` is moved aside as `config.json.unreadable`, reported at launch and never loaded or overwritten. A file from an older or newer schema version is refused and left in place; schema 4 is the only version read.
+- A damaged `config.json` is moved aside as `config.json.unreadable`, reported at launch and never loaded or overwritten. A schema-2 or schema-3 `config.json` or a file from a newer version is refused and left in place; schema 4 is the only version read. Storage from 0.9 and 0.10 (one schema-1 Project file per Project) is converted into `config.json` on first launch, leaving the old files untouched.
 - Environment values are kept in `config.json` in plain text. Starting a Run reads nothing from elsewhere.
 - Removing an App stops it first and deletes its logs. Your project folders are never touched.
 - Export Configuration writes the whole `config.json`; Import Configuration validates the file, stops running Apps, replaces the whole configuration including `settings`, and reloads. There is no merge or clash review.
@@ -119,7 +119,7 @@ These are product rules, not implementation details. A change that breaks one ne
 - Detectors (Node, Python, Cargo) are small and independent and return plain command lines. Every Suggestion is reviewed: likely ones checked, the rest folded away, each editable before anything is saved.
 
 **Data**
-- One `config.json` (schema version 4) is the source of truth; logs and Run records sit beside it in the storage root. Older storage (`projects/<PROJECT-ID>.json` and schema-2 or schema-3 `config.json`) is refused with an error and left untouched. The desktop app still migrates its earlier `settings.json` into `config.json`. WSL targets are not supported.
+- One `config.json` (schema version 4) is the source of truth; logs and Run records sit beside it in the storage root. Storage from 0.9 and 0.10 (`projects/<PROJECT-ID>.json`) is converted into `config.json` on first launch and the old files are left untouched; schema-2 or schema-3 `config.json` files are refused with an error and left untouched. The desktop app still migrates its earlier `settings.json` into `config.json`. WSL targets are not supported.
 
 ## Architecture
 
@@ -175,7 +175,7 @@ All state, process management, logs and persistence live in the core, which neve
 | Shared core | named pipe `\\.\pipe\appd-<hash>`, DACL for the user only | Unix socket `appd.sock` in the storage root, mode 0600 |
 | CLI location | `appd.exe` beside `appd-app.exe` | `/usr/bin/appd` in `.deb` and `.rpm` |
 
-The `config.json` schema is versioned; files from earlier versions are refused and left in place rather than migrated. `core/engine/tests/swift_compatibility.rs` checks that files written by earlier versions are refused untouched.
+The `config.json` schema is versioned: schema-1 Project storage from 0.9 and 0.10 is converted into schema 4 once on first launch, leaving the old files in place; files from schema 2 or 3 and files from newer versions are refused and left in place. `core/engine/tests/swift_compatibility.rs` checks both.
 
 The macOS code paths remain so the core builds and its unit tests run there; macOS is not a shipped app.
 

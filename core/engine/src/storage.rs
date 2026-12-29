@@ -1,7 +1,8 @@
 //! Reads and writes the one `config.json` in the storage root, which holds
-//! every App and the app settings.
+//! every App and the app settings. Storage from appd 0.9 and 0.10, one
+//! schema-1 Project file per Project, is converted into it on first launch.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -10,11 +11,13 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{App, AppdError, Environment, Id};
+use crate::{App, AppdError, Environment, Id, Key};
 
 pub(crate) const SCHEMA_VERSION: i64 = 4;
 const CONFIG_NAME: &str = "config.json";
 const LOCK_NAME: &str = "config.lock";
+const LEGACY_PROJECTS: &str = "projects";
+const LEGACY_MARKER_NAME: &str = ".projects.migrated";
 
 /// A configuration file that couldn't be loaded at launch, and why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,23 +89,81 @@ impl ConfigStorage {
         self.root.join(CONFIG_NAME)
     }
 
-    /// Every stored App, from `config.json`.
+    /// Every stored App, from `config.json` or converted from the earlier
+    /// one-file-per-Project storage.
     pub(crate) fn load_all(&self) -> Result<LoadedConfig, AppdError> {
         let path = self.path();
         if path.exists() {
-            return self.load_config(&path);
+            let loaded = self.load_config(&path)?;
+            if !loaded.apps.is_empty() || !loaded.unreadable.is_empty() || self.legacy_migrated() {
+                return Ok(loaded);
+            }
+            // A failed launch before this version could have written an empty
+            // config.json from the desktop settings while Projects remained.
+            if let Some(migrated) = self.migrate_legacy()? {
+                return Ok(migrated);
+            }
+            return Ok(loaded);
         }
-        let projects = self.root.join("projects");
-        if projects.is_dir()
-            && fs::read_dir(&projects)
-                .map(|mut entries| {
-                    entries.any(|entry| entry.is_ok_and(|entry| entry.file_name().to_string_lossy().ends_with(".json")))
-                })
-                .unwrap_or(false)
-        {
-            return Err(AppdError::LegacySchemaVersion { version: 1, path: display(&projects) });
+        Ok(self.migrate_legacy()?.unwrap_or_else(|| empty(Vec::new())))
+    }
+
+    fn legacy_migrated(&self) -> bool {
+        self.root.join(LEGACY_MARKER_NAME).exists()
+    }
+
+    /// Converts the earlier one-file-per-Project storage into `config.json`.
+    /// The old files are left in place untouched. Returns `None` when there is
+    /// nothing to migrate.
+    fn migrate_legacy(&self) -> Result<Option<LoadedConfig>, AppdError> {
+        if self.legacy_migrated() {
+            return Ok(None);
         }
-        Ok(empty(Vec::new()))
+        let projects_directory = self.root.join(LEGACY_PROJECTS);
+        if !projects_directory.is_dir() {
+            return Ok(None);
+        }
+        let entries = fs::read_dir(&projects_directory).map_err(|error| AppdError::PersistenceFailed {
+            path: display(&projects_directory),
+            reason: error.to_string(),
+        })?;
+        let mut names: Vec<String> = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|error| AppdError::PersistenceFailed {
+                path: display(&projects_directory),
+                reason: error.to_string(),
+            })?;
+            if let Ok(name) = entry.file_name().into_string()
+                && name.ends_with(".json")
+            {
+                names.push(name);
+            }
+        }
+        if names.is_empty() {
+            return Ok(None);
+        }
+        names.sort();
+        let mut projects: Vec<LegacyProject> = Vec::new();
+        let mut unreadable: Vec<UnreadableConfigFile> = Vec::new();
+        for name in names {
+            let path = projects_directory.join(&name);
+            match load_legacy(&path) {
+                Ok(project) => projects.push(project),
+                Err(error @ AppdError::UnsupportedSchemaVersion { .. }) => {
+                    unreadable.push(UnreadableConfigFile { path: display(&path), moved_to: None, error });
+                }
+                Err(error) => {
+                    unreadable.push(UnreadableConfigFile { path: display(&path), moved_to: move_aside(&path), error });
+                }
+            }
+        }
+        projects.sort_by_cached_key(|project| (project.sort_order, project.display_name()));
+        let apps = flatten_legacy(projects);
+        let settings = read_value(&self.path()).and_then(|value| value.get("settings").cloned());
+        let file = ConfigFile { schema_version: SCHEMA_VERSION, apps: apps.clone(), settings };
+        self.with_lock(|| self.write(&file))?;
+        let _ = fs::write(self.root.join(LEGACY_MARKER_NAME), "schema 4\n");
+        Ok(Some(LoadedConfig { apps, unreadable }))
     }
 
     fn load_config(&self, path: &Path) -> Result<LoadedConfig, AppdError> {
@@ -337,6 +398,141 @@ fn empty(unreadable: Vec<UnreadableConfigFile>) -> LoadedConfig {
 #[serde(rename_all = "camelCase")]
 struct Version {
     schema_version: i64,
+}
+
+/// A schema-1 Project file from appd 0.9 and 0.10.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyFile {
+    project: LegacyProject,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyProject {
+    id: Id,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    key: Option<Key>,
+    #[serde(default)]
+    sort_order: i64,
+    #[serde(rename = "services", alias = "apps", default)]
+    services: Vec<LegacyService>,
+    #[serde(default)]
+    variables: LegacyVariables,
+    #[serde(default)]
+    profiles: Vec<LegacyProfile>,
+    #[serde(rename = "activeProfileID", default)]
+    active_profile_id: Option<Id>,
+}
+
+impl LegacyProject {
+    fn display_name(&self) -> String {
+        self.key
+            .as_ref()
+            .map(|key| key.to_string())
+            .or_else(|| self.name.clone())
+            .unwrap_or_else(|| self.id.to_string())
+    }
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyVariables {
+    #[serde(default)]
+    values: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyProfile {
+    id: Id,
+    #[serde(default)]
+    variables: LegacyVariables,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyService {
+    id: Id,
+    key: Key,
+    working_directory: String,
+    command_line: String,
+    #[serde(default)]
+    environment: BTreeMap<String, String>,
+    #[serde(default)]
+    dependencies: Vec<Id>,
+    #[serde(default, alias = "manual")]
+    is_excluded_from_start_all: bool,
+    #[serde(default)]
+    port: Option<u16>,
+    #[serde(default)]
+    run_before: Option<String>,
+    #[serde(default)]
+    restart_time: Option<String>,
+}
+
+fn load_legacy(path: &Path) -> Result<LegacyProject, AppdError> {
+    let failure = |reason: String| AppdError::PersistenceFailed { path: display(path), reason };
+    let data = fs::read(path).map_err(|error| failure(error.to_string()))?;
+    let version: Version = decode(&data).map_err(&failure)?;
+    if version.schema_version != 1 {
+        return Err(AppdError::UnsupportedSchemaVersion { version: version.schema_version, path: display(path) });
+    }
+    let file: LegacyFile = decode(&data).map_err(failure)?;
+    Ok(file.project)
+}
+
+/// Flattens Projects and their Services into Apps, merging each Project's
+/// variables and active Profile into every Service's environment.
+fn flatten_legacy(projects: Vec<LegacyProject>) -> Vec<App> {
+    let mut apps = Vec::new();
+    let mut used: Vec<Key> = Vec::new();
+    let mut order = 0i64;
+    for project in projects {
+        let active = project.active_profile_id.and_then(|id| project.profiles.iter().find(|profile| profile.id == id));
+        for service in project.services {
+            let mut environment = project.variables.values.clone();
+            environment.extend(service.environment);
+            if let Some(profile) = active {
+                environment.extend(profile.variables.values.clone());
+            }
+            let mut key = service.key;
+            if used.contains(&key) {
+                key = free_key(&used, &key);
+            }
+            used.push(key.clone());
+            apps.push(App {
+                id: service.id,
+                key,
+                sort_order: order,
+                working_directory: service.working_directory,
+                command_line: service.command_line,
+                environment,
+                dependencies: service.dependencies,
+                manual: service.is_excluded_from_start_all,
+                port: service.port,
+                run_before: service.run_before,
+                restart_time: service.restart_time,
+            });
+            order += 1;
+        }
+    }
+    apps
+}
+
+/// `key` if it isn't in `used`, else the first free `key-2`, `key-3`, ….
+fn free_key(used: &[Key], key: &Key) -> Key {
+    let base: String = key.as_str().chars().take(Key::MAX_LENGTH - 4).collect();
+    let base = base.trim_end_matches('-');
+    let mut candidate = key.as_str().to_string();
+    let mut suffix = 2;
+    while used.iter().any(|taken| taken.as_str() == candidate) {
+        candidate = format!("{base}-{suffix}");
+        suffix += 1;
+    }
+    Key::new(candidate).unwrap_or_else(|_| key.clone())
 }
 
 /// Decodes JSON, explaining in a sentence why it doesn't decode.

@@ -98,7 +98,7 @@ Configuration, logs and Run records live in appd's own storage, never in your pr
 
 Set `APPD_STORAGE_ROOT` to use another folder, for example to try a build without touching your data.
 
-The storage root holds one `config.json` with every App and its environment, and the desktop app's settings. Every environment value is **written in plain text**, including keys and passwords, so anyone who can read your files can read them. Earlier versions kept one `projects/<PROJECT-ID>.json` per Project or a schema-2 or schema-3 `config.json` with Environment Profiles, Secrets and a shared environment; this version refuses those files and leaves them untouched. The desktop app still migrates its earlier `settings.json` into `config.json` when needed.
+The storage root holds one `config.json` with every App and its environment, and the desktop app's settings. Every environment value is **written in plain text**, including keys and passwords, so anyone who can read your files can read them. Versions 0.9 and 0.10 kept one `projects/<PROJECT-ID>.json` per Project; this version converts those into `config.json` on first launch and leaves the old files untouched. Schema-2 and schema-3 `config.json` files are refused and left untouched. The desktop app still migrates its earlier `settings.json` into `config.json` when needed.
 
 ## Platform notes
 

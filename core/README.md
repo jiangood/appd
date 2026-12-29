@@ -36,7 +36,7 @@ The internal `daemon` command runs the shared core the app and CLI drive.
 
 The storage root holds one `config.json` (schema version 4) with every App and its environment, and the desktop app's `settings` block. `storage.rs` validates it, writes it atomically under a lock, and handles Export/Import Configuration. Logs, active Run records and `appd.log` sit beside it.
 
-Earlier versions kept one `projects/<PROJECT-ID>.json` per Project (schema version 1), a separate desktop `settings.json`, and schema-2 or schema-3 `config.json` files with Environment Profiles, Secrets and a shared environment. Earlier Project files and old `config.json` files are refused with an error and left untouched; the desktop app still migrates its earlier `settings.json`. Once `config.json` exists it is the only configuration read or written.
+Earlier versions (0.9 and 0.10) kept one `projects/<PROJECT-ID>.json` per Project (schema version 1); this version converts those into `config.json` on first launch and leaves the old files untouched. Schema-2 and schema-3 `config.json` files are refused with an error and left untouched. The desktop app still migrates its earlier `settings.json`. Once `config.json` exists it is the only configuration read or written.
 
 ## The shared core
 
@@ -49,4 +49,4 @@ The app's windows and the `appd` command drive one core in the background, so wh
 
 ## Compatibility fixtures
 
-`engine/tests/fixtures/swift-schema-1/` holds storage files written by earlier versions; `engine/tests/swift_compatibility.rs` checks that they are refused and left untouched instead of migrated. The current `config.json` schema must keep reading files it wrote.
+`engine/tests/fixtures/swift-schema-1/` holds storage files written by earlier versions; `engine/tests/swift_compatibility.rs` checks that schema-1 Project files are converted once, with the old files left untouched, while schema-2 and schema-3 `config.json` files are refused. The current `config.json` schema must keep reading files it wrote.

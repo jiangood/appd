@@ -61,7 +61,7 @@ Set `APPD_STORAGE_ROOT` to use another folder. `config.json` holds the Apps, eac
 
 | Field | Required | Value |
 |---|---|---|
-| `schemaVersion` | yes | The file format version: `4`. Older schemas are refused and left in place; any newer version is refused too. |
+| `schemaVersion` | yes | The file format version: `4`. Schema-2 and schema-3 files are refused and left in place; any newer version is refused too. |
 | `apps` | no | Array of [App](#app) objects. Missing means no Apps. Loaded in `sortOrder` then `key` order. |
 | `settings` | no | The desktop app's settings and one-time app state. The core keeps this block verbatim when Apps change. Export includes it and Import replaces it; omitted means the desktop app falls back to defaults. |
 
@@ -114,9 +114,11 @@ Run before is written for the login shell: `sh` syntax for zsh, bash and other `
 
 ## Files from earlier versions
 
-Earlier versions used one JSON file per Project at `<storage root>/projects/<PROJECT-ID>.json` (schema version 1), a schema-2 or schema-3 `config.json` with Environment Profiles, Secrets and a shared environment, and a separate desktop `settings.json`. This version reads schema 4 only: earlier Project files and schema-1 to schema-3 `config.json` files are refused with an error and left untouched.
+Versions 0.9 and 0.10 used one JSON file per Project at `<storage root>/projects/<PROJECT-ID>.json` (schema version 1), with Services, shared Project variables and Environment Profiles. On first launch, appd converts those Project files into a schema-4 `config.json`: each Service becomes an App, and each Project's shared variables and active Profile are merged into every Service's `environment` (the Service's own variables win over the Project's, and the active Profile wins over both). Secrets become plain values, and duplicate Keys across Projects get `-2`, `-3`, … appended. The old Project files are left untouched, and the conversion runs once.
 
-To migrate an older `config.json` by hand:
+Schema-2 and schema-3 `config.json` files from intermediate versions are not converted: they are refused with an error and left untouched.
+
+To migrate one of those by hand:
 
 - set `schemaVersion` to `4`;
 - remove `profiles` and `activeProfileID`;
@@ -137,7 +139,7 @@ Export writes canonical JSON: object keys sorted, two-space indentation, a trail
 
 appd validates the configuration on load and before every save, and rejects an imported file before touching the existing one:
 
-- `schemaVersion` must be `4`. A file from an older or newer version is refused and left in place. At launch, a damaged `config.json` that cannot be decoded is moved aside as `config.json.unreadable` (or `.unreadable-2`, …), reported, and never loaded or overwritten; appd starts with an empty configuration.
+- `schemaVersion` must be `4`. A schema-2 or schema-3 file, or a file from a newer version, is refused and left in place. At launch, a damaged `config.json` that cannot be decoded is moved aside as `config.json.unreadable` (or `.unreadable-2`, …), reported, and never loaded or overwritten; appd starts with an empty configuration.
 - Required fields must be present and values must have the listed JSON types; ports are `1`–`65535`, and `restartTime` must be `HH:MM` between `00:00` and `23:59`.
 - App Keys must be valid slugs and unique across all Apps; App `id`s must be unique UUIDs.
 - `workingDirectory` must be an absolute path; `commandLine` must not be empty.
