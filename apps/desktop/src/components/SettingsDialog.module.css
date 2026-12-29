@@ -232,57 +232,10 @@
   background: rgb(89 89 89);
 }
 
-.field {
-  width: 180px;
-  height: 24px;
-  padding: 0 8px;
-  border: none;
-  border-radius: 6px;
-  outline: none;
-  background: var(--fill);
-  color: var(--text);
-  font-size: 12px;
-}
-
-.field:focus {
-  box-shadow: 0 0 0 2px var(--accent);
-}
-
 .wide {
   width: 100%;
   margin-top: 8px;
   text-align: left;
-}
-
-.inlineForm {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.serverItem {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 0;
-  border-top: 1px solid var(--separator);
-}
-
-.serverText {
-  display: grid;
-  flex: 1;
-  gap: 2px;
-  min-width: 0;
-}
-
-.serverActions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.emptyServers {
-  padding: 8px 0;
 }
 
 .select {

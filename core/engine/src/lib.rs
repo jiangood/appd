@@ -15,7 +15,6 @@ mod fold;
 mod fuzzy;
 mod id;
 mod key;
-pub mod lan;
 mod library;
 mod listener;
 mod local_url;

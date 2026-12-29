@@ -102,12 +102,6 @@ impl Context {
     /// Connects to the shared core, starting it in the background if none
     /// is running.
     pub fn connect(&self) -> Result<Remote, String> {
-        self.connect_as(Client::Cli)
-    }
-
-    /// Connects as `client`: a CLI command, or the persistent `appd serve`
-    /// host that keeps the core and its Runs alive.
-    pub fn connect_as(&self, client: Client) -> Result<Remote, String> {
         if let Some(remote) = self.cached_remote() {
             return Ok(remote);
         }
@@ -118,7 +112,7 @@ impl Context {
                 .map_err(|error| AppdError::CoreUnavailable(format!("Couldn't find appd: {error}")))?;
             let mut daemon = Command::new(executable);
             daemon.arg("daemon").arg(&storage_root);
-            shared::connect(&storage_root, client, Some(daemon)).await
+            shared::connect(&storage_root, Client::Cli, Some(daemon)).await
         });
         match result {
             Ok(remote) => {

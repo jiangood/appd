@@ -48,11 +48,6 @@ pub fn open_url(url: String) -> CommandResult {
 #[tauri::command]
 #[specta::specta]
 pub async fn open_folder(state: tauri::State<'_, AppState>, folder: Folder, app: FolderApp) -> CommandResult {
-    if let Some(result) =
-        crate::lan::call(&state, "open_folder", serde_json::json!({ "folder": folder, "app": app })).await
-    {
-        return result;
-    }
     let core = state.core()?;
     let folder = match folder {
         Folder::App { app_id } => {

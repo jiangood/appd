@@ -50,11 +50,7 @@ Set `APPD_STORAGE_ROOT` to use another folder. `config.json` holds the Apps, eac
     "appearance": "system",
     "logFontSize": 12,
     "launchAtLogin": false,
-    "startAllOnLogin": false,
-    "lanAccess": false,
-    "lanPassword": "",
-    "servers": [],
-    "activeServer": null
+    "startAllOnLogin": false
   }
 }
 ```
@@ -89,7 +85,7 @@ Each entry in `apps` is one independently manageable long-running command.
 
 ### `settings`
 
-The core keeps the `settings` block verbatim; the desktop app reads and writes its fields. Common fields are `appearance` (`system`, `light` or `dark`), `logFontSize`, `launchAtLogin`, `startAllOnLogin`, `lanAccess`, `lanPassword`, `servers` (other appd instances to connect to) and `activeServer`. The app also stores its one-time state there (`hasExplainedClose`). Import Configuration replaces this block along with the Apps.
+The core keeps the `settings` block verbatim; the desktop app reads and writes its fields. Common fields are `appearance` (`system`, `light` or `dark`), `logFontSize`, `launchAtLogin` and `startAllOnLogin`. The app also stores its one-time state there (`hasExplainedClose`). Import Configuration replaces this block along with the Apps.
 
 ## Environment
 
@@ -132,7 +128,7 @@ The earlier YAML Project file format is gone; there is no per-Project import or 
 
 ## Export and Import Configuration
 
-- **Export Configuration** writes the storage root's `config.json` to a file you choose. If `config.json` has not been written yet, it writes an empty schema-4 configuration. When the app is connected to another appd, Export reads that host's configuration.
+- **Export Configuration** writes the storage root's `config.json` to a file you choose. If `config.json` has not been written yet, it writes an empty schema-4 configuration.
 - **Import Configuration** reads a file, validates it, stops every running App, replaces `config.json` with the imported file, and reloads both the Apps and the settings. It replaces the whole configuration — every App with its environment, and `settings` — with no merge step or key-clash review. A file that omits `settings` resets the desktop app's settings to their defaults, so export your current `config.json` first if you want to keep them. An invalid file is rejected with what is wrong and the existing configuration is left unchanged.
 
 Export writes canonical JSON: object keys sorted, two-space indentation, a trailing newline, and unset optional fields omitted (`settings`, and each App's `port`, `runBefore` and `restartTime`). An exported file imports back unchanged, and importing then exporting it again produces the same text. A hand-edited file is normalized to the same canonical form on import.

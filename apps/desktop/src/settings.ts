@@ -9,10 +9,6 @@ let current: Settings = {
   logFontSize: 12,
   launchAtLogin: false,
   startAllOnLogin: false,
-  lanAccess: false,
-  lanPassword: "",
-  servers: [],
-  activeServer: null,
 };
 const listeners = new Set<() => void>();
 const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");

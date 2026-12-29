@@ -35,9 +35,6 @@ impl ListenerDetails {
 #[tauri::command]
 #[specta::specta]
 pub async fn listeners(state: tauri::State<'_, AppState>) -> CommandResult<Vec<ListenerDetails>> {
-    if let Some(result) = crate::lan::call(&state, "listeners", serde_json::json!({})).await {
-        return result;
-    }
     let core = state.core()?;
     let apps = core.library.apps();
     let listeners = core.targets.listeners().await;
@@ -49,8 +46,5 @@ pub async fn listeners(state: tauri::State<'_, AppState>) -> CommandResult<Vec<L
 #[tauri::command]
 #[specta::specta]
 pub async fn stop_listener(state: tauri::State<'_, AppState>, listener: Listener) -> CommandResult {
-    if let Some(result) = crate::lan::call(&state, "stop_listener", serde_json::json!({ "listener": listener })).await {
-        return result;
-    }
     Ok(state.core()?.targets.stop_listener(&listener, Origin::MainWindow).await?)
 }

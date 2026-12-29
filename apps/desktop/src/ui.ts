@@ -30,28 +30,13 @@ export type Alert =
     };
 
 /** The sections of Settings, in the rail's order. */
-export type SettingsSection = "general" | "appearance" | "remote" | "storage";
+export type SettingsSection = "general" | "appearance" | "storage";
 
 /** An editor over the main window, one at a time. */
 export type Sheet =
   | { kind: "addApp" }
   | { kind: "editApp"; appId: Id }
-  | { kind: "detectApps" }
-  /** Another appd on the local network. */
-  | { kind: "addServer" }
-  /** A folder path typed for a remote server's editors. */
-  | {
-      kind: "remotePath";
-      title: string;
-      start: string | null;
-      resolve: (path: string | null) => void;
-    }
-  /** A new folder's name in a remote folder. */
-  | {
-      kind: "newFolder";
-      parent: string;
-      resolve: (name: string | null) => void;
-    };
+  | { kind: "detectApps" };
 
 /** The UI's own state, outside the core. */
 export type UiState = {
@@ -113,35 +98,6 @@ export function showSheet(sheet: Sheet) {
 
 export function closeSheet() {
   update({ sheet: null });
-}
-
-/** Asks for a folder path on a remote server; `null` when cancelled. */
-export function chooseRemotePath(title: string, start: string | null): Promise<string | null> {
-  return new Promise((resolve) => {
-    showSheet({
-      kind: "remotePath",
-      title,
-      start,
-      resolve: (path) => {
-        closeSheet();
-        resolve(path);
-      },
-    });
-  });
-}
-
-/** Asks for a new folder's name inside `parent` on a remote server; `null` when cancelled. */
-export function chooseNewFolderName(parent: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    showSheet({
-      kind: "newFolder",
-      parent,
-      resolve: (name) => {
-        closeSheet();
-        resolve(name);
-      },
-    });
-  });
 }
 
 export function setPaletteOpen(isPaletteOpen: boolean) {

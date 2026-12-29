@@ -23,8 +23,6 @@ cargo run -p cli -- add <key> --working-directory <dir> --command <line> [option
 cargo run -p cli -- edit <key> [options]
 cargo run -p cli -- remove <key>
 cargo run -p cli -- info                    # version, storage root and config.json path
-cargo run -p cli -- serve --password-file <file> [--bind ADDR] [--port N]
-cargo run -p cli -- service install|uninstall|status [--user] [serve options]
 cargo install --path cli                    # put `appd` in ~/.cargo/bin
 ```
 
@@ -32,7 +30,7 @@ Apps are matched by their keys globally, or by letters in order (`FuzzyMatch`). 
 
 `logs` prints the latest Run's output and tail; `--follow` subscribes to the shared core's log stream, and `--clear` empties only the in-memory buffer, never log files. There is no CLI import/export: one `config.json` holds the configuration, and `appd info` / `appd version` print its path. The app bundles the command: `/usr/bin/appd` in the Linux `.deb` and `.rpm`, and `appd.exe` beside the app on Windows. Set `APPD_VERSION` when building it to stamp the app's release version into `--version`.
 
-`serve` runs the shared core as a persistent client (`Client::App`, so Runs stay up while it serves) and starts the engine's LAN TCP server (`engine::lan`) with the password read from a file. `service install` writes a systemd unit that runs `appd serve` at boot and keeps it running in the background; `--user` installs a user unit and lingering. The internal `daemon` command runs the shared core the app and CLI drive.
+The internal `daemon` command runs the shared core the app and CLI drive.
 
 ## Storage
 

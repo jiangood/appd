@@ -6,7 +6,6 @@ import { Announcer } from "./components/Announcer";
 import { AppsActions, AppsColumn } from "./components/AppsColumn";
 import { CommandPalette } from "./components/CommandPalette";
 import { EmptyState, KeyTip } from "./components/EmptyState";
-import { FilesView } from "./components/FilesView";
 import { FolderIcon, LinesIcon } from "./components/Icons";
 import { LogPane } from "./components/LogPane";
 import { PortsView } from "./components/PortsView";
@@ -20,7 +19,7 @@ import { loadHome } from "./paths";
 import type { Navigator } from "./palette";
 import { onPerfMeasurement, runPerfMeasurement } from "./perf";
 import { allApps, noApp, type AppSelection, type SidebarSelection } from "./selection";
-import { loadSettings, saveSettings, useSettings } from "./settings";
+import { loadSettings } from "./settings";
 import { useWindowShortcuts } from "./shortcuts";
 import { startCore, useCore } from "./store";
 import { showSheet, useUi } from "./ui";
@@ -38,7 +37,6 @@ function start(): Promise<void> {
 
 export function App() {
   const core = useCore();
-  const settings = useSettings();
 
   useEffect(() => {
     void start();
@@ -46,23 +44,13 @@ export function App() {
 
   if (core.phase === "loading") return null;
   if (core.phase === "failed") {
-    const isRemote = settings.activeServer !== null;
-    const useThisComputer = async () => {
-      if (await saveSettings({ activeServer: null })) window.location.reload();
-    };
     return (
       <main className="failed" role="alert">
         <EmptyState
           icon={<FolderIcon size={40} />}
-          title={isRemote ? "Couldn’t connect to the server" : "appd couldn’t open its data"}
+          title="appd couldn’t open its data"
           description={core.message}
-        >
-          {isRemote && (
-            <button className="button" onClick={() => void useThisComputer()}>
-              Use This Computer
-            </button>
-          )}
-        </EmptyState>
+        />
       </main>
     );
   }
@@ -70,7 +58,7 @@ export function App() {
   return <MainWindow view={core.view} />;
 }
 
-/** Sidebar → Apps (or Ports/Files) → log, with the sheets and alerts over them. */
+/** Sidebar → Apps (or Ports) → log, with the sheets and alerts over them. */
 function MainWindow({ view }: { view: CoreView }) {
   const [sidebarSelection, setSidebarSelection] = useState<SidebarSelection>(null);
   const [selection, setSelection] = useState<AppSelection>(noApp);
@@ -78,7 +66,6 @@ function MainWindow({ view }: { view: CoreView }) {
   const isBehindModal = isPaletteOpen || sheet !== null || alerts.length > 0;
 
   const isPorts = sidebarSelection?.kind === "ports";
-  const isFiles = sidebarSelection?.kind === "files";
   const select = (next: SidebarSelection) => {
     setSidebarSelection(next);
     setSelection(noApp);
@@ -108,11 +95,6 @@ function MainWindow({ view }: { view: CoreView }) {
           <>
             <Toolbar title="Ports" />
             <PortsView view={view} />
-          </>
-        ) : isFiles ? (
-          <>
-            <Toolbar title="Files" />
-            <FilesView />
           </>
         ) : (
           <>

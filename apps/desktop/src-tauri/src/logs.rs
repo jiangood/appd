@@ -104,21 +104,6 @@ pub async fn open_log(
     source: LogSource,
     batches: Channel<LogBatch>,
 ) -> CommandResult<u32> {
-    if let Some(connection) = crate::lan::connection(&state).await {
-        let remote = connection?;
-        let (stream_id, mut receiver) = remote.open_log(source.clone()).await?;
-        let id = state.logs.next_id.fetch_add(1, Ordering::Relaxed);
-        let task = tauri::async_runtime::spawn(async move {
-            let _guard = crate::lan::RemoteLogGuard::new(remote, stream_id);
-            while let Some(batch) = receiver.recv().await {
-                if batches.send(batch).is_err() {
-                    break;
-                }
-            }
-        });
-        state.logs.tasks.lock().unwrap().insert(id, task);
-        return Ok(id);
-    }
     let core = state.core()?;
     let (buffered, receiver) = subscribe_lines(core, source).await?;
     let id = state.logs.next_id.fetch_add(1, Ordering::Relaxed);
@@ -150,29 +135,11 @@ async fn subscribe_lines(
     }
 }
 
-pub(crate) async fn remote_lines(
-    core: &Core,
-    source: LogSource,
-) -> CommandResult<(Vec<LogLine>, mpsc::UnboundedReceiver<LogLine>)> {
-    subscribe_lines(core, source).await
-}
-
-pub(crate) async fn remote_batches(
-    buffered: Vec<LogLine>,
-    receiver: mpsc::UnboundedReceiver<LogLine>,
-    send: impl FnMut(LogBatch) -> bool + Send + 'static,
-) {
-    stream_batches(buffered, receiver, send).await;
-}
-
 /// Clears the Apps' buffers (the log files are kept). Open logs of them
 /// show only what comes next once reopened.
 #[tauri::command]
 #[specta::specta]
 pub async fn clear_logs(state: tauri::State<'_, AppState>, app_ids: Vec<Id>) -> CommandResult {
-    if let Some(result) = crate::lan::call(&state, "clear_logs", serde_json::json!({ "app_ids": &app_ids })).await {
-        return result;
-    }
     let targets = &state.core()?.targets;
     for app_id in app_ids {
         targets.clear_buffer(app_id).await?;

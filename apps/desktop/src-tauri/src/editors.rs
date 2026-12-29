@@ -113,11 +113,6 @@ pub async fn suggested_app_key(
     name: String,
     excluding: Option<Id>,
 ) -> CommandResult<Key> {
-    if let Some(result) =
-        crate::lan::call(&state, "suggested_app_key", serde_json::json!({ "name": name, "excluding": excluding })).await
-    {
-        return result;
-    }
     Ok(engine::suggested_app_key(&state.core()?.library.apps(), &name, excluding))
 }
 
@@ -139,9 +134,6 @@ pub fn app_version(app: tauri::AppHandle) -> String {
 #[tauri::command]
 #[specta::specta]
 pub async fn add_app(state: tauri::State<'_, AppState>, app: AppEdit) -> CommandResult<App> {
-    if let Some(result) = crate::lan::call(&state, "add_app", serde_json::json!({ "app": app })).await {
-        return result;
-    }
     let (new, variables, dependencies) = app.new_app()?;
     Ok(state.core()?.library.add_app(new, variables, dependencies, ORIGIN)?)
 }
@@ -149,11 +141,6 @@ pub async fn add_app(state: tauri::State<'_, AppState>, app: AppEdit) -> Command
 #[tauri::command]
 #[specta::specta]
 pub async fn edit_app(state: tauri::State<'_, AppState>, app_id: Id, app: AppEdit) -> CommandResult {
-    if let Some(result) =
-        crate::lan::call(&state, "edit_app", serde_json::json!({ "app_id": app_id, "app": app })).await
-    {
-        return result;
-    }
     state.core()?.library.edit_app(app_id, app.changes()?, ORIGIN)?;
     Ok(())
 }
@@ -162,9 +149,6 @@ pub async fn edit_app(state: tauri::State<'_, AppState>, app_id: Id, app: AppEdi
 #[tauri::command]
 #[specta::specta]
 pub async fn add_apps(state: tauri::State<'_, AppState>, apps: Vec<SuggestionEdit>) -> CommandResult<Vec<App>> {
-    if let Some(result) = crate::lan::call(&state, "add_apps", serde_json::json!({ "apps": apps })).await {
-        return result;
-    }
     let apps = new_apps(apps)?;
     Ok(state.core()?.library.add_apps(apps, ORIGIN)?)
 }
@@ -173,9 +157,6 @@ pub async fn add_apps(state: tauri::State<'_, AppState>, apps: Vec<SuggestionEdi
 #[tauri::command]
 #[specta::specta]
 pub async fn remove_app(state: tauri::State<'_, AppState>, app_id: Id) -> CommandResult {
-    if let Some(result) = crate::lan::call(&state, "remove_app", serde_json::json!({ "app_id": app_id })).await {
-        return result;
-    }
     let core = state.core()?;
     Ok(editing::remove_app(&core.library, &core.targets, app_id, ORIGIN).await?)
 }
@@ -184,9 +165,6 @@ pub async fn remove_app(state: tauri::State<'_, AppState>, app_id: Id) -> Comman
 #[tauri::command]
 #[specta::specta]
 pub async fn app_relations(state: tauri::State<'_, AppState>, app_id: Id) -> CommandResult<AppRelations> {
-    if let Some(result) = crate::lan::call(&state, "app_relations", serde_json::json!({ "app_id": app_id })).await {
-        return result;
-    }
     let library = &state.core()?.library;
     library.app(app_id)?;
     Ok(relations(library, app_id))
@@ -212,9 +190,6 @@ pub(crate) fn relations(library: &AppLibrary, app_id: Id) -> AppRelations {
 #[tauri::command]
 #[specta::specta]
 pub async fn scan_folder(state: tauri::State<'_, AppState>, path: String) -> CommandResult<Vec<AppSuggestion>> {
-    if let Some(result) = crate::lan::call(&state, "scan_folder", serde_json::json!({ "path": path })).await {
-        return result;
-    }
     Ok(state.core()?.targets.scan_folder(&path).await?)
 }
 
@@ -231,10 +206,6 @@ pub fn merge_suggestions(suggestions: Vec<AppSuggestion>) -> Option<AppSuggestio
 #[tauri::command]
 #[specta::specta]
 pub async fn export_config(state: tauri::State<'_, AppState>, file: String) -> CommandResult {
-    if let Some(result) = crate::lan::call::<String>(&state, "export_config", serde_json::json!({})).await {
-        let text = result?;
-        return write_config_file(&file, &text);
-    }
     let text = engine::export_config_text(&state.storage_root)?;
     write_config_file(&file, &text)
 }
@@ -250,11 +221,6 @@ fn write_config_file(file: &str, text: &str) -> CommandResult {
 pub async fn import_config(state: tauri::State<'_, AppState>, file: String) -> CommandResult {
     let text = std::fs::read_to_string(&file)
         .map_err(|error| AppdError::PersistenceFailed { path: file.clone(), reason: error.to_string() })?;
-    if let Some(result) =
-        crate::lan::call::<()>(&state, "import_config_text", serde_json::json!({ "text": &text })).await
-    {
-        return result;
-    }
     import_config_local(&state, &text).await
 }
 

@@ -91,21 +91,6 @@ pub async fn subscribe(
     state: tauri::State<'_, AppState>,
     events: Channel<CoreEvent>,
 ) -> Result<Snapshot, CommandError> {
-    if let Some(result) = crate::lan::connection(&state).await {
-        let remote = result?;
-        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
-        remote.add_event_listener(sender);
-        let snapshot: Snapshot = remote.call("subscribe", serde_json::json!({})).await?;
-        let task = tauri::async_runtime::spawn(async move {
-            while let Some(event) = receiver.recv().await {
-                if events.send(event).is_err() {
-                    return;
-                }
-            }
-        });
-        state.subscriptions.push(task);
-        return Ok(snapshot);
-    }
     let core = state.core()?;
     let (snapshot, task) = subscribe_task(core, move |event| events.send(event).is_ok());
     state.subscriptions.push(task);
@@ -113,10 +98,7 @@ pub async fn subscribe(
 }
 
 /// The snapshot now, and every change after it delivered to `send`.
-pub(crate) fn subscribe_task(
-    core: &Core,
-    mut send: impl FnMut(CoreEvent) -> bool + Send + 'static,
-) -> (Snapshot, JoinHandle<()>) {
+fn subscribe_task(core: &Core, mut send: impl FnMut(CoreEvent) -> bool + Send + 'static) -> (Snapshot, JoinHandle<()>) {
     let (library, mut library_events) = core.library.subscribe();
     let (statuses, mut app_events) = core.targets.subscribe();
     let snapshot = Snapshot {
@@ -140,11 +122,4 @@ pub(crate) fn subscribe_task(
         }
     });
     (snapshot, task)
-}
-
-/// The current snapshot, without subscribing to changes.
-pub(crate) fn snapshot(core: &Core) -> Snapshot {
-    let (snapshot, task) = subscribe_task(core, |_| false);
-    task.abort();
-    snapshot
 }

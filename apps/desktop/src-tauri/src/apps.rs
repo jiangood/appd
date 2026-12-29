@@ -34,11 +34,6 @@ pub async fn start_app(
     app_id: Id,
     port: Option<u16>,
 ) -> CommandResult<Option<BlockedStart>> {
-    if let Some(result) =
-        crate::lan::call(&state, "start_app", serde_json::json!({ "app_id": app_id, "port": port })).await
-    {
-        return result;
-    }
     let core = state.core()?;
     let status = core.targets.start(app_id, port, Origin::MainWindow).await?;
     blocked_start(core, &status).await
@@ -47,9 +42,6 @@ pub async fn start_app(
 #[tauri::command]
 #[specta::specta]
 pub async fn stop_app(state: tauri::State<'_, AppState>, app_id: Id) -> CommandResult {
-    if let Some(result) = crate::lan::call(&state, "stop_app", serde_json::json!({ "app_id": app_id })).await {
-        return result;
-    }
     state.core()?.targets.stop(app_id, Origin::MainWindow).await?;
     Ok(())
 }
@@ -57,9 +49,6 @@ pub async fn stop_app(state: tauri::State<'_, AppState>, app_id: Id) -> CommandR
 #[tauri::command]
 #[specta::specta]
 pub async fn restart_app(state: tauri::State<'_, AppState>, app_id: Id) -> CommandResult<Option<BlockedStart>> {
-    if let Some(result) = crate::lan::call(&state, "restart_app", serde_json::json!({ "app_id": app_id })).await {
-        return result;
-    }
     let core = state.core()?;
     let status = core.targets.restart(app_id, Origin::MainWindow).await?;
     blocked_start(core, &status).await
@@ -75,11 +64,6 @@ pub async fn run_stats(
     app_id: Id,
     previous: Option<RunStats>,
 ) -> CommandResult<Option<RunStats>> {
-    if let Some(result) =
-        crate::lan::call(&state, "run_stats", serde_json::json!({ "app_id": app_id, "previous": previous })).await
-    {
-        return result;
-    }
     Ok(state.core()?.targets.run_stats(app_id, previous).await?)
 }
 
@@ -91,12 +75,6 @@ pub async fn stop_holder_and_start(
     app_id: Id,
     holder: Listener,
 ) -> CommandResult<Option<BlockedStart>> {
-    if let Some(result) =
-        crate::lan::call(&state, "stop_holder_and_start", serde_json::json!({ "app_id": app_id, "holder": holder }))
-            .await
-    {
-        return result;
-    }
     let core = state.core()?;
     core.targets.stop_listener(&holder, Origin::MainWindow).await?;
     let status = core.targets.start(app_id, None, Origin::MainWindow).await?;
@@ -108,18 +86,12 @@ pub async fn stop_holder_and_start(
 #[tauri::command]
 #[specta::specta]
 pub async fn start_all(state: tauri::State<'_, AppState>) -> CommandResult {
-    if let Some(result) = crate::lan::call(&state, "start_all", serde_json::json!({})).await {
-        return result;
-    }
     Ok(state.core()?.targets.start_all(Origin::MainWindow).await?)
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn stop_all(state: tauri::State<'_, AppState>) -> CommandResult {
-    if let Some(result) = crate::lan::call(&state, "stop_all", serde_json::json!({})).await {
-        return result;
-    }
     Ok(state.core()?.targets.stop_all(Origin::MainWindow).await?)
 }
 

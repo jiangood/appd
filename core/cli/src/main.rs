@@ -1,6 +1,6 @@
 //! `appd`: the core without a UI. It reads the same storage as the
-//! desktop app, drives the shared core it uses, edits the same one
-//! `config.json`, and can serve the desktop app's LAN clients headlessly.
+//! desktop app, drives the shared core it uses, and edits the same one
+//! `config.json`.
 
 mod arguments;
 mod configure;
@@ -11,8 +11,6 @@ mod lifecycle;
 mod logs;
 mod ls;
 mod resolve;
-mod serve;
-mod service;
 mod signals;
 mod terminal;
 
@@ -55,8 +53,6 @@ fn run(command: Command, context: &Context) -> Result<(), String> {
         Command::Add(args) => configure::add(context, args)?,
         Command::Edit(args) => configure::edit(context, args)?,
         Command::Remove { app } => configure::remove(context, &app)?,
-        Command::Serve(args) => serve::run(context, args)?,
-        Command::Service { action, user, serve } => service::run(context, action, user, serve)?,
         Command::Daemon { storage_root } => engine::remote::shared::run(std::path::Path::new(&storage_root))?,
         Command::Hold { apps } => hold::run(context, &apps)?,
     }

@@ -4,15 +4,14 @@
 #![cfg(unix)]
 
 use std::io::{BufRead, BufReader, Read};
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use engine::lan::RemoteConn;
+use engine::remote::{Client, Remote, shared};
 use engine::{AppLibrary, Id};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tempfile::TempDir;
 
 /// How long a test waits for something before failing instead of hanging.
@@ -63,28 +62,14 @@ impl Home {
         self.command(arguments).output().unwrap()
     }
 
-    /// Runs `appd serve` in the background, keeping the shared core alive for
-    /// the lifecycle commands.
-    fn serve(&self) -> Serve {
-        let password_file = self.path().join("lan-password");
-        std::fs::write(&password_file, "secret\n").unwrap();
-        let probe = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = probe.local_addr().unwrap().port();
-        drop(probe);
-        let port_text = port.to_string();
-        let password = password_file.to_string_lossy().into_owned();
-        let mut child = self
-            .command(&["serve", "--bind", "127.0.0.1", "--port", &port_text, "--password-file", &password])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let output = Arc::new(Mutex::new(String::new()));
-        collect_output(&mut child, output.clone());
-        let serve = Serve { child, output, port };
-        serve.wait_for_output("serving LAN clients on");
-        serve
+    /// Keeps the shared core alive for the lifecycle commands.
+    fn core(&self) -> SharedCore {
+        let storage_root = self.storage_root();
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let root = storage_root.to_string_lossy().into_owned();
+        let daemon = self.command(&["daemon", &root]);
+        let remote = runtime.block_on(shared::connect(&storage_root, Client::App, Some(daemon))).unwrap();
+        SharedCore { runtime, remote }
     }
 
     /// Waits for the file an App writes when it has started, and returns
@@ -122,27 +107,15 @@ fn collect_output(child: &mut Child, output: Arc<Mutex<String>>) {
     }
 }
 
-/// A running `appd serve`.
-struct Serve {
-    child: Child,
-    output: Arc<Mutex<String>>,
-    port: u16,
+/// A connection that keeps the shared core of a test's storage root alive.
+struct SharedCore {
+    runtime: tokio::runtime::Runtime,
+    remote: Remote,
 }
 
-impl Serve {
-    fn output(&self) -> String {
-        self.output.lock().unwrap().clone()
-    }
-
-    fn wait_for_output(&self, text: &str) {
-        wait_until(|| self.output().contains(text), &format!("{text:?} in:\n{}", self.output()));
-    }
-}
-
-impl Drop for Serve {
+impl Drop for SharedCore {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let _ = self.runtime.block_on(self.remote.retire());
     }
 }
 
@@ -262,12 +235,12 @@ fn help_lists_the_headless_commands_and_not_the_removed_ones() {
         "edit <key>",
         "remove <key>",
         "info",
-        "serve",
-        "service install|uninstall|status",
     ] {
         assert!(stdout(&output).contains(command), "{command} in {}", stdout(&output));
     }
-    for removed in ["  up ", "  down ", "  hold ", "  apps ", "  ps ", "  status ", "  stats "] {
+    for removed in
+        ["  up ", "  down ", "  hold ", "  apps ", "  ps ", "  status ", "  stats ", "  serve ", "  service "]
+    {
         assert!(!stdout(&output).contains(removed), "{removed} still in {}", stdout(&output));
     }
 }
@@ -375,12 +348,12 @@ fn add_and_edit_change_the_one_config_file() {
     assert!(!apps.iter().any(|app| app.key.as_str() == "web"));
 
     // The notification reached a running shared core.
-    let serve = home.serve();
+    let core = home.core();
     let output = home.run(&["edit", "site", "--command", "echo again"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let output = home.run(&["ls", "site", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    drop(serve);
+    drop(core);
 }
 
 #[test]
@@ -410,7 +383,7 @@ fn add_and_edit_reject_invalid_input_in_the_cores_words() {
 #[test]
 fn remove_stops_the_app_then_deletes_its_configuration_and_logs() {
     let home = Home::new();
-    let serve = home.serve();
+    let core = home.core();
     let app_id = home.add_long_running("web", "web.pid");
     let logs = home.storage_root().join("logs").join(app_id.to_string());
     let started = home.run(&["start", "web"]);
@@ -424,7 +397,7 @@ fn remove_stops_the_app_then_deletes_its_configuration_and_logs() {
     wait_until(|| !process_group_exists(group), "the removed App's process group");
     assert!(!home.library().apps().iter().any(|app| app.key.as_str() == "web"));
     assert!(!logs.exists());
-    drop(serve);
+    drop(core);
 }
 
 // MARK: Lifecycle and status
@@ -432,7 +405,7 @@ fn remove_stops_the_app_then_deletes_its_configuration_and_logs() {
 #[test]
 fn start_stop_and_restart_drive_the_shared_core() {
     let home = Home::new();
-    let serve = home.serve();
+    let core = home.core();
     home.add_long_running("web", "web.pid");
     home.add_long_running("api", "api.pid");
 
@@ -471,7 +444,7 @@ fn start_stop_and_restart_drive_the_shared_core() {
     let stopped_all = home.run(&["stop"]);
     assert_eq!(stopped_all.status.code(), Some(0), "{}", stderr(&stopped_all));
     wait_until(|| !process_group_exists(api), "the stopped api process group");
-    drop(serve);
+    drop(core);
 }
 
 #[test]
@@ -493,7 +466,7 @@ fn start_keeps_an_app_running_without_another_client() {
 #[test]
 fn a_start_that_cannot_launch_says_why() {
     let home = Home::new();
-    let _serve = home.serve();
+    let _core = home.core();
     home.add("broken", "echo hi");
     let missing = home.path().join("missing").to_string_lossy().into_owned();
     let output = home.run(&["edit", "broken", "--working-directory", &missing]);
@@ -507,7 +480,7 @@ fn a_start_that_cannot_launch_says_why() {
 #[test]
 fn ls_shows_states_pids_ports_and_stats() {
     let home = Home::new();
-    let serve = home.serve();
+    let core = home.core();
     let db = home.add_long_running("db", "db.pid");
     let output = home.run(&["edit", "db", "--port", "54321"]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
@@ -576,7 +549,7 @@ fn ls_shows_states_pids_ports_and_stats() {
     wait_until(|| !process_group_exists(group), "the stopped db process group");
     wait_for_state(&home, "db", "stopped");
     let _ = db;
-    drop(serve);
+    drop(core);
 }
 
 // MARK: Logs
@@ -584,7 +557,7 @@ fn ls_shows_states_pids_ports_and_stats() {
 #[test]
 fn logs_tail_clear_and_follow() {
     let home = Home::new();
-    let serve = home.serve();
+    let core = home.core();
     home.add("web", "echo one; sleep 0.2; echo two");
     let started = home.run(&["start", "web"]);
     assert_eq!(started.status.code(), Some(0), "{}", stderr(&started));
@@ -618,121 +591,5 @@ fn logs_tail_clear_and_follow() {
     drop(follow);
     let stopped = home.run(&["stop", "follow"]);
     assert_eq!(stopped.status.code(), Some(0), "{}", stderr(&stopped));
-    drop(serve);
-}
-
-// MARK: Headless LAN server
-
-#[test]
-fn serve_accepts_desktop_lan_commands_and_reports_desktop_only_ones() {
-    let home = Home::new();
-    let serve = home.serve();
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-    let wrong = runtime.block_on(RemoteConn::connect("127.0.0.1", serve.port, "wrong"));
-    assert!(wrong.is_err());
-
-    let conn = runtime
-        .block_on(RemoteConn::connect("127.0.0.1", serve.port, "secret"))
-        .expect("sign in with the password file");
-    let working = home.path().to_string_lossy().into_owned();
-    let command = long_running(&home, "lan.pid");
-    let app: Value = runtime
-        .block_on(conn.call(
-            "add_app",
-            json!({
-                "app": {
-                    "key": "lanapp",
-                    "workingDirectory": working.clone(),
-                    "commandLine": command.clone(),
-                    "port": "",
-                    "variables": [],
-                    "dependencies": [],
-                    "manual": false,
-                    "runBefore": "",
-                    "restartTime": "",
-                }
-            }),
-        ))
-        .expect("add_app over LAN");
-    let app_id: Id = serde_json::from_value(app["id"].clone()).unwrap();
-    assert!(home.library().apps().iter().any(|candidate| candidate.id == app_id));
-
-    let snapshot: Value = runtime.block_on(conn.call("subscribe", json!({}))).expect("subscribe over LAN");
-    assert!(snapshot["apps"].as_array().unwrap().iter().any(|app| app["key"] == "lanapp"), "{snapshot}");
-    assert!(snapshot.get("environment").is_none(), "{snapshot}");
-    assert!(snapshot["statuses"].is_array(), "{snapshot}");
-
-    let edited: Value = runtime
-        .block_on(conn.call(
-            "edit_app",
-            json!({
-                "app_id": app_id,
-                "app": {
-                    "key": "lanapp",
-                    "workingDirectory": working.clone(),
-                    "commandLine": command.clone(),
-                    "port": "",
-                    "variables": [],
-                    "dependencies": [],
-                    "manual": false,
-                    "runBefore": "",
-                    "restartTime": "",
-                }
-            }),
-        ))
-        .expect("edit_app over LAN");
-    assert!(edited.is_null(), "{edited}");
-
-    let stats: Value = runtime
-        .block_on(conn.call("start_app", json!({ "app_id": app_id, "port": null })))
-        .expect("start_app over LAN");
-    assert!(stats.is_null());
-    let group = home.wait_for_pid("lan.pid");
-    let stats: Value = runtime
-        .block_on(conn.call("run_stats", json!({ "app_id": app_id, "previous": null })))
-        .expect("run_stats over LAN");
-    assert!(stats["memoryBytes"].as_u64().unwrap() > 0, "{stats}");
-
-    let (stream, mut batches) = runtime
-        .block_on(conn.open_log::<Value, Value>(json!({ "kind": "apps", "appIds": [app_id] })))
-        .expect("open_log over LAN");
-    let batch = runtime
-        .block_on(async { tokio::time::timeout(PATIENCE, batches.recv()).await })
-        .expect("a log batch in time")
-        .expect("a log batch");
-    assert!(batch["lines"].is_array(), "{batch}");
-    conn.close_log_stream(stream);
-
-    runtime.block_on(conn.call::<Value>("stop_app", json!({ "app_id": app_id }))).expect("stop_app over LAN");
-    wait_until(|| !process_group_exists(group), "the LAN-stopped process group");
-
-    let unsupported = runtime.block_on(conn.call::<Value>("fs_places", json!({})));
-    let error = unsupported.expect_err("desktop-only commands are refused");
-    assert!(error.message.contains("headless"), "{}", error.message);
-    drop(serve);
-}
-
-#[test]
-fn serve_needs_a_readable_nonempty_password_file() {
-    let home = Home::new();
-    let missing = home.path().join("missing-password");
-    let output = home.run(&["serve", "--bind", "127.0.0.1", "--password-file", &missing.to_string_lossy()]);
-    assert_eq!(output.status.code(), Some(1));
-    assert!(stderr(&output).contains("password file"), "{}", stderr(&output));
-    let empty = home.path().join("empty-password");
-    std::fs::write(&empty, "\n").unwrap();
-    let output = home.run(&["serve", "--bind", "127.0.0.1", "--password-file", &empty.to_string_lossy()]);
-    assert_eq!(output.status.code(), Some(1));
-    assert!(stderr(&output).contains("empty"), "{}", stderr(&output));
-}
-
-// MARK: Service
-
-#[cfg(target_os = "linux")]
-#[test]
-fn service_status_reports_a_missing_user_unit() {
-    let home = Home::new();
-    let output = home.run(&["service", "status", "--user"]);
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    assert!(stdout(&output).contains("not installed"), "{}", stdout(&output));
+    drop(core);
 }

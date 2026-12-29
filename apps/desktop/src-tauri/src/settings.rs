@@ -24,25 +24,6 @@ pub struct Settings {
     pub launch_at_login: bool,
     /// Whether a start at login also runs Start All for every App.
     pub start_all_on_login: bool,
-    /// Whether other computers on the local network may drive this appd.
-    pub lan_access: bool,
-    /// The password those computers sign in with.
-    pub lan_password: String,
-    /// Other appd instances this one can connect to, kept on this computer.
-    pub servers: Vec<ServerConfig>,
-    /// The server this app is showing; `None` for this computer.
-    pub active_server: Option<String>,
-}
-
-/// Another computer's appd that this one can connect to.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerConfig {
-    pub id: String,
-    pub name: String,
-    pub host: String,
-    pub port: u16,
-    pub password: String,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, Type)]
@@ -65,10 +46,6 @@ impl Default for Settings {
             log_font_size: 12,
             launch_at_login: false,
             start_all_on_login: false,
-            lan_access: false,
-            lan_password: String::new(),
-            servers: Vec::new(),
-            active_server: None,
         }
     }
 }
@@ -166,32 +143,15 @@ pub fn settings(state: tauri::State<'_, AppState>) -> Settings {
 /// Saves the settings and applies them.
 #[tauri::command]
 #[specta::specta]
-pub async fn save_settings(
-    state: tauri::State<'_, AppState>,
-    app: tauri::AppHandle,
-    settings: Settings,
-) -> CommandResult {
+pub async fn save_settings(state: tauri::State<'_, AppState>, settings: Settings) -> CommandResult {
     let log_font_size = if LOG_FONT_SIZES.contains(&settings.log_font_size) {
         settings.log_font_size
     } else {
         Settings::default().log_font_size
     };
     let settings = Settings { log_font_size, ..settings };
-    state.settings.save(settings.clone())?;
-    // A changed server list or active server reconnects on the next call.
-    {
-        let mut remote = state.remote.lock().await;
-        *remote = Default::default();
-    }
-    crate::lan::apply(&app, &settings);
+    state.settings.save(settings)?;
     Ok(())
-}
-
-/// Where this computer answers once LAN access is on, e.g. `192.168.1.5:47820`.
-#[tauri::command]
-#[specta::specta]
-pub fn lan_address() -> Option<String> {
-    crate::lan::address()
 }
 
 #[cfg(test)]

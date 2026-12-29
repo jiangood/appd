@@ -159,7 +159,7 @@ All state, process management, logs and persistence live in the core, which neve
 
 **The desktop bridge.** `apps/desktop/src-tauri/` exposes typed commands and events; `src/bindings.ts` is generated from them and the core's types (its `specta` feature) by `cargo test` in `src-tauri/`. The UI receives a snapshot, then diffs; log lines arrive in batches at most once per frame.
 
-**The app.** `AppModel` in the Rust shell owns the core and turns UI actions into core calls; views read it and never own processes or Runs. The window shows one Apps column and a log pane, with Ports (and remote Files) in the sidebar; App editing and settings are sheets/dialogs. Every action has a command-palette entry and a shortcut; Ctrl+/ shows them all.
+**The app.** `AppModel` in the Rust shell owns the core and turns UI actions into core calls; views read it and never own processes or Runs. The window shows one Apps column and a log pane, with Ports in the sidebar; App editing and settings are sheets/dialogs. Every action has a command-palette entry and a shortcut; Ctrl+/ shows them all.
 
 ## Platforms
 

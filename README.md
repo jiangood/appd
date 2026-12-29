@@ -14,9 +14,9 @@ appd is a fork of [localhost](https://github.com/marcellosso/localhost), MIT lic
 - **Logs**: each Run keeps its output in memory and on disk. All apps merges every App's logs, each line prefixed with its App Key.
 - **Environment**: per-App variables, stored as plain name/value maps in `config.json`.
 - **Configuration**: one `config.json` in appd's storage holds every App with its environment and the app's settings. Export Configuration writes the whole file; Import Configuration validates and replaces it. See [docs/configuration.md](docs/configuration.md).
-- **Command line**: control the same Apps and storage as the app: `ls`, `logs`, `start`, `stop`, `restart`, `add`, `edit`, `remove`, `info`, `serve` and `service`. `appd info` shows the version, storage root and the path of `config.json`. `appd serve` exposes LAN access on a headless host, and `appd service install` runs it as a systemd service at boot.
+- **Command line**: control the same Apps and storage as the app: `ls`, `logs`, `start`, `stop`, `restart`, `add`, `edit`, `remove` and `info`. `appd info` shows the version, storage root and the path of `config.json`.
 
-appd is not a bootloader, a CI runner, a production process manager or a terminal emulator. It runs the commands you already use, on your own machine, and never restarts an App on its own.
+appd is not a bootloader, a CI runner, a production process manager or a terminal emulator. It runs the commands you already use on your own machine, and never restarts an App on its own.
 
 ## Install
 
@@ -53,32 +53,9 @@ appd edit <key> [--key NEW] [--working-directory DIR] [--command LINE]
          [--restart-time HH:MM|--no-restart-time]
 appd remove <key>                 # stop it, then remove it and its logs
 appd info                         # version, storage root and config.json path
-appd serve [--bind ADDR] [--port N] --password-file <file>
-appd service install|uninstall|status [--user] [--password-file <file> ...]
 ```
 
 With no App names, `start` acts on every App that is not Manual, while `stop` and `restart` act on every App. Apps are matched by their keys, or by letters in order: `appd start ap` finds `api`, `appd start wb` finds `web`. `ls`, `logs`, `add`, `edit`, `remove` and `start`/`stop`/`restart` drive the same shared core as the desktop app; with no shared core running, Apps show as Stopped. There are no CLI import/export commands: `appd info` shows the one `config.json` to copy or back up. See [core/README.md](core/README.md#the-appd-command) for more.
-
-### Headless Linux hosts
-
-`appd serve` runs the shared core and the LAN server without the desktop app, so existing desktop clients can connect to a headless machine:
-
-```sh
-appd serve --bind 0.0.0.0 --port 47820 --password-file /etc/appd/lan-password
-```
-
-`appd service install` writes a systemd unit that runs `appd serve` at boot and keeps it running in the background. Without `--user` it installs a system service under `/etc/systemd/system/appd.service` (run with sudo); with `--user` it writes `~/.config/systemd/user/appd.service` and enables lingering so the service starts at boot without signing in. `service uninstall` removes it, and `service status` shows whether it is installed, active and enabled. The unit keeps the storage root (`APPD_STORAGE_ROOT`), bind address, port and password file given at install time. The password file is kept as plain text and LAN traffic is plain TCP, so only use it on a trusted local network.
-
-## LAN access
-
-One appd can drive another appd on the same local network:
-
-1. On the host, open **Settings › Remote**, set an access password, and turn on **Allow LAN access**. The address shown is the one the other computer connects to, e.g. `192.168.1.20:47820`.
-2. On the other computer, open **Settings › Remote** (or the server picker in the sidebar) and choose **Add Server…**. Enter that address and the password.
-3. The app then shows the host's Apps and Ports, and edits and start/stop actions happen there.
-4. While connected, **Files** in the sidebar browses the host's folders: upload files or folders (including a `.zip` archive such as a build's `dist\cvs-server.zip`), create and delete folders or files, and choose **Extract Here** on a `.zip` to extract it into the folder that holds it. Stop Apps that use the files before replacing them; extracting replaces same-named files and leaves other files in place.
-
-The server address and password are kept in the `settings` block of the connecting computer's `config.json`. Passwords are stored in plain text, like environment values in the configuration, and LAN traffic is plain TCP without encryption for now, so only use this on a trusted local network. Windows may ask to let appd through the firewall the first time; allow **Private networks**.
 
 ## Build from source
 
@@ -131,6 +108,7 @@ The storage root holds one `config.json` with every App and its environment, and
 
 ## Known gaps in this fork
 
+- **Remote access**: connecting to another appd over the LAN, remote file management and `appd serve` are removed; each appd manages this computer.
 - **WSL**: not supported. Apps run on Windows itself.
 - **Coding agents**: the app doesn't connect Claude Code, Cursor or Codex, and the core no longer serves an `mcp` command.
 - **Updates**: no updater, no update notices, no update feeds.

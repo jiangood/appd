@@ -19,9 +19,6 @@ Commands:
   edit <key> [options]        Edit an App
   remove <key>                Stop an App, then remove it and its logs
   info                        Show the version, storage root and config.json path
-  serve [options]             Serve LAN clients from this machine
-  service install|uninstall|status [options]
-                              Install appd serve as a systemd service
 
 An App is matched by its key, or by letters in order:
 `appd start web` finds App `web`.
@@ -47,15 +44,6 @@ Edit options (any of):
   --manual | --no-manual
   --run-before <line> | --no-run-before
   --restart-time <HH:MM> | --no-restart-time
-
-Serve options:
-  --port <N>                  TCP port (default 47820)
-  --bind <address>            Address to bind (default 0.0.0.0)
-  --password-file <file>      File holding the password
-
-Service options:
-  --user                      Install a systemd user unit instead of a system unit
-  (install also takes the Serve options)
 
 Options:
   -h, --help       Show this help
@@ -91,12 +79,6 @@ pub enum Command {
     Remove {
         app: String,
     },
-    Serve(ServeArgs),
-    Service {
-        action: ServiceAction,
-        user: bool,
-        serve: Option<ServeArgs>,
-    },
     /// The shared core of a storage root, which the app starts when it
     /// isn't running: not for people, so not in the usage.
     Daemon {
@@ -107,13 +89,6 @@ pub enum Command {
     Hold {
         apps: Vec<String>,
     },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ServiceAction {
-    Install,
-    Uninstall,
-    Status,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -140,16 +115,6 @@ pub struct EditArgs {
     pub run_before: Option<Option<String>>,
     pub restart_time: Option<Option<String>>,
 }
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ServeArgs {
-    pub port: u16,
-    pub bind: String,
-    pub password_file: String,
-}
-
-pub const DEFAULT_LAN_PORT: u16 = 47820;
-pub const DEFAULT_LAN_BIND: &str = "0.0.0.0";
 
 /// Reads the arguments after the program name. `Err` says what is wrong.
 pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
@@ -179,8 +144,6 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
             [app] => Ok(Command::Remove { app: app.clone() }),
             _ => Err("Usage: appd remove <key>".into()),
         },
-        "serve" => Ok(Command::Serve(parse_serve(&rest)?)),
-        "service" => parse_service(&rest),
         "daemon" => match rest.as_slice() {
             [storage_root] => Ok(Command::Daemon { storage_root: storage_root.clone() }),
             _ => Err("Usage: appd daemon <storage root>".into()),
@@ -247,16 +210,6 @@ fn parse_logs(rest: &[String]) -> Result<Command, String> {
 
 fn parse_count(raw: &str) -> Result<usize, String> {
     raw.parse::<usize>().map_err(|_| format!("The line count must be a non-negative number, not “{raw}”."))
-}
-
-fn parse_port_number(flag: &str, raw: &str) -> Result<u16, String> {
-    let port = raw
-        .parse::<u16>()
-        .map_err(|_| format!("The port for {flag} must be a number from 1 to 65535, not “{raw}”."))?;
-    if port == 0 {
-        return Err(format!("The port for {flag} must be a number from 1 to 65535."));
-    }
-    Ok(port)
 }
 
 fn parse_signed_port(raw: &str) -> Result<i64, String> {
@@ -406,62 +359,6 @@ fn parse_edit(rest: &[String]) -> Result<Command, String> {
     }
     args.key = key.ok_or_else(|| "Usage: appd edit <key> [options]".to_string())?;
     Ok(Command::Edit(args))
-}
-
-fn parse_serve(rest: &[String]) -> Result<ServeArgs, String> {
-    let mut port = DEFAULT_LAN_PORT;
-    let mut bind = DEFAULT_LAN_BIND.to_string();
-    let mut password_file: Option<String> = None;
-    let mut index = 0;
-    while index < rest.len() {
-        match rest[index].as_str() {
-            "--port" => {
-                port = parse_port_number("--port", next_value(rest, &mut index, "--port")?)?;
-            }
-            "--bind" => bind = next_value(rest, &mut index, "--bind")?.to_string(),
-            "--password-file" => {
-                password_file = Some(next_value(rest, &mut index, "--password-file")?.to_string());
-            }
-            argument => return Err(format!("Unknown option `{argument}` for `serve`.")),
-        }
-        index += 1;
-    }
-    Ok(ServeArgs {
-        port,
-        bind,
-        password_file: password_file.ok_or_else(|| "`appd serve` needs --password-file <file>.".to_string())?,
-    })
-}
-
-fn parse_service(rest: &[String]) -> Result<Command, String> {
-    let Some(action) = rest.first() else {
-        return Err("Usage: appd service install|uninstall|status [options]".into());
-    };
-    let action = match action.as_str() {
-        "install" => ServiceAction::Install,
-        "uninstall" => ServiceAction::Uninstall,
-        "status" => ServiceAction::Status,
-        other => return Err(format!("Unknown service action `{other}`. Use install, uninstall or status.")),
-    };
-    let mut user = false;
-    let mut serve_args = Vec::new();
-    for argument in &rest[1..] {
-        if argument == "--user" {
-            user = true;
-        } else {
-            serve_args.push(argument.clone());
-        }
-    }
-    let serve = match action {
-        ServiceAction::Install => Some(parse_serve(&serve_args)?),
-        _ => {
-            if let Some(argument) = serve_args.first() {
-                return Err(format!("Unknown option `{argument}` for `service`."));
-            }
-            None
-        }
-    };
-    Ok(Command::Service { action, user, serve })
 }
 
 #[cfg(test)]
@@ -619,38 +516,9 @@ mod tests {
     }
 
     #[test]
-    fn reads_serve_and_service_options() {
-        assert_eq!(
-            parsed(&["serve", "--port", "5000", "--bind", "127.0.0.1", "--password-file", "/tmp/pw"]),
-            Ok(Command::Serve(ServeArgs { port: 5000, bind: "127.0.0.1".into(), password_file: "/tmp/pw".into() }))
-        );
-        assert_eq!(
-            parsed(&["serve", "--password-file", "/tmp/pw"]),
-            Ok(Command::Serve(ServeArgs {
-                port: DEFAULT_LAN_PORT,
-                bind: DEFAULT_LAN_BIND.into(),
-                password_file: "/tmp/pw".into(),
-            }))
-        );
-        assert!(parsed(&["serve"]).is_err());
-        assert_eq!(
-            parsed(&["service", "install", "--user", "--password-file", "/tmp/pw"]),
-            Ok(Command::Service {
-                action: ServiceAction::Install,
-                user: true,
-                serve: Some(ServeArgs {
-                    port: DEFAULT_LAN_PORT,
-                    bind: DEFAULT_LAN_BIND.into(),
-                    password_file: "/tmp/pw".into()
-                }),
-            })
-        );
-        assert_eq!(
-            parsed(&["service", "status", "--user"]),
-            Ok(Command::Service { action: ServiceAction::Status, user: true, serve: None })
-        );
-        assert!(parsed(&["service", "bogus"]).is_err());
-        assert!(parsed(&["service", "install"]).is_err());
+    fn serve_and_service_are_not_commands() {
+        assert!(parsed(&["serve", "--password-file", "/tmp/pw"]).is_err());
+        assert!(parsed(&["service", "status"]).is_err());
     }
 
     #[test]

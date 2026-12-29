@@ -306,73 +306,6 @@ async chooseConfigFile() : Promise<string | null> {
 async chooseExportConfigFile() : Promise<string | null> {
     return await TAURI_INVOKE("choose_export_config_file");
 },
-/**
- * Several files to upload to the active server.
- */
-async chooseUploadFiles() : Promise<string[] | null> {
-    return await TAURI_INVOKE("choose_upload_files");
-},
-/**
- * A folder to upload to the active server.
- */
-async chooseUploadFolder() : Promise<string | null> {
-    return await TAURI_INVOKE("choose_upload_folder");
-},
-/**
- * Folders the remote file view starts from: home, drives and Apps.
- */
-async fsPlaces() : Promise<Result<FilePlace[], CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("fs_places") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async fsList(path: string) : Promise<Result<DirListing, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("fs_list", { path }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async fsMkdir(path: string) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("fs_mkdir", { path }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async fsRemove(path: string) : Promise<Result<null, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("fs_remove", { path }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async fsExtractZip(path: string, onProgress: TAURI_CHANNEL<ExtractProgress>) : Promise<Result<ExtractSummary, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("fs_extract_zip", { path, onProgress }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Uploads local files and folders to the active server's `target_dir`.
- * Runs on the client; the selected paths are on this computer.
- */
-async uploadPaths(paths: string[], targetDir: string, onProgress: TAURI_CHANNEL<UploadProgress>) : Promise<Result<UploadSummary, CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("upload_paths", { paths, targetDir, onProgress }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async settings() : Promise<Settings> {
     return await TAURI_INVOKE("settings");
 },
@@ -386,12 +319,6 @@ async saveSettings(settings: Settings) : Promise<Result<null, CommandError>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
-},
-/**
- * Where this computer answers once LAN access is on, e.g. `192.168.1.5:47820`.
- */
-async lanAddress() : Promise<string | null> {
-    return await TAURI_INVOKE("lan_address");
 },
 /**
  * Streams `source` over `batches`: what is buffered first, then new
@@ -723,12 +650,6 @@ export type CoreEvent = { kind: "library"; event: AppLibraryEvent } |
  */
 { kind: "status"; event: StatusView }
 export type Cycle = { appId: Id; message: string }
-export type DirListing = { path: string; parent: string | null; entries: FileEntry[] }
-export type ExtractProgress = { files: number; totalFiles: number; bytes: number; current: string }
-export type ExtractSummary = { files: number; directories: number; bytes: number }
-export type FileEntry = { name: string; path: string; isDir: boolean; size: number; modifiedMs: number | null }
-export type FilePlace = { label: string; path: string; kind: FilePlaceKind }
-export type FilePlaceKind = "home" | "drive" | "app"
 /**
  * A folder an action opens.
  */
@@ -1007,10 +928,6 @@ sampledAtMicroseconds: number;
  * `None` without a previous sample of the same Run.
  */
 cpuPercent: number | null }
-/**
- * Another computer's appd that this one can connect to.
- */
-export type ServerConfig = { id: string; name: string; host: string; port: number; password: string }
 export type Settings = { appearance: Appearance; 
 /**
  * Points, for the log and the commands in App rows.
@@ -1023,23 +940,7 @@ launchAtLogin: boolean;
 /**
  * Whether a start at login also runs Start All for every App.
  */
-startAllOnLogin: boolean; 
-/**
- * Whether other computers on the local network may drive this appd.
- */
-lanAccess: boolean; 
-/**
- * The password those computers sign in with.
- */
-lanPassword: string; 
-/**
- * Other appd instances this one can connect to, kept on this computer.
- */
-servers: ServerConfig[]; 
-/**
- * The server this app is showing; `None` for this computer.
- */
-activeServer: string | null }
+startAllOnLogin: boolean }
 /**
  * Everything the UI shows, at the moment it subscribed.
  */
@@ -1093,16 +994,6 @@ export type Termination = { kind: "exited"; code: number } | { kind: "signaled";
  * The text attributes set by ANSI SGR sequences.
  */
 export type TextStyle = { foreground: AnsiColor | null; background: AnsiColor | null; isBold: boolean; isDim: boolean; isItalic: boolean; isUnderlined: boolean; isInverse: boolean; isStrikethrough: boolean }
-export type UploadProgress = { 
-/**
- * The file being sent, relative to the upload target.
- */
-label: string; 
-/**
- * Zero-based index of that file among the files being uploaded.
- */
-fileIndex: number; fileCount: number; uploadedBytes: number; totalBytes: number }
-export type UploadSummary = { files: number; bytes: number }
 /**
  * One variable row as the user left it.
  */
