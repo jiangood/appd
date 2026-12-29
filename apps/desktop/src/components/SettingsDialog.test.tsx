@@ -1,13 +1,16 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SettingsDialog } from "./SettingsDialog";
 
 const commands = vi.hoisted(() => ({
   storageFolder: vi.fn(),
   openStorageFolder: vi.fn(),
   appVersion: vi.fn(),
+  openUrl: vi.fn(),
 }));
 vi.mock("../bindings", () => ({ commands }));
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("SettingsDialog", () => {
   it("shows the current version", async () => {
@@ -30,5 +33,65 @@ describe("SettingsDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Open data folder" }));
     await waitFor(() => expect(commands.openStorageFolder).toHaveBeenCalledOnce());
+  });
+
+  it("checks for a newer version and opens its download", async () => {
+    commands.appVersion.mockResolvedValue("0.11.0");
+    commands.openUrl.mockResolvedValue({ status: "ok", data: null });
+    const release = {
+      tag_name: "v0.12.0",
+      html_url: "https://github.com/jiangood/appd/releases/tag/v0.12.0",
+      assets: [
+        {
+          name: "appd_0.12.0_x64-setup.exe",
+          browser_download_url:
+            "https://github.com/jiangood/appd/releases/download/v0.12.0/appd_0.12.0_x64-setup.exe",
+        },
+      ],
+    };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(release), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Windows NT 10.0)" });
+
+    render(<SettingsDialog initialSection="updates" onClose={() => {}} />);
+
+    expect(screen.getByRole("button", { name: "Updates" }).getAttribute("aria-current")).toBe("true");
+    await waitFor(() =>
+      expect((screen.getByRole("button", { name: "Check for Updates" }) as HTMLButtonElement).disabled).toBe(false),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Check for Updates" }));
+    expect(await screen.findByText("appd 0.12.0 is available.")).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.github.com/repos/jiangood/appd/releases/latest",
+      expect.objectContaining({ headers: { Accept: "application/vnd.github+json" } }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    await waitFor(() => expect(commands.openUrl).toHaveBeenCalledWith(release.assets[0].browser_download_url));
+  });
+
+  it("says when appd is up to date or why it couldn't check", async () => {
+    commands.appVersion.mockResolvedValue("0.11.0");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ tag_name: "v0.11.0", html_url: "" }), { status: 200 })),
+    );
+
+    render(<SettingsDialog initialSection="updates" onClose={() => {}} />);
+
+    const check = await screen.findByRole("button", { name: "Check for Updates" });
+    fireEvent.click(check);
+    expect(await screen.findByText("You’re running the latest version of appd.")).toBeTruthy();
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Check Again" }));
+    expect(
+      await screen.findByText("Couldn’t check for updates. Check your connection and try again."),
+    ).toBeTruthy();
   });
 });

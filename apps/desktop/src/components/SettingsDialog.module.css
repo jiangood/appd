@@ -114,6 +114,12 @@
   color: var(--text-secondary);
 }
 
+.rowActions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
 /* A path is monospaced and breaks anywhere, so a deep folder stays readable. */
 .path {
   overflow-wrap: anywhere;

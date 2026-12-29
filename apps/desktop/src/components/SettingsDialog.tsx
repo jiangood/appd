@@ -4,14 +4,16 @@ import type { Appearance } from "../bindings";
 import { commands } from "../bindings";
 import { saveSettings, useSettings } from "../settings";
 import { type SettingsSection, showAlert } from "../ui";
+import { checkForUpdate, type UpdateCheck } from "../updates";
 import { useModal } from "./Dialog";
-import { CircleHalfIcon, FolderIcon, GearIcon } from "./Icons";
+import { CircleHalfIcon, FolderIcon, GearIcon, UpdateIcon } from "./Icons";
 import styles from "./SettingsDialog.module.css";
 
 const sections: { id: SettingsSection; title: string; icon: ReactNode }[] = [
   { id: "general", title: "General", icon: <GearIcon size={13} /> },
   { id: "appearance", title: "Appearance", icon: <CircleHalfIcon size={13} /> },
   { id: "storage", title: "Storage", icon: <FolderIcon size={13} /> },
+  { id: "updates", title: "Updates", icon: <UpdateIcon size={13} /> },
 ];
 
 /** The log font sizes offered; settings.rs keeps the same list. */
@@ -76,6 +78,7 @@ export function SettingsDialog({
           {section === "general" && <GeneralSettings />}
           {section === "appearance" && <AppearanceSettings />}
           {section === "storage" && <StorageSettings />}
+          {section === "updates" && <UpdatesSettings currentVersion={version} />}
         </div>
         <span className={`mono ${styles.version}`}>{version ? `appd ${version}` : "appd"}</span>
         <button className={`button ${styles.done}`} onClick={onClose}>
@@ -96,7 +99,7 @@ function SectionHeader({ title, subtitle }: { title: string; subtitle: string })
 }
 
 /** A setting: its name and a line of explanation, the control on the right. */
-function SettingsRow({ title, detail, children }: { title: string; detail?: ReactNode; children: ReactNode }) {
+function SettingsRow({ title, detail, children }: { title: string; detail?: ReactNode; children?: ReactNode }) {
   return (
     <div className={styles.row}>
       <div className={styles.rowText}>
@@ -204,6 +207,82 @@ function StorageSettings() {
         <button className="button" aria-label="Open data folder" onClick={() => void open()}>
           Open Folder
         </button>
+      </SettingsRow>
+    </>
+  );
+}
+
+type UpdateStatus = { kind: "idle" } | { kind: "checking" } | UpdateCheck;
+
+/** Updates: checks GitHub Releases when asked, then opens the download. */
+function UpdatesSettings({ currentVersion }: { currentVersion: string | null }) {
+  const [status, setStatus] = useState<UpdateStatus>({ kind: "idle" });
+
+  const check = async () => {
+    if (!currentVersion) return;
+    setStatus({ kind: "checking" });
+    setStatus(await checkForUpdate(currentVersion));
+  };
+
+  const open = async (url: string) => {
+    const result = await commands.openUrl(url);
+    if (result.status === "error") showAlert({ kind: "error", message: result.error.message });
+  };
+
+  let detail: ReactNode;
+  switch (status.kind) {
+    case "idle":
+      detail = "Checks GitHub Releases for a newer version.";
+      break;
+    case "checking":
+      detail = "Checking GitHub Releases…";
+      break;
+    case "upToDate":
+      detail = "You’re running the latest version of appd.";
+      break;
+    case "available":
+      detail = `appd ${status.update.version} is available.`;
+      break;
+    case "failed":
+      detail = status.message;
+      break;
+  }
+
+  return (
+    <>
+      <SectionHeader title="Updates" subtitle="appd checks GitHub Releases only when you ask." />
+      <SettingsRow
+        title="Current version"
+        detail={currentVersion ? <span className="mono">appd {currentVersion}</span> : "Reading the version…"}
+      />
+      <SettingsRow
+        title="Check for updates"
+        detail={
+          <span role={status.kind === "failed" ? "alert" : "status"} className={styles.detail}>
+            {detail}
+          </span>
+        }
+      >
+        {status.kind === "available" ? (
+          <div className={styles.rowActions}>
+            {status.update.downloadUrl !== status.update.notesUrl && (
+              <button className="button" onClick={() => void open(status.update.notesUrl)}>
+                Release Notes
+              </button>
+            )}
+            <button className="button accent" onClick={() => void open(status.update.downloadUrl)}>
+              Download
+            </button>
+          </div>
+        ) : (
+          <button
+            className="button"
+            disabled={status.kind === "checking" || !currentVersion}
+            onClick={() => void check()}
+          >
+            {status.kind === "checking" ? "Checking…" : status.kind === "idle" ? "Check for Updates" : "Check Again"}
+          </button>
+        )}
       </SettingsRow>
     </>
   );

@@ -30,7 +30,7 @@ export type Alert =
     };
 
 /** The sections of Settings, in the rail's order. */
-export type SettingsSection = "general" | "appearance" | "storage";
+export type SettingsSection = "general" | "appearance" | "storage" | "updates";
 
 /** An editor over the main window, one at a time. */
 export type Sheet =

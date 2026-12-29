@@ -165,6 +165,14 @@ export const CircleHalfIcon = (props: Props) => (
   </Icon>
 );
 
+/** `arrow.up.circle`: Updates. */
+export const UpdateIcon = (props: Props) => (
+  <Icon {...props}>
+    <circle cx="8" cy="8" r="6.3" />
+    <path d="M8 11.2V4.8M5.2 7.3 8 4.5l2.8 2.8" />
+  </Icon>
+);
+
 export const ChevronIcon = (props: Props) => (
   <Icon {...props} strokeWidth={1.8}>
     <path d="m6 3.5 4.5 4.5L6 12.5" />
