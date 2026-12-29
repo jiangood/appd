@@ -1,6 +1,6 @@
 # Releasing appd
 
-appd has one release channel: GitHub Releases. Each release carries the Windows installer and the Linux `.deb`, `.rpm` and AppImage, each with the `appd` command bundled, built from a `v*` tag by the [Release workflow](.github/workflows/release.yml). There is no Homebrew cask, no macOS package, no npm package and no updater feed.
+appd has one release channel: GitHub Releases. Each release carries the Windows installer and the Linux `.deb` and `.rpm`, each with the `appd` command bundled, built from a `v*` tag by the [Release workflow](.github/workflows/release.yml). There is no Homebrew cask, no macOS package, no npm package and no updater feed.
 
 ## Cut a release
 
@@ -14,13 +14,13 @@ appd has one release channel: GitHub Releases. Each release carries the Windows 
 
 3. Pushing the tag runs the **Release** workflow. It checks that the tag matches `tauri.conf.json`, builds the `appd` command and stamps it with the same version, builds the Windows installer and the Linux packages, checks that every Linux package carries `/usr/bin/appd`, and publishes a GitHub Release with:
    - `appd_0.7.0_x64-setup.exe`
-   - `appd-app_0.7.0_amd64.deb`, `appd-app-0.7.0-1.x86_64.rpm`, `appd-app_0.7.0_amd64.AppImage`
+   - `appd-app_0.7.0_amd64.deb`, `appd-app-0.7.0-1.x86_64.rpm`
    - a `.sha256` for each file
    - notes generated from the merged PRs, using the labels in [`.github/release.yml`](.github/release.yml)
 
 4. Open the release, install the artifacts on clean machines (or a new user profile), and check that:
    - on Windows, the tray icon appears and the window opens; a Project starts, opens in the browser and stops; Settings turns on **Launch appd at login**, and a sign-out/sign-in starts it in the tray; Start All on login works; `appd --version` beside the app reports `appd 0.7.0`;
-   - on Linux, the `.deb`, `.rpm` and AppImage install and run; the tray icon appears and the window opens; a Project starts, opens in the browser and stops; `/usr/bin/appd --version` reports `appd 0.7.0` and `appd projects` lists Projects.
+   - on Linux, the `.deb` and `.rpm` install and run; the tray icon appears and the window opens; a Project starts, opens in the browser and stops; `/usr/bin/appd --version` reports `appd 0.7.0` and `appd projects` lists Projects.
 
 ## Building locally
 
@@ -38,7 +38,7 @@ cd apps/desktop
 ./build-appd.sh
 ```
 
-The `.deb`, `.rpm` and AppImage are written to `src-tauri/target/release/bundle/`, and the script checks that each carries the `appd` command. To publish artifacts by hand, checksum each file and pass them to `gh release create v0.7.0 ... --generate-notes`.
+The `.deb` and `.rpm` are written to `src-tauri/target/release/bundle/`, and the script checks that each carries the `appd` command. To publish artifacts by hand, checksum each file and pass them to `gh release create v0.7.0 ... --generate-notes`.
 
 ## Versioning
 
@@ -46,7 +46,7 @@ The `.deb`, `.rpm` and AppImage are written to `src-tauri/target/release/bundle/
 
 ## Signing
 
-The Windows installer is not code-signed, so SmartScreen warns on first launch. Signing needs a Windows code signing certificate; it is not part of this fork's build. If one is added later, sign `appd-app.exe`, `appd.exe` and the NSIS installer with `signtool`, add the certificate to the workflow, and update the README's SmartScreen section. The Linux packages and AppImage are unsigned as well.
+The Windows installer is not code-signed, so SmartScreen warns on first launch. Signing needs a Windows code signing certificate; it is not part of this fork's build. If one is added later, sign `appd-app.exe`, `appd.exe` and the NSIS installer with `signtool`, add the certificate to the workflow, and update the README's SmartScreen section. The Linux packages are unsigned as well.
 
 ## If a release is wrong
 

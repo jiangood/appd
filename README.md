@@ -28,11 +28,10 @@ Download the latest release from [GitHub Releases](https://github.com/jiangood/a
 | **Windows** | `appd_<version>_x64-setup.exe` | Windows 10 or 11 x64. Installs for the current user only, no administrator rights. |
 | **Ubuntu, Debian** | `appd-app_<version>_amd64.deb` | Ubuntu 22.04+, Debian 12+, x86_64 |
 | **Fedora** | `appd-app-<version>-1.x86_64.rpm` | x86_64 |
-| **Other Linux** | `appd-app_<version>_amd64.AppImage` | x86_64, glibc as new as Ubuntu 22.04's |
 
 On Windows, run the installer: installing a newer version replaces the old one. The installer is not code-signed yet, so SmartScreen may say "Windows protected your PC": click **More info**, then **Run anyway**.
 
-On Ubuntu/Debian run `sudo apt install ./appd-app_<version>_amd64.deb`; on Fedora run `sudo dnf install ./appd-app-<version>-1.x86_64.rpm`. For the AppImage, `chmod +x` it and run it.
+On Ubuntu/Debian run `sudo apt install ./appd-app_<version>_amd64.deb`; on Fedora run `sudo dnf install ./appd-app-<version>-1.x86_64.rpm`.
 
 The Linux packages install the app as `appd-app` and the `appd` command as `/usr/bin/appd`. On Windows the command is installed beside the app as `appd.exe`; add that folder to `PATH` to run `appd` from any terminal. To build the command from a checkout instead, run `cargo install --path core/cli`.
 
@@ -62,7 +61,7 @@ With no App names, `start` acts on every App that is not Manual, while `stop` an
 
 Needs Rust 1.90 or later, Node 22 and pnpm 10.
 
-On Linux, install the WebKitGTK and tray libraries, then build the `.deb`, `.rpm` and AppImage:
+On Linux, install the WebKitGTK and tray libraries, then build the `.deb` and `.rpm`:
 
 ```sh
 sudo apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
@@ -104,7 +103,6 @@ The storage root holds one `config.json` with every App and its environment, and
 ## Platform notes
 
 - **Linux tray**: the tray icon uses AppIndicator. Stock GNOME needs the AppIndicator and KStatusNotifierItem Support extension; without a tray, closing the window still leaves Apps running and launching appd again opens it.
-- **Linux AppImage**: AppImage builds rely on the system's WebKitGTK and tray libraries, as listed under Build from source.
 - **Plain-text values**: every environment value is stored in `config.json` in plain text on every platform in this fork; see [Data](#data).
 
 ## Known gaps in this fork

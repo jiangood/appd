@@ -8,7 +8,7 @@ appd remembers how each of a developer's local apps runs, starts them when they 
 
 > Open a project and immediately know how to run it.
 
-appd is a fork of [localhost](https://github.com/marcellosso/localhost). It ships a Tauri app for Windows and Linux (an NSIS installer, `.deb`, `.rpm` and AppImage) and the `appd` command bundled with it, all downloaded from GitHub Releases. There is no macOS app, no Homebrew cask, no npm package, no website and no updater. The core's macOS code paths remain for tests; Windows and Linux are the supported runtimes.
+appd is a fork of [localhost](https://github.com/marcellosso/localhost). It ships a Tauri app for Windows and Linux (an NSIS installer, `.deb` and `.rpm`) and the `appd` command bundled with it, all downloaded from GitHub Releases. There is no macOS app, no Homebrew cask, no npm package, no website and no updater. The core's macOS code paths remain for tests; Windows and Linux are the supported runtimes.
 
 appd is **not** a bootloader, a CI runner, a container or Kubernetes tool, a production or remote-server dashboard, an IDE, a terminal emulator or a cloud service. Node, Python, Bun, Cargo and plain shell commands all feel equally natural.
 
@@ -32,7 +32,7 @@ apps/desktop/            the Windows and Linux app (Tauri 2)
   src/                   React + TypeScript UI; src/bindings.ts is generated, never edited
   src-tauri/             Rust shell hosting the core
   build-appd.ps1         builds the Windows NSIS installer
-  build-appd.sh          builds the Linux .deb, .rpm and AppImage
+  build-appd.sh          builds the Linux .deb and .rpm
 scripts/                 package checks, e.g. check-linux-packages.sh
 docs/configuration.md    the config.json reference (user-facing)
 ```
@@ -165,7 +165,7 @@ All state, process management, logs and persistence live in the core, which neve
 
 | | Windows | Linux |
 |---|---|---|
-| App | Tauri: per-user NSIS installer | Tauri: `.deb`, `.rpm`, AppImage |
+| App | Tauri: per-user NSIS installer | Tauri: `.deb`, `.rpm` |
 | Command | `cmd.exe /s /c` | `$SHELL -l -c` |
 | Process tree | kill-on-close Job Object | session + process group |
 | Listeners | `GetExtendedTcpTable`, working directory from the PEB | `/proc/net/tcp{,6}` + `/proc/<pid>/fd` |
@@ -173,7 +173,7 @@ All state, process management, logs and persistence live in the core, which neve
 | Storage | `%APPDATA%\appd` | `$XDG_DATA_HOME/appd` (default `~/.local/share/appd`) |
 | Tray | notification area | AppIndicator |
 | Shared core | named pipe `\\.\pipe\appd-<hash>`, DACL for the user only | Unix socket `appd.sock` in the storage root, mode 0600 |
-| CLI location | `appd.exe` beside `appd-app.exe` | `/usr/bin/appd` in `.deb` and `.rpm`; inside the AppImage |
+| CLI location | `appd.exe` beside `appd-app.exe` | `/usr/bin/appd` in `.deb` and `.rpm` |
 
 The `config.json` schema is versioned; files from earlier versions are refused and left in place rather than migrated. `core/engine/tests/swift_compatibility.rs` checks that files written by earlier versions are refused untouched.
 
@@ -192,7 +192,7 @@ The hard-to-reverse choices, and why. Changing one is an issue and a discussion 
 - **Pipes, not a PTY.** Keeping stderr distinct matters for failures. The colour hints make up for the missing terminal.
 - **`$PORT`.** It is the existing convention, needs no parser and works the same from any client. A start never rewrites the configuration.
 - **Run stats sampled on request.** Nothing is sampled unless a stats popover is open (every 1.5 s), or `appd ls --stats` asks for a sample. The tree includes descendants that left the session. Memory is each platform's honest number.
-- **One release channel: GitHub Releases.** The Windows NSIS installer and the Linux `.deb`, `.rpm` and AppImage (each bundling the `appd` command) are built from a tag and attached to the release. No updater, no Homebrew, no npm package, no website: fewer moving parts and nothing to keep in step across channels.
+- **One release channel: GitHub Releases.** The Windows NSIS installer and the Linux `.deb` and `.rpm` (each bundling the `appd` command) are built from a tag and attached to the release. No updater, no Homebrew, no npm package, no website: fewer moving parts and nothing to keep in step across channels.
 - **One `appd` command, one app binary.** The desktop binary is `appd-app` so the bundled command can be `appd` in `/usr/bin` on Linux and beside `appd-app.exe` on Windows. The CLI is a sidecar built from `core/cli` and stamped with the release version through `APPD_VERSION`.
 - **Not sandboxed.** Sandboxes can't run arbitrary host commands or manage process trees and Job Objects.
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the Linux packages: appd-app with the appd command bundled beside it.
-# The result is src-tauri/target/release/bundle/{deb,rpm,appimage}/.
+# The result is src-tauri/target/release/bundle/{deb,rpm}/.
 # Needs Rust 1.90+, Node 22, pnpm 10, and the WebKitGTK/AppIndicator packages
 # listed in README.md.
 set -euo pipefail
@@ -24,9 +24,9 @@ if [[ $said != "appd $version" ]]; then
     exit 1
 fi
 
-echo "==> Building appd $version (.deb, .rpm, AppImage)" >&2
+echo "==> Building appd $version (.deb, .rpm)" >&2
 pnpm install --frozen-lockfile
-pnpm tauri build --bundles deb,rpm,appimage \
+pnpm tauri build --bundles deb,rpm \
     --config '{"bundle":{"externalBin":["binaries/appd"]}}'
 
 if command -v dpkg-deb >/dev/null && command -v bsdtar >/dev/null; then

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Checks that every Linux package carries the `appd` command: usr/bin/appd
-# (on the PATH as /usr/bin/appd once the .deb or .rpm is installed; inside
-# the AppImage), executable, reporting the expected version. Each package
+# (on the PATH as /usr/bin/appd once the .deb or .rpm is installed),
+# executable, reporting the expected version. Each package
 # is unpacked, so this doesn't depend on how a tool lists its paths. Every
 # package is checked, and every failure says what failed. Needs dpkg-deb and
 # bsdtar (libarchive-tools), which reads an .rpm whatever its compression.
@@ -42,7 +42,6 @@ unpack() {
     case $kind in
         .deb) output=$(dpkg-deb -x "$file" "$into" 2>&1) ;;
         .rpm) output=$(bsdtar -xf "$file" -C "$into" 2>&1) ;;
-        AppImage) output=$(cd "$into" && "$file" --appimage-extract 2>&1 > /dev/null) ;;
     esac
     local status=$?
     if (( status != 0 )); then
@@ -70,11 +69,10 @@ check() {
 }
 
 failed=0
-for package in ".deb:deb/*.deb" ".rpm:rpm/*.rpm" "AppImage:appimage/*.AppImage"; do
+for package in ".deb:deb/*.deb" ".rpm:rpm/*.rpm"; do
     kind=${package%%:*} pattern=${package#*:}
     root=$work/${kind#.}
     if file=$(one "$pattern") && unpack "$kind" "$file" "$root"; then
-        [[ $kind == AppImage ]] && root=$root/squashfs-root
         check "$kind" "$root" || failed=1
     else
         failed=1

@@ -1,6 +1,6 @@
 name: Release
 
-# appd ships the Windows installer and the Linux .deb, .rpm and AppImage,
+# appd ships the Windows installer and the Linux .deb and .rpm,
 # each with the `appd` command bundled, published on a v* tag.
 # There is no macOS, npm or Homebrew job.
 
@@ -63,9 +63,9 @@ jobs:
             echo "::error::The appd command says '$said', not 'appd $version'"
             exit 1
           fi
-      - name: Build the .deb, .rpm and AppImage
+      - name: Build the .deb and .rpm
         run: >
-          pnpm tauri build --bundles deb,rpm,appimage
+          pnpm tauri build --bundles deb,rpm
           --config '{"bundle":{"externalBin":["binaries/appd"]}}'
       - name: Check the appd command in every package
         run: ../../scripts/check-linux-packages.sh src-tauri/target/release/bundle "$(node -p "require('./src-tauri/tauri.conf.json').version")"
@@ -74,8 +74,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/linux"
           cp src-tauri/target/release/bundle/deb/*.deb \
-            src-tauri/target/release/bundle/rpm/*.rpm \
-            src-tauri/target/release/bundle/appimage/*.AppImage "$RUNNER_TEMP/linux/"
+            src-tauri/target/release/bundle/rpm/*.rpm "$RUNNER_TEMP/linux/"
           cd "$RUNNER_TEMP/linux"
           for file in *; do sha256sum "$file" > "$file.sha256"; done
           ls -l
