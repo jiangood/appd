@@ -40,6 +40,7 @@ fn main() -> ExitCode {
 fn run(command: Command, context: &Context) -> Result<(), String> {
     match command {
         Command::Help => context.terminal().print(arguments::USAGE),
+        Command::Version => context.terminal().print(&format!("appd {}", engine::VERSION)),
         Command::Info => {
             context.terminal().print(&format!("appd {}", engine::VERSION));
             context.terminal().print(&format!("Storage: {}", context.storage_root().display()));

@@ -47,11 +47,12 @@ Edit options (any of):
 
 Options:
   -h, --help       Show this help
-  -V, --version    Show the version and config.json path";
+  -V, --version    Show the version";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Help,
+    Version,
     Info,
     Ls {
         app: Option<String>,
@@ -129,7 +130,8 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, S
     match command.as_str() {
         "-h" | "--help" | "help" if rest.is_empty() => Ok(Command::Help),
         "help" | "-h" | "--help" => Err(format!("`{command}` takes no arguments.")),
-        "-V" | "--version" | "version" | "info" if rest.is_empty() => Ok(Command::Info),
+        "-V" | "--version" | "version" if rest.is_empty() => Ok(Command::Version),
+        "info" if rest.is_empty() => Ok(Command::Info),
         "version" | "info" | "-V" | "--version" => Err(format!("`{command}` takes no arguments.")),
         "ls" => parse_ls(&rest),
         "logs" => parse_logs(&rest),
@@ -373,9 +375,9 @@ mod tests {
     fn reads_each_command_and_its_arguments() {
         assert_eq!(parsed(&["help"]), Ok(Command::Help));
         assert_eq!(parsed(&["--help"]), Ok(Command::Help));
-        assert_eq!(parsed(&["-V"]), Ok(Command::Info));
-        assert_eq!(parsed(&["--version"]), Ok(Command::Info));
-        assert_eq!(parsed(&["version"]), Ok(Command::Info));
+        assert_eq!(parsed(&["-V"]), Ok(Command::Version));
+        assert_eq!(parsed(&["--version"]), Ok(Command::Version));
+        assert_eq!(parsed(&["version"]), Ok(Command::Version));
         assert_eq!(parsed(&["info"]), Ok(Command::Info));
         assert_eq!(parsed(&["ls"]), Ok(Command::Ls { app: None, json: false, stats: false, watch: false }));
         assert_eq!(

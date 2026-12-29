@@ -246,16 +246,19 @@ fn help_lists_the_headless_commands_and_not_the_removed_ones() {
 }
 
 #[test]
-fn version_and_info_name_the_version_storage_and_config_path() {
+fn version_prints_only_the_version_and_info_names_storage_and_config_path() {
     let home = Home::new();
-    for arguments in [&["--version"][..], &["version"], &["info"]] {
+    for arguments in [&["-V"][..], &["--version"], &["version"]] {
         let output = home.run(arguments);
         assert_eq!(output.status.code(), Some(0), "{arguments:?}: {}", stderr(&output));
-        let text = stdout(&output);
-        assert!(text.contains(&format!("appd {}", engine::VERSION)), "{arguments:?}: {text}");
-        assert!(text.contains(&home.storage_root().display().to_string()), "{arguments:?}: {text}");
-        assert!(text.contains(&home.storage_root().join("config.json").display().to_string()), "{arguments:?}: {text}");
+        assert_eq!(stdout(&output), format!("appd {}\n", engine::VERSION), "{arguments:?}");
     }
+    let output = home.run(&["info"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(text.contains(&format!("appd {}", engine::VERSION)), "{text}");
+    assert!(text.contains(&home.storage_root().display().to_string()), "{text}");
+    assert!(text.contains(&home.storage_root().join("config.json").display().to_string()), "{text}");
 }
 
 #[test]
