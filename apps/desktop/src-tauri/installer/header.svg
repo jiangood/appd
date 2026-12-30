@@ -11,9 +11,8 @@
   <rect width="150" height="57" fill="#FFFFFF"/>
   <!-- The app icon, small. -->
   <rect x="12" y="10" width="37" height="37" rx="9" fill="url(#fill)"/>
-  <g transform="translate(12.14 10.068) scale(0.036)" fill="#FF5C8A">
-    <circle cx="480" cy="552" r="160" fill="none" stroke="#FF5C8A" stroke-width="120"/>
-    <rect x="640" y="252" width="120" height="520" rx="60"/>
+  <g transform="translate(12.14 10.068) scale(0.036)" fill="none" stroke="#FF5C8A" stroke-width="120" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M300 732 L512 292 L724 732 M364 600 L660 600"/>
   </g>
   <text x="58" y="34" fill="#1C1C21"
         font-family="-apple-system, 'SF Pro Display', 'Helvetica Neue', sans-serif" font-size="17" font-weight="600">appd</text>
