@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "appd",
   "private": true,
   "version": "0.15.1",
@@ -29,4 +29,3 @@
     "vitest": "^5.1.2"
   }
 }
-
