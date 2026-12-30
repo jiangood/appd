@@ -75,7 +75,7 @@ pub fn show_window(app: &AppHandle, reveal: Option<Reveal>) {
 }
 
 /// The main window's size when it opens, as the macOS app's.
-const PREFERRED_SIZE: (f64, f64) = (1280.0, 800.0);
+const PREFERRED_SIZE: (f64, f64) = (960.0, 540.0);
 /// Its smallest size, as `minWidth`/`minHeight` in `tauri.conf.json`.
 const MINIMUM_SIZE: (f64, f64) = (720.0, 420.0);
 /// How much of the screen's work area an opening window may cover at most.
@@ -265,10 +265,10 @@ mod tests {
     #[test]
     fn opens_at_the_macos_apps_size_or_smaller_on_a_small_screen() {
         // 1920×1080 less a taskbar: room for the preferred size.
-        assert_eq!(fitted_size((1920.0, 1040.0)), (1280.0, 800.0));
-        // A 1366×768 laptop: 92% of the work area.
-        let (width, height) = fitted_size((1366.0, 728.0));
-        assert_eq!((width.round(), height.round()), (1257.0, 670.0));
+        assert_eq!(fitted_size((1920.0, 1040.0)), (960.0, 540.0));
+        // A small screen: 92% of the work area.
+        let (width, height) = fitted_size((800.0, 500.0));
+        assert_eq!((width.round(), height.round()), (736.0, 460.0));
         // Never below the minimum size.
         assert_eq!(fitted_size((640.0, 400.0)), (720.0, 420.0));
     }
