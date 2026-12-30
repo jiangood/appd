@@ -63,7 +63,11 @@ fn times(process: &OwnedHandle) -> Option<[u64; 4]> {
 
 /// The process's creation time, as wall-clock time.
 pub(super) fn start_time(pid: Pid) -> Option<ProcessStartTime> {
-    let [creation, ..] = times(&open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?)?;
+    let [creation, exit, ..] = times(&open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?)?;
+    // A handle may outlive the process; its exit time is set once it has ended.
+    if exit != 0 {
+        return None;
+    }
     let ticks = creation.saturating_sub(UNIX_EPOCH_IN_FILETIME);
     Some(ProcessStartTime { seconds: ticks / 10_000_000, microseconds: ticks % 10_000_000 / 10 })
 }

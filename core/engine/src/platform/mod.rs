@@ -323,6 +323,23 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
+    fn a_process_that_has_ended_has_no_start_time() {
+        let mut child = std::process::Command::new("ping")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id() as Pid;
+        assert!(ProcessStartTime::of(pid).is_some());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        // The Child still holds its handle, so the terminated process object
+        // remains visible by pid; it is not a live process.
+        assert_eq!(ProcessStartTime::of(pid), None);
+    }
+
+    #[test]
     fn finds_a_listening_socket_of_this_process() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
