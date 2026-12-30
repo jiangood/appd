@@ -1,8 +1,8 @@
-{
+﻿{
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "appd",
   "mainBinaryName": "appd-app",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "identifier": "io.github.jiangood.appd",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -44,7 +44,8 @@
     "longDescription": "appd remembers how each of your local development projects runs, and lets you start, stop and watch all of its Services from one window or the appd command.",
     "homepage": "https://github.com/jiangood/appd",
     "publisher": "jiangood",
-    "copyright": "Copyright © 2026 Marcel Losso. MIT License. Fork changes by jiangood.",
+    "copyright": "Copyright 漏 2026 Marcel Losso. MIT License. Fork changes by jiangood.",
     "license": "MIT"
   }
 }
+
