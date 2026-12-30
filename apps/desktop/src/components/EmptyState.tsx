@@ -11,12 +11,10 @@ type Props = {
   isStacked?: boolean;
   /** Quieter actions under the buttons, as links. */
   links?: { label: string; onClick: () => void }[];
-  /** A line under the buttons that teaches a shortcut, e.g. a `KeyTip`. */
-  tip?: ReactNode;
 };
 
 /** A column with nothing to show: an icon, a title, a line and actions. */
-export function EmptyState({ icon, title, description, children, isStacked = false, links, tip }: Props) {
+export function EmptyState({ icon, title, description, children, isStacked = false, links }: Props) {
   return (
     <div className={styles.empty}>
       <span className={styles.icon}>{icon}</span>
@@ -32,17 +30,6 @@ export function EmptyState({ icon, title, description, children, isStacked = fal
           ))}
         </div>
       )}
-      {tip}
     </div>
-  );
-}
-
-/** A line that names a shortcut in a key cap, e.g. "or press Ctrl+R", so an empty state teaches the keyboard too. */
-export function KeyTip({ before, keys, after }: { before: string; keys: string; after?: string }) {
-  return (
-    <p className={`${styles.tip} secondary`}>
-      {before} <kbd className="keyHint">{keys}</kbd>
-      {after && ` ${after}`}
-    </p>
   );
 }

@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { askAboutFoundOrphans, runLaunchChecks } from "./actions";
-import { commands, events, type Reveal } from "./bindings";
+import { commands, events, type Id, type Reveal } from "./bindings";
 import { Alerts } from "./components/Alerts";
 import { Announcer } from "./components/Announcer";
-import { AppsActions, AppsColumn, AppsMore } from "./components/AppsColumn";
-import { CommandPalette } from "./components/CommandPalette";
-import { EmptyState, KeyTip } from "./components/EmptyState";
+import { AppsActions, AppsColumn, ConfigActions } from "./components/AppsColumn";
+import { EmptyState } from "./components/EmptyState";
 import { FolderIcon, LinesIcon } from "./components/Icons";
 import { LogPane } from "./components/LogPane";
 import { PortsView } from "./components/PortsView";
@@ -13,13 +12,11 @@ import { Sheets } from "./components/Sheets";
 import { Toolbar } from "./components/Toolbar";
 import { APP_CONCEPT } from "./concepts";
 import type { CoreView } from "./core";
-import { appShortcut, shortcutLabel } from "./keyboard";
+import { useWindowNavigation } from "./navigation";
 import { loadHome } from "./paths";
-import type { Navigator } from "./palette";
 import { onPerfMeasurement, runPerfMeasurement } from "./perf";
 import { allApps, noApp, type AppSelection } from "./selection";
 import { loadSettings } from "./settings";
-import { useWindowShortcuts } from "./shortcuts";
 import { startCore, useCore } from "./store";
 import { showSheet, useUi } from "./ui";
 
@@ -57,12 +54,17 @@ export function App() {
   return <MainWindow view={core.view} />;
 }
 
+type Navigator = {
+  selectPorts: () => void;
+  selectApp: (appId: Id) => void;
+};
+
 /** Apps (or Ports) → log, with the sheets and alerts over them. */
 function MainWindow({ view }: { view: CoreView }) {
   const [showPorts, setShowPorts] = useState(false);
   const [selection, setSelection] = useState<AppSelection>(noApp);
-  const { isPaletteOpen, sheet, alerts } = useUi();
-  const isBehindModal = isPaletteOpen || sheet !== null || alerts.length > 0;
+  const { sheet, alerts } = useUi();
+  const isBehindModal = sheet !== null || alerts.length > 0;
 
   const navigator = useMemo<Navigator>(
     () => ({
@@ -77,7 +79,7 @@ function MainWindow({ view }: { view: CoreView }) {
     }),
     [],
   );
-  useWindowShortcuts({ view, selection, setSelection, navigator });
+  useWindowNavigation();
   useReveal(navigator);
   useEffect(() => onPerfMeasurement(() => setSelection(allApps)), []);
 
@@ -94,7 +96,7 @@ function MainWindow({ view }: { view: CoreView }) {
             <Toolbar
               title="Apps"
               actions={<AppsActions view={view} />}
-              more={<AppsMore />}
+              config={<ConfigActions />}
               onShowPorts={() => setShowPorts(true)}
             />
             <AppsColumn view={view} selection={selection} onSelect={setSelection} />
@@ -104,11 +106,6 @@ function MainWindow({ view }: { view: CoreView }) {
                   icon={<LinesIcon size={40} />}
                   title={view.apps.length === 0 ? "No Apps Yet" : "No App Selected"}
                   description={view.apps.length === 0 ? APP_CONCEPT : "Select an app to see its output."}
-                  tip={
-                    view.apps.length > 0 && (
-                      <KeyTip before="or press" keys={`${shortcutLabel(appShortcut(0)!)}…`} />
-                    )
-                  }
                 >
                   {view.apps.length === 0 && (
                     <>
@@ -126,7 +123,6 @@ function MainWindow({ view }: { view: CoreView }) {
         )}
       </div>
       <Sheets view={view} onSelectApp={(appId) => navigator.selectApp(appId)} />
-      {isPaletteOpen && <CommandPalette view={view} selection={selection} navigator={navigator} />}
       <Alerts view={view} />
       <Announcer view={view} />
     </div>

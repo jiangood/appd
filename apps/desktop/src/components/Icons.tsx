@@ -193,6 +193,13 @@ export const TrashIcon = (props: Props) => (
   </Icon>
 );
 
+/** `square.and.arrow.up`: Export Configuration. */
+export const ExportIcon = (props: Props) => (
+  <Icon {...props} strokeWidth={1.3}>
+    <path d="M5.5 5.5H4a1.2 1.2 0 0 0-1.2 1.2v6.1A1.2 1.2 0 0 0 4 14h8a1.2 1.2 0 0 0 1.2-1.2V6.7A1.2 1.2 0 0 0 12 5.5h-1.5M8 9.8v-8M5.3 4.5 8 1.8l2.7 2.7" />
+  </Icon>
+);
+
 /** `square.and.arrow.down`: Import Configuration. */
 export const ImportIcon = (props: Props) => (
   <Icon {...props} strokeWidth={1.3}>

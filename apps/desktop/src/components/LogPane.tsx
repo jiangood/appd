@@ -2,7 +2,6 @@ import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 
 import { start, startAll } from "../actions";
 import { commands, type Id, type LogSource, type Run } from "../bindings";
 import { type CoreView, appStatus, findApp } from "../core";
-import { SHORTCUTS, shortcutLabel } from "../keyboard";
 import type { LogBuffer } from "../log/buffer";
 import { lineMatches } from "../log/segments";
 import { useLog } from "../log/useLog";
@@ -12,15 +11,11 @@ import { hasPortWarning, isActive, lineText, portChangeExplanation, statusSummar
 import { showAlert } from "../ui";
 import { AppDots } from "./AppDots";
 import { appColor } from "./AppsColumn";
-import { KeyTip } from "./EmptyState";
 import { FailedBanner } from "./FailedBanner";
 import { ClearIcon, FilterIcon, PlayIcon } from "./Icons";
 import { type LogPrefix, LogView } from "./LogView";
-import { Menu } from "./Menu";
 import { AppStatsButton } from "./Stats";
 import styles from "./LogPane.module.css";
-
-const FIND = shortcutLabel({ code: "KeyF" });
 
 type Props = { view: CoreView; selection: AppSelection };
 
@@ -56,19 +51,6 @@ export function LogPane({ view, selection }: Props) {
     if (result.status === "error") showAlert({ kind: "error", message: result.error.message });
     setClearCount((count) => count + 1);
   };
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const isFind = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f";
-      const isClear = event.ctrlKey && event.key.toLowerCase() === "l";
-      if (!isFind && !isClear) return;
-      event.preventDefault();
-      if (isFind) filterField.current?.focus();
-      else void clearLogs();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  });
 
   const header =
     app && status ? (
@@ -134,7 +116,6 @@ export function LogPane({ view, selection }: Props) {
                     <PlayIcon size={11} />
                     Start {app.key}
                   </button>
-                  <KeyTip before="or press" keys={shortcutLabel(SHORTCUTS.startOrRestart)} />
                 </>
               )}
               {!app && view.apps.length > 0 && !isAnyActive && (
@@ -144,7 +125,6 @@ export function LogPane({ view, selection }: Props) {
                     <PlayIcon size={11} />
                     Start All
                   </button>
-                  <KeyTip before="or press" keys={shortcutLabel(SHORTCUTS.startAll)} />
                 </>
               )}
             </div>
@@ -165,12 +145,11 @@ type HeaderProps = {
 };
 
 function LogHeader({ children, filter, onFilter, filterField, onCopy, onClear }: HeaderProps) {
-  const [isFocused, setIsFocused] = useState(false);
   return (
     <header className={styles.header}>
       {children}
       <span className={styles.spacer} />
-      <label className={styles.filter} title={`Show only lines containing this text (${FIND})`}>
+      <label className={styles.filter} title="Show only lines containing this text">
         <FilterIcon size={11} />
         <input
           ref={filterField}
@@ -179,25 +158,25 @@ function LogHeader({ children, filter, onFilter, filterField, onCopy, onClear }:
           aria-label="Filter log"
           value={filter}
           spellCheck={false}
-          onFocus={() => setIsFocused(true)}
-          onBlur={() => setIsFocused(false)}
           onChange={(event) => onFilter(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Escape") onFilter("");
           }}
         />
-        {filter ? (
+        {filter && (
           <button className={styles.clear} aria-label="Clear Filter" onClick={() => onFilter("")}>
             <ClearIcon size={12} />
           </button>
-        ) : (
-          !isFocused && <span className="keyHint">{FIND}</span>
         )}
       </label>
-      <Menu
-        label="More log actions"
-        items={[{ label: "Copy Log", onSelect: onCopy }, ...(onClear ? [{ label: "Clear Log", onSelect: onClear }] : [])]}
-      />
+      <button className="button compact" title="Copy the visible log lines" onClick={onCopy}>
+        Copy
+      </button>
+      {onClear && (
+        <button className="button compact" title="Clear the log view" onClick={onClear}>
+          Clear
+        </button>
+      )}
     </header>
   );
 }

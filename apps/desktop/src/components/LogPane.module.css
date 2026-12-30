@@ -39,7 +39,7 @@
 }
 
 /* Without room, the run time gives way first, then the URL, then the
-   filter; the stats button and the `⋯` always stay in view. */
+   filter; the stats and log action buttons always stay in view. */
 .runTime {
   flex: 0 1000 auto;
 }

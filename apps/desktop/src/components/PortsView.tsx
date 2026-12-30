@@ -2,12 +2,11 @@ import { type CSSProperties, useEffect, useId, useState } from "react";
 import { requestStopListener } from "../actions";
 import { commands, type ListenerDetails } from "../bindings";
 import { type CoreView, findApp } from "../core";
-import { SHORTCUTS, shortcutLabel } from "../keyboard";
 import { listenerKey, listenerSubtitle, portsText } from "../listeners";
 import { spoken } from "../status";
 import { isNativeWindows } from "../targets";
 import { useUi } from "../ui";
-import { EmptyState, KeyTip } from "./EmptyState";
+import { EmptyState } from "./EmptyState";
 import { ChevronIcon, NetworkIcon } from "./Icons";
 import { appColor } from "./AppsColumn";
 import styles from "./PortsView.module.css";
@@ -76,7 +75,6 @@ export function PortsView({ view }: { view: CoreView }) {
             icon={<NetworkIcon size={40} />}
             title="No Listeners"
             description="Nothing of yours is listening on a TCP port. Apps you start show up here with their ports, and so does anything else that listens."
-            tip={<KeyTip before="Come back with" keys={shortcutLabel(SHORTCUTS.ports)} after="from anywhere." />}
           />
         ) : (
           <ul

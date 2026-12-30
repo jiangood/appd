@@ -15,8 +15,6 @@ export type Alert =
   | { kind: "orphans"; orphans: string[] }
   /** Settings, on `section` if given. */
   | { kind: "settings"; section?: SettingsSection }
-  /** Every shortcut, grouped (Ctrl+/). */
-  | { kind: "keyboardShortcuts" }
   /** Removing an App, which stops it first. */
   | { kind: "removeApp"; appId: Id; dependents: string[] }
   /** A yes/no question for a destructive or significant action. */
@@ -45,11 +43,9 @@ export type UiState = {
   /** Listeners being stopped, by `listenerKey`. */
   stoppingListeners: ReadonlySet<string>;
   sheet: Sheet | null;
-  /** Whether the command palette (Ctrl+K) is open. */
-  isPaletteOpen: boolean;
 };
 
-const initialState: UiState = { alerts: [], progress: null, stoppingListeners: new Set(), sheet: null, isPaletteOpen: false };
+const initialState: UiState = { alerts: [], progress: null, stoppingListeners: new Set(), sheet: null };
 let state: UiState = initialState;
 const listeners = new Set<() => void>();
 
@@ -97,10 +93,6 @@ export function showSheet(sheet: Sheet) {
 
 export function closeSheet() {
   update({ sheet: null });
-}
-
-export function setPaletteOpen(isPaletteOpen: boolean) {
-  update({ isPaletteOpen });
 }
 
 export function setProgress(progress: string | null) {

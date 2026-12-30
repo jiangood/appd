@@ -1,44 +1,3 @@
-import { useSyncExternalStore } from "react";
-
-// Shortcuts use Ctrl on Linux and Windows, and ⌘ on macOS, where the app runs
-// for development; Alt stands in for ⌘. Keys are matched by `event.code`, so
-// Ctrl+Alt+1 is found whatever character Alt makes the key type.
-
-export const isMac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
-
-/** A shortcut: the primary modifier (Ctrl, or ⌘), plus Shift or Alt, and a key. */
-export type Shortcut = {
-  /** `KeyboardEvent.code`, e.g. "KeyK", "Digit1", "Period", "BracketLeft". */
-  code: string;
-  shift?: boolean;
-  alt?: boolean;
-};
-
-const keyNames: Record<string, string> = { Period: ".", Comma: ",", Slash: "/", BracketLeft: "[", BracketRight: "]" };
-
-/** How the key is written, e.g. "K", "1", ".". */
-function keyName(code: string): string {
-  return keyNames[code] ?? code.replace(/^(Key|Digit)/, "");
-}
-
-/** e.g. "Ctrl+Shift+N" on Linux and Windows, "⇧⌘N" on macOS. */
-export function shortcutLabel({ code, shift, alt }: Shortcut): string {
-  if (isMac) return `${alt ? "⌥" : ""}${shift ? "⇧" : ""}⌘${keyName(code)}`;
-  return `Ctrl+${alt ? "Alt+" : ""}${shift ? "Shift+" : ""}${keyName(code)}`;
-}
-
-/** Whether the event is the shortcut, with no other modifier held. */
-export function isShortcut(event: KeyboardEvent, { code, shift = false, alt = false }: Shortcut): boolean {
-  const primary = isMac ? event.metaKey : event.ctrlKey;
-  const other = isMac ? event.ctrlKey : event.metaKey;
-  return primary && !other && event.shiftKey === shift && event.altKey === alt && event.code === code;
-}
-
-/** Whether the event has the primary modifier (and maybe others): one of the app's shortcuts, not typing. */
-export function hasPrimaryModifier(event: KeyboardEvent): boolean {
-  return isMac ? event.metaKey : event.ctrlKey;
-}
-
 /** Whether keys typed there are text, e.g. a search or a form field. */
 export function isTextField(element: Element | null): boolean {
   if (!(element instanceof HTMLElement)) return false;
@@ -48,24 +7,6 @@ export function isTextField(element: Element | null): boolean {
     !["checkbox", "radio", "button", "submit", "range", "color"].includes(element.type)
   );
 }
-
-/** The window's shortcuts; the palette shows them too. */
-export const SHORTCUTS = {
-  palette: { code: "KeyK" },
-  ports: { code: "Digit0" },
-  startOrRestart: { code: "KeyR" },
-  stop: { code: "Period" },
-  startAll: { code: "KeyR", shift: true },
-  stopAll: { code: "Period", shift: true },
-  previousApp: { code: "BracketLeft" },
-  nextApp: { code: "BracketRight" },
-  keyboardShortcuts: { code: "Slash" },
-  closeWindow: { code: "KeyW" },
-  quit: { code: "KeyQ" },
-} satisfies Record<string, Shortcut>;
-
-/** Ctrl+1…9 selects an App. */
-export const appShortcut = (index: number): Shortcut | null => (index < 9 ? { code: `Digit${index + 1}` } : null);
 
 // MARK: Columns
 
@@ -100,53 +41,4 @@ export function stepListbox(listbox: Element, offset: number) {
   if (next === current) return;
   options[next].click();
   options[next].scrollIntoView?.({ block: "nearest" });
-}
-
-// MARK: Badges
-
-/** Which rows show their shortcut number: Apps while Ctrl is held. */
-export type BadgeMode = "none" | "apps";
-
-let badgeMode: BadgeMode = "none";
-const badgeListeners = new Set<() => void>();
-let pending: ReturnType<typeof setTimeout> | null = null;
-
-function setBadgeMode(mode: BadgeMode) {
-  if (mode === badgeMode) return;
-  badgeMode = mode;
-  badgeListeners.forEach((listener) => listener());
-}
-
-/** Follows the modifier keys: Ctrl alone held ~0.4 s shows the badges; anything else hides them at once. */
-export function trackBadgeModifiers(event: KeyboardEvent) {
-  const isModifierOnly = ["Control", "Meta", "Alt", "Shift"].includes(event.key);
-  if (event.type === "keydown" && !isModifierOnly) {
-    if (pending) clearTimeout(pending);
-    pending = null;
-    return;
-  }
-  const primary = isMac ? event.metaKey : event.ctrlKey;
-  const other = isMac ? event.ctrlKey : event.metaKey;
-  const target: BadgeMode = !primary || other || event.shiftKey || event.altKey ? "none" : "apps";
-  if (pending) clearTimeout(pending);
-  pending = null;
-  if (target === "none" || badgeMode !== "none") return setBadgeMode(target);
-  pending = setTimeout(() => setBadgeMode(target), 400);
-}
-
-/** Hides the badges, e.g. when the window loses focus. */
-export function resetBadges() {
-  if (pending) clearTimeout(pending);
-  pending = null;
-  setBadgeMode("none");
-}
-
-export function useBadgeMode(): BadgeMode {
-  return useSyncExternalStore(
-    (listener) => {
-      badgeListeners.add(listener);
-      return () => badgeListeners.delete(listener);
-    },
-    () => badgeMode,
-  );
 }

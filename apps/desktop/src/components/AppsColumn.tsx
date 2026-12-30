@@ -3,7 +3,6 @@ import { openFolder, restart, start, startAll, stop, stopAll } from "../actions"
 import type { App, Folder, StatusView } from "../bindings";
 import { type CoreView, appStatus } from "../core";
 import { exportConfig, importConfig, requestRemoveApp } from "../editors";
-import { SHORTCUTS, shortcutLabel } from "../keyboard";
 import type { AppSelection } from "../selection";
 import {
   appRowLabel,
@@ -18,9 +17,8 @@ import {
 import { showSheet } from "../ui";
 import { AppDots } from "./AppDots";
 import { EmptyState } from "./EmptyState";
-import { GaugeIcon, PlayIcon, PlusIcon, StopIcon, TerminalIcon } from "./Icons";
-import { Menu, type MenuItem, useContextMenu } from "./Menu";
-import { ShortcutBadge } from "./ShortcutBadge";
+import { ExportIcon, GaugeIcon, ImportIcon, PlayIcon, PlusIcon, StopIcon, TerminalIcon } from "./Icons";
+import { type MenuItem, useContextMenu } from "./Menu";
 import { StateGlyph } from "./StateGlyph";
 import { AppsStats } from "./Stats";
 import styles from "./AppsColumn.module.css";
@@ -107,7 +105,7 @@ export function AppsColumn({ view, selection, onSelect }: Props) {
       </ul>
       <button className={`${styles.addAppButton} secondary`} onClick={() => showSheet({ kind: "addApp" })}>
         <PlusIcon size={11} />
-        <span className={styles.addButtonTitle}>Add</span>
+        <span className={styles.addButtonTitle}>Add App…</span>
       </button>
       {blankContext.menu}
     </section>
@@ -123,7 +121,7 @@ export function AppsActions({ view }: { view: CoreView }) {
       <button
         className="button accent"
         disabled={view.apps.length === 0}
-        title={`Start every app except Manual ones (${shortcutLabel(SHORTCUTS.startAll)})`}
+        title="Start every app except Manual ones"
         onClick={() => void startAll()}
       >
         <PlayIcon size={11} />
@@ -132,7 +130,7 @@ export function AppsActions({ view }: { view: CoreView }) {
       <button
         className="button"
         disabled={!anyStoppable}
-        title={`Stop All (${shortcutLabel(SHORTCUTS.stopAll)})`}
+        title="Stop every app"
         onClick={() => void stopAll()}
       >
         <StopIcon size={11} />
@@ -155,16 +153,19 @@ export function AppsActions({ view }: { view: CoreView }) {
   );
 }
 
-/** The More menu, after Ports in the toolbar. */
-export function AppsMore() {
+/** Configuration actions, after Ports in the toolbar. */
+export function ConfigActions() {
   return (
-    <Menu
-      label="More actions"
-      items={[
-        { label: "Export Configuration…", onSelect: () => void exportConfig() },
-        { label: "Import Configuration…", onSelect: () => void importConfig() },
-      ]}
-    />
+    <>
+      <button className="button" title="Export Configuration" onClick={() => void exportConfig()}>
+        <ExportIcon size={11} />
+        Export
+      </button>
+      <button className="button" title="Import Configuration" onClick={() => void importConfig()}>
+        <ImportIcon size={11} />
+        Import
+      </button>
+    </>
   );
 }
 
@@ -216,7 +217,6 @@ function AppRow({ app, apps, status, index, id, isSelected, onSelect }: RowProps
       </div>
       <div className={`${styles.command} mono secondary`}>{app.commandLine}</div>
       {isSelected && <AppActions app={app} status={status} />}
-      <ShortcutBadge kind="apps" index={index} />
       {context.menu}
     </li>
   );
@@ -232,7 +232,7 @@ function AppActions({ app, status }: { app: App; status: StatusView }) {
       <div className={styles.actions}>
         <button
           className="button compact prominent"
-          title={`Restart (${shortcutLabel(SHORTCUTS.startOrRestart)})`}
+          title="Restart"
           aria-label={`Restart ${app.key}`}
           onClick={act(() => restart(app.id))}
         >
@@ -240,7 +240,7 @@ function AppActions({ app, status }: { app: App; status: StatusView }) {
         </button>
         <button
           className="button compact"
-          title={`Stop (${shortcutLabel(SHORTCUTS.stop)})`}
+          title="Stop"
           aria-label={`Stop ${app.key}`}
           onClick={act(() => stop(app.id))}
         >
@@ -260,7 +260,7 @@ function AppActions({ app, status }: { app: App; status: StatusView }) {
     <div className={styles.actions}>
       <button
         className="button compact prominent"
-        title={`Start (${shortcutLabel(SHORTCUTS.startOrRestart)})`}
+        title="Start"
         aria-label={`Start ${app.key}`}
         onClick={act(() => start(app.id, null))}
       >
@@ -269,21 +269,13 @@ function AppActions({ app, status }: { app: App; status: StatusView }) {
       {status.state === "failed" && (
         <button
           className="button compact"
-          title={`Mark Stopped, keeping the log (${shortcutLabel(SHORTCUTS.stop)})`}
+          title="Mark Stopped, keeping the log"
           aria-label={`Dismiss ${app.key}`}
           onClick={act(() => stop(app.id))}
         >
           Dismiss
         </button>
       )}
-      <button
-        className="button compact"
-        title="Edit App"
-        aria-label={`Edit ${app.key}…`}
-        onClick={act(async () => showSheet({ kind: "editApp", appId: app.id }))}
-      >
-        Edit…
-      </button>
     </div>
   );
 }
