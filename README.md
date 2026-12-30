@@ -25,11 +25,11 @@ Download the latest release from [GitHub Releases](https://github.com/jiangood/a
 
 | | Download | Needs |
 |---|---|---|
-| **Windows** | `appd_<version>_x64-setup.exe` | Windows 10 or 11 x64. Installs for the current user only, no administrator rights. |
+| **Windows** | `appd_<version>_x64-setup.zip` | Windows 10 or 11 x64. Unzip and run the installer inside. Installs for the current user only, no administrator rights. |
 | **Ubuntu, Debian** | `appd-app_<version>_amd64.deb` | Ubuntu 22.04+, Debian 12+, x86_64 |
 | **Fedora** | `appd-app-<version>-1.x86_64.rpm` | x86_64 |
 
-On Windows, run the installer: installing a newer version replaces the old one. The installer is not code-signed yet, so SmartScreen may say "Windows protected your PC": click **More info**, then **Run anyway**.
+On Windows, unzip `appd_<version>_x64-setup.zip` and run `appd_<version>_x64-setup.exe`: installing a newer version replaces the old one. The installer is not code-signed yet, so SmartScreen may say "Windows protected your PC": click **More info**, then **Run anyway**.
 
 On Ubuntu/Debian run `sudo apt install ./appd-app_<version>_amd64.deb`; on Fedora run `sudo dnf install ./appd-app-<version>-1.x86_64.rpm`.
 

@@ -13,7 +13,7 @@ appd has one release channel: GitHub Releases. Each release carries the Windows 
    ```
 
 3. Pushing the tag runs the **Release** workflow. It checks that the tag matches `tauri.conf.json`, builds the `appd` command and stamps it with the same version, builds the Windows installer and the Linux packages, checks that every Linux package carries `/usr/bin/appd`, and publishes a GitHub Release with:
-   - `appd_0.7.0_x64-setup.exe`
+   - `appd_0.7.0_x64-setup.zip` (containing `appd_0.7.0_x64-setup.exe`)
    - `appd-app_0.7.0_amd64.deb`, `appd-app-0.7.0-1.x86_64.rpm`
    - a `.sha256` for each file
    - notes generated from the merged PRs, using the labels in [`.github/release.yml`](.github/release.yml)

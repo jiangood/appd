@@ -6,8 +6,8 @@ const release = {
   html_url: "https://github.com/jiangood/appd/releases/tag/v0.12.0",
   assets: [
     {
-      name: "appd_0.12.0_x64-setup.exe",
-      browser_download_url: "https://github.com/jiangood/appd/releases/download/v0.12.0/appd_0.12.0_x64-setup.exe",
+      name: "appd_0.12.0_x64-setup.zip",
+      browser_download_url: "https://github.com/jiangood/appd/releases/download/v0.12.0/appd_0.12.0_x64-setup.zip",
     },
     {
       name: "appd-app_0.12.0_amd64.deb",
@@ -42,8 +42,18 @@ describe("compareVersions", () => {
 
 describe("pickAsset", () => {
   it("picks the Windows installer only on Windows", () => {
-    expect(pickAsset(release.assets, "windows")?.name).toBe("appd_0.12.0_x64-setup.exe");
+    expect(pickAsset(release.assets, "windows")?.name).toBe("appd_0.12.0_x64-setup.zip");
     expect(pickAsset(release.assets, "other")).toBeNull();
+  });
+
+  it("still picks an unzipped installer from older releases", () => {
+    const legacy = [
+      {
+        name: "appd_0.12.0_x64-setup.exe",
+        browser_download_url: "https://github.com/jiangood/appd/releases/download/v0.12.0/appd_0.12.0_x64-setup.exe",
+      },
+    ];
+    expect(pickAsset(legacy, "windows")?.name).toBe("appd_0.12.0_x64-setup.exe");
   });
 });
 

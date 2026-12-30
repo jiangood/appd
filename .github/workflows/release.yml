@@ -129,14 +129,22 @@ jobs:
         run: >
           pnpm tauri build --bundles nsis
           --config '{"bundle":{"externalBin":["binaries/appd"]}}'
-      - name: Collect and checksum
-        shell: bash
+      - name: Zip, collect and checksum
+        shell: pwsh
         run: |
-          mkdir -p "$RUNNER_TEMP/windows"
-          cp src-tauri/target/release/bundle/nsis/*-setup.exe "$RUNNER_TEMP/windows/"
-          cd "$RUNNER_TEMP/windows"
-          for file in *; do sha256sum "$file" > "$file.sha256"; done
-          ls -l
+          $out = Join-Path $env:RUNNER_TEMP 'windows'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $installers = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe
+          if (-not $installers) { throw "No installer found" }
+          foreach ($installer in $installers) {
+            $zip = Join-Path $out ($installer.BaseName + '.zip')
+            Compress-Archive -Path $installer.FullName -DestinationPath $zip -CompressionLevel Optimal
+          }
+          foreach ($zip in Get-ChildItem $out/*.zip) {
+            $hash = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($zip.Name)" | Set-Content -Encoding ascii (Join-Path $out ($zip.Name + '.sha256'))
+          }
+          Get-ChildItem $out | Format-Table Name, Length
       - uses: actions/upload-artifact@v4
         with:
           name: windows

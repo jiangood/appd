@@ -70,7 +70,9 @@ export function pickAsset(
   target: "windows" | "other",
 ): ReleaseAsset | null {
   if (target !== "windows") return null;
-  return assets.find((asset) => asset.name.toLowerCase().endsWith("-setup.exe")) ?? null;
+  const find = (suffix: string) =>
+    assets.find((asset) => asset.name.toLowerCase().endsWith(suffix)) ?? null;
+  return find("-setup.zip") ?? find("-setup.exe");
 }
 
 export function platform(): "windows" | "other" {

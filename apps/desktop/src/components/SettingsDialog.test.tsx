@@ -43,9 +43,9 @@ describe("SettingsDialog", () => {
       html_url: "https://github.com/jiangood/appd/releases/tag/v0.12.0",
       assets: [
         {
-          name: "appd_0.12.0_x64-setup.exe",
+          name: "appd_0.12.0_x64-setup.zip",
           browser_download_url:
-            "https://github.com/jiangood/appd/releases/download/v0.12.0/appd_0.12.0_x64-setup.exe",
+            "https://github.com/jiangood/appd/releases/download/v0.12.0/appd_0.12.0_x64-setup.zip",
         },
       ],
     };
