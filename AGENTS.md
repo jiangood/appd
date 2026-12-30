@@ -16,17 +16,17 @@ appd is **not** a bootloader, a CI runner, a container or Kubernetes tool, a pro
 
 - **App-first, not process-first.** People think in "my API", "my web app", not in PIDs. Processes are details under an App.
 - **Local-first.** Configuration, logs and state live on the machine. No account, no backend, works offline.
-- **Commands are universal.** An App is a working directory, a command line and an environment. Knowledge of a runtime may shape a *suggestion*, never how an App runs.
+- **Commands are universal.** An App is a working directory, a command line and an environment. No runtime knowledge shapes how an App runs.
 - **Native and immediate.** Fast to launch, keyboard first, the platform's menus, windows and accessibility.
 - **Useful before clever.** Solve forgotten commands and terminal clutter very well before anything fancier.
 - **Beautiful is functional.** State, hierarchy and errors must read at a glance.
-- **Nothing silent.** No automatic restarts, no Suggestions applied without review, no files written into the user's project folders, no configuration rewritten behind their back.
+- **Nothing silent.** No automatic restarts, no files written into the user's project folders, no configuration rewritten behind their back.
 
 ## Repository
 
 ```text
 core/                    Cargo workspace: the UI-free core
-  engine/                Apps, Runs, logs, environment, Listeners, detection, persistence
+  engine/                Apps, Runs, logs, environment, Listeners, persistence
   cli/                   the `appd` command
 apps/desktop/            the Windows and Linux app (Tauri 2)
   src/                   React + TypeScript UI; src/bindings.ts is generated, never edited
@@ -44,12 +44,11 @@ The code, the UI and the docs use the same words. Use these, and avoid the alter
 | Term | Meaning | Avoid |
 |---|---|---|
 | **App** | One independently manageable long-running command: a working directory, a command line, an environment and an optional Port. Never inherently "a Node app". | service, process, task, job, script |
-| **Key** | The short, stable slug of an App (`my-saas`, `api`): lowercase letters and digits in groups separated by single hyphens, at most 64 characters. Unique app-wide. The **name** is the free-form label in a Suggestion before it gets a Key. | slug, id |
+| **Key** | The short, stable slug of an App (`my-saas`, `api`): lowercase letters and digits in groups separated by single hyphens, at most 64 characters. Unique app-wide. | slug, id |
 | **Configuration** | Everything appd remembers: Apps, their environments and the desktop settings in one `config.json` in appd's storage, never in your project folders. | config file, manifest, Project Configuration |
 | **Dependency** | An App that must be Running, or have Exited, before another starts. | requirement, prerequisite |
 | **Environment** | An App's variables in `config.json`: a plain map of variable names to text values. | variables, env vars (as a layer name) |
 | **Port** | The one TCP port an App is expected to listen on. It decides when the App is Running and where its URL points. Other ports it opens are not its Port. | listening port |
-| **Suggestion** | An App proposed by scanning a folder, applied only once the user checks it. | detected app |
 | **Run** | One execution of an App, launch until its whole process tree has ended. An App has at most one active Run. | process, session, instance |
 | **Manual** | An App that Start All skips unless something being started depends on it (`manual` in `config.json`). | Not in Start All |
 | **Listener** | Any process listening on a TCP port, attributed to a Run or to nobody (an Unmanaged Listener). | port owner |
@@ -114,10 +113,6 @@ These are product rules, not implementation details. A change that breaks one ne
 - Settings can start appd when the user signs in, hidden in the tray, and optionally run Start All. Both are off until the user turns them on. A start at login never shows the main window.
 - The login item goes through `tauri-plugin-autostart` on Windows and Linux; the app receives `--autostart` and does not open the main window for it.
 
-**Detection**
-- Scanning only reads: no network, nothing written. It looks at the root, folders up to two levels deep (skipping dependency, build and hidden folders) and folders detectors declare (workspace packages, Cargo members).
-- Detectors (Node, Python, Cargo) are small and independent and return plain command lines. Every Suggestion is reviewed: likely ones checked, the rest folded away, each editable before anything is saved.
-
 **Data**
 - One `config.json` (schema version 4) is the source of truth; logs and Run records sit beside it in the storage root. Storage from 0.9 and 0.10 (`projects/<PROJECT-ID>.json`) is converted into `config.json` on first launch and the old files are left untouched; schema-2 or schema-3 `config.json` files are refused with an error and left untouched. The desktop app still migrates its earlier `settings.json` into `config.json`. WSL targets are not supported.
 
@@ -125,7 +120,7 @@ These are product rules, not implementation details. A change that breaks one ne
 
 ```text
                       engine (Rust)
-       Apps · Runs · logs · environment · Listeners · detection
+       Apps · Runs · logs · environment · Listeners
                           │
       ┌───────────────────┴────────────────────┐
   Tauri app                              appd CLI
@@ -153,7 +148,6 @@ All state, process management, logs and persistence live in the core, which neve
 | `Targets`, `remote` | This machine's core behind one interface: in-process or through the shared core. |
 | `remote::shared` | The shared core: the `remote` protocol on a Unix socket in the storage root on Linux, or a named pipe named after it on Windows, started by its first client, one per storage root. Decides which Runs a disconnecting client takes with it. |
 | `listener` | Finds Listeners (`GetExtendedTcpTable`, `/proc`, libproc) and attributes them to Runs. |
-| `AppScanner` + detectors | Reads a folder and returns Suggestions. |
 | `storage` | Reads, validates, atomically writes `config.json`, imports and exports it, and refuses outdated schemas. |
 | `platform` | What differs per OS, behind small traits: launching and stopping, Listener scans, process start times and usage, storage paths. |
 

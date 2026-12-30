@@ -11,8 +11,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::{Call, Client, Hello, Message, PROTOCOL_VERSION, Request};
 use crate::{
-    AppEvent, AppOutputLine, AppStatus, AppSuggestion, AppdError, Id, LibrarySnapshot, Listener, Origin, Orphan,
-    OutputLine, RunStats,
+    AppEvent, AppOutputLine, AppStatus, AppdError, Id, LibrarySnapshot, Listener, Origin, Orphan, OutputLine, RunStats,
 };
 
 /// A connection to the core. Cheap to clone; every clone is the same
@@ -393,12 +392,5 @@ impl Remote {
                 Err(error)
             }
         }
-    }
-
-    // MARK: Detection
-
-    /// Suggestions for a folder where the core runs, as `AppScanner::scan_folder`.
-    pub async fn scan_folder(&self, path: &str) -> Result<Vec<AppSuggestion>, AppdError> {
-        self.call(Request::ScanFolder { path: path.to_string() }).await
     }
 }

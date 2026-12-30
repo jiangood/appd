@@ -35,8 +35,7 @@ export type SettingsSection = "general" | "appearance" | "storage" | "updates";
 /** An editor over the main window, one at a time. */
 export type Sheet =
   | { kind: "addApp" }
-  | { kind: "editApp"; appId: Id }
-  | { kind: "detectApps" };
+  | { kind: "editApp"; appId: Id };
 
 /** The UI's own state, outside the core. */
 export type UiState = {

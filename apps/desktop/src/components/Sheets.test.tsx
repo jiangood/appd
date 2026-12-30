@@ -8,17 +8,12 @@ import { Alerts } from "./Alerts";
 import { Sheets } from "./Sheets";
 
 const commands = vi.hoisted(() => ({
-  chooseFolder: vi.fn(),
   chooseWorkingDirectory: vi.fn(),
-  scanFolder: vi.fn(),
   suggestedAppKey: vi.fn(),
-  keyFromName: vi.fn(),
   addApp: vi.fn(),
   editApp: vi.fn(),
-  addApps: vi.fn(),
   removeApp: vi.fn(),
   appRelations: vi.fn(),
-  mergeSuggestions: vi.fn(),
   startApp: vi.fn(),
   stopApp: vi.fn(),
   restartApp: vi.fn(),

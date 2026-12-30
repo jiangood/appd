@@ -68,16 +68,8 @@ export function paletteItems(
     id: "new-app",
     title: "New App…",
     icon: { kind: "symbol", name: "new" },
-    shortcut: label(SHORTCUTS.newApp),
     keywords: "add create",
     run: () => showSheet({ kind: "addApp" }),
-  });
-  items.push({
-    id: "detect-apps",
-    title: "Detect Apps from Folder…",
-    icon: { kind: "symbol", name: "app" },
-    keywords: "scan folder detect suggestions",
-    run: () => showSheet({ kind: "detectApps" }),
   });
   items.push({
     id: "export-config",

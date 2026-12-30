@@ -8,7 +8,6 @@
 mod ansi;
 mod app_manager;
 mod dependencies;
-mod detection;
 pub mod editing;
 mod error;
 mod fold;
@@ -33,15 +32,10 @@ mod run_stats;
 mod storage;
 mod targets;
 mod validate;
-mod yaml;
 
 pub use ansi::{Ansi, AnsiColor, Span, StyledLine, TextStyle};
 pub use app_manager::{
     AppEvent, AppManager, AppManagerOptions, AppRunState, AppStatus, PortChange, PortChangeReason, Run,
-};
-pub use detection::{
-    AppDetector, AppScanner, AppSuggestion, CargoDetector, CommandSyntax, NodeDetector, PythonDetector,
-    ScannedDirectory, merge_suggestions,
 };
 pub use editing::{DirectoryEntry, DirectoryListing};
 pub use error::AppdError;

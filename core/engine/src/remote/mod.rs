@@ -35,7 +35,7 @@ pub use server::serve;
 use crate::{AppEvent, AppOutputLine, AppdError, Id, LibrarySnapshot, Listener, Origin, Orphan, OutputLine, RunStats};
 
 /// Changes whenever a message changes shape; both ends must speak the same.
-pub const PROTOCOL_VERSION: u32 = 11;
+pub const PROTOCOL_VERSION: u32 = 12;
 
 /// What a connection is, which decides what its disconnecting stops.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -171,9 +171,6 @@ pub(crate) enum Request {
     },
     CloseLog {
         stream: u64,
-    },
-    ScanFolder {
-        path: String,
     },
 }
 

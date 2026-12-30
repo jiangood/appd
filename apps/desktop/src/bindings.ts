@@ -185,12 +185,6 @@ async suggestedAppKey(name: string, excluding: Id | null) : Promise<Result<Key, 
     else return { status: "error", error: e  as any };
 }
 },
-/**
- * A Key derived from a Suggestion's name; empty if it has no usable characters.
- */
-async keyFromName(name: string) : Promise<string> {
-    return await TAURI_INVOKE("key_from_name", { name });
-},
 async appVersion() : Promise<string> {
     return await TAURI_INVOKE("app_version");
 },
@@ -205,17 +199,6 @@ async addApp(app: AppEdit) : Promise<Result<App, CommandError>> {
 async editApp(appId: Id, app: AppEdit) : Promise<Result<null, CommandError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("edit_app", { appId, app }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Adds the reviewed Suggestions in one save.
- */
-async addApps(apps: SuggestionEdit[]) : Promise<Result<App[], CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("add_apps", { apps }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -244,23 +227,6 @@ async appRelations(appId: Id) : Promise<Result<AppRelations, CommandError>> {
 }
 },
 /**
- * Suggestions for a folder, scanned on this machine.
- */
-async scanFolder(path: string) : Promise<Result<AppSuggestion[], CommandError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("scan_folder", { path }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Reviewed Suggestions merged into one, for the review's Merge.
- */
-async mergeSuggestions(suggestions: AppSuggestion[]) : Promise<AppSuggestion | null> {
-    return await TAURI_INVOKE("merge_suggestions", { suggestions });
-},
-/**
  * Writes the whole `config.json` to `file`, for Export Configuration.
  */
 async exportConfig(file: string) : Promise<Result<null, CommandError>> {
@@ -281,12 +247,6 @@ async importConfig(file: string) : Promise<Result<null, CommandError>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
-},
-/**
- * A folder, starting in `start` when it exists.
- */
-async chooseFolder(start: string | null) : Promise<string | null> {
-    return await TAURI_INVOKE("choose_folder", { start });
 },
 /**
  * An App's absolute working directory, starting in `start` when it exists.
@@ -528,32 +488,6 @@ export type AppRunState =
  * The Run ended on its own unsuccessfully, or could not be launched at all.
  */
 "failed"
-/**
- * An App that scanning a folder suggests. It is only a
- * proposal: the user reviews and edits it before anything is saved, and an
- * unchecked suggestion is never added.
- * 
- * Suggestions are plain command lines like any App. Detectors only shape
- * them, so a suggested App is never inherently "a Node app".
- */
-export type AppSuggestion = { name: string; key: Key; 
-/**
- * Relative to the scanned folder; `.` is its root.
- */
-workingDirectory: string; commandLine: string; port: number | null; 
-/**
- * Whether the review step checks it by default.
- */
-isRecommended: boolean; 
-/**
- * The file the suggestion comes from, relative to the scanned folder,
- * e.g. `apps/web/package.json`.
- */
-foundIn: string; 
-/**
- * What in that file it comes from, e.g. `"dev": vite`.
- */
-detail: string }
 /**
  * Every failure the core reports. Clients match on these cases; they are
  * never flattened into strings inside the core.
@@ -968,19 +902,6 @@ awaitedDependencies: Id[];
  * a start would use now. Nothing restarts on its own.
  */
 isRestartNeeded: boolean }) & { failureMessage: string | null }
-/**
- * A reviewed Suggestion to add, as edited.
- */
-export type SuggestionEdit = { key: string; workingDirectory: string; commandLine: string; 
-/**
- * As typed; empty for none.
- */
-port: string; 
-/**
- * The Keys, as typed, of the Apps it starts after: others added with
- * it, or ones already in the library.
- */
-dependencyKeys: string[] }
 /**
  * How serde writes a `SystemTime`, for the TypeScript types: specta's own
  * description of it doesn't match.

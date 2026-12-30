@@ -17,12 +17,8 @@ export function editorCommands(_machine: MachineRef | null) {
     suggestedAppKey: commands.suggestedAppKey,
     addApp: commands.addApp,
     editApp: commands.editApp,
-    addApps: commands.addApps,
     removeApp: commands.removeApp,
     appRelations: commands.appRelations,
-    scanFolder: commands.scanFolder,
-    mergeSuggestions: commands.mergeSuggestions,
-    chooseFolder: commands.chooseFolder,
     chooseWorkingDirectory: commands.chooseWorkingDirectory,
   };
 }

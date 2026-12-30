@@ -1,10 +1,10 @@
-//! The editors: adding, editing and removing Apps, and Suggestions.
+//! The editors: adding, editing and removing Apps.
 //!
 //! The UI sends what the user typed; this module parses it into the core's
 //! types (Keys, Ports, variables), so a mistake comes back in the core's
 //! words. Removing stops what is running first.
 
-use engine::{App, AppChanges, AppLibrary, AppSuggestion, AppdError, Id, Key, NewApp, Origin, VariableInput, editing};
+use engine::{App, AppChanges, AppLibrary, AppdError, Id, Key, NewApp, Origin, VariableInput, editing};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -23,20 +23,6 @@ pub struct VariableEdit {
 
 pub(crate) fn inputs(variables: Vec<VariableEdit>) -> Vec<VariableInput> {
     variables.into_iter().map(|edit| VariableInput::plain(edit.name, edit.value)).collect()
-}
-
-/// A reviewed Suggestion to add, as edited.
-#[derive(Clone, Debug, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct SuggestionEdit {
-    key: String,
-    working_directory: String,
-    command_line: String,
-    /// As typed; empty for none.
-    port: String,
-    /// The Keys, as typed, of the Apps it starts after: others added with
-    /// it, or ones already in the library.
-    dependency_keys: Vec<String>,
 }
 
 /// The App editor's fields.
@@ -62,7 +48,7 @@ impl AppEdit {
     pub(crate) fn new_app(self) -> Result<(NewApp, Vec<VariableInput>, Vec<Id>), CommandError> {
         let mut new = NewApp::new(parse_key(&self.key)?, self.command_line);
         new.working_directory = self.working_directory;
-        new.port = parse_port(&self.port, None)?;
+        new.port = parse_port(&self.port)?;
         new.manual = self.manual;
         new.run_before = Some(self.run_before);
         new.restart_time = Some(self.restart_time);
@@ -78,7 +64,7 @@ impl AppEdit {
             variables: Some(inputs(self.variables)),
             dependencies: Some(self.dependencies),
             manual: Some(self.manual),
-            port: Some(parse_port(&self.port, None)?),
+            port: Some(parse_port(&self.port)?),
             run_before: Some(Some(self.run_before)),
             restart_time: Some(Some(self.restart_time)),
         })
@@ -116,13 +102,6 @@ pub async fn suggested_app_key(
     Ok(engine::suggested_app_key(&state.core()?.library.apps(), &name, excluding))
 }
 
-/// A Key derived from a Suggestion's name; empty if it has no usable characters.
-#[tauri::command]
-#[specta::specta]
-pub fn key_from_name(name: String) -> String {
-    Key::suggested_from(&name).map(|key| key.to_string()).unwrap_or_default()
-}
-
 #[tauri::command]
 #[specta::specta]
 pub fn app_version(app: tauri::AppHandle) -> String {
@@ -143,14 +122,6 @@ pub async fn add_app(state: tauri::State<'_, AppState>, app: AppEdit) -> Command
 pub async fn edit_app(state: tauri::State<'_, AppState>, app_id: Id, app: AppEdit) -> CommandResult {
     state.core()?.library.edit_app(app_id, app.changes()?, ORIGIN)?;
     Ok(())
-}
-
-/// Adds the reviewed Suggestions in one save.
-#[tauri::command]
-#[specta::specta]
-pub async fn add_apps(state: tauri::State<'_, AppState>, apps: Vec<SuggestionEdit>) -> CommandResult<Vec<App>> {
-    let apps = new_apps(apps)?;
-    Ok(state.core()?.library.add_apps(apps, ORIGIN)?)
 }
 
 /// Stops the App, then removes it and its logs.
@@ -182,22 +153,6 @@ pub(crate) fn relations(library: &AppLibrary, app_id: Id) -> AppRelations {
         .collect();
     let dependents = library.dependents(app_id).iter().map(|app| app.key.to_string()).collect();
     AppRelations { cycles, dependents }
-}
-
-// MARK: Detection
-
-/// Suggestions for a folder, scanned on this machine.
-#[tauri::command]
-#[specta::specta]
-pub async fn scan_folder(state: tauri::State<'_, AppState>, path: String) -> CommandResult<Vec<AppSuggestion>> {
-    Ok(state.core()?.targets.scan_folder(&path).await?)
-}
-
-/// Reviewed Suggestions merged into one, for the review's Merge.
-#[tauri::command]
-#[specta::specta]
-pub fn merge_suggestions(suggestions: Vec<AppSuggestion>) -> Option<AppSuggestion> {
-    engine::merge_suggestions(&suggestions)
 }
 
 // MARK: Configuration Backup
@@ -239,33 +194,16 @@ pub(crate) fn parse_key(raw: &str) -> Result<Key, AppdError> {
     Key::new(raw.trim())
 }
 
-/// A port as typed; empty is none. `app` names it in the message, for
-/// a list of Suggestions.
-fn parse_port(raw: &str, app: Option<&str>) -> Result<Option<i64>, CommandError> {
+/// A port as typed; empty is none.
+fn parse_port(raw: &str) -> Result<Option<i64>, CommandError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Ok(None);
     }
-    trimmed.parse::<i64>().map(Some).map_err(|_| {
-        let message = match app {
-            Some(name) => format!("The port of “{name}” must be a number, e.g. 3000."),
-            None => "The port must be a number, e.g. 3000.".to_string(),
-        };
-        CommandError::new(AppdError::InvalidPort(0), message)
-    })
-}
-
-pub(crate) fn new_apps(edits: Vec<SuggestionEdit>) -> Result<Vec<NewApp>, CommandError> {
-    edits
-        .into_iter()
-        .map(|edit| {
-            let mut new = NewApp::new(parse_key(&edit.key)?, edit.command_line);
-            new.port = parse_port(&edit.port, Some(&edit.key))?;
-            new.working_directory = edit.working_directory;
-            new.dependency_keys = edit.dependency_keys.iter().map(|key| parse_key(key)).collect::<Result<_, _>>()?;
-            Ok(new)
-        })
-        .collect()
+    trimmed
+        .parse::<i64>()
+        .map(Some)
+        .map_err(|_| CommandError::new(AppdError::InvalidPort(0), "The port must be a number, e.g. 3000."))
 }
 
 #[cfg(test)]
@@ -279,22 +217,19 @@ mod tests {
         (Core::open_in_process(&root).unwrap(), root)
     }
 
-    fn suggestion(key: &str, port: &str) -> SuggestionEdit {
-        SuggestionEdit {
-            key: key.into(),
-            working_directory: std::env::current_dir().unwrap().to_string_lossy().into_owned(),
-            command_line: "sleep 30".into(),
-            port: port.into(),
-            dependency_keys: Vec::new(),
-        }
+    fn app(key: &str, port: &str) -> NewApp {
+        let mut app = NewApp::new(Key::new(key).unwrap(), "sleep 30");
+        app.working_directory = std::env::current_dir().unwrap().to_string_lossy().into_owned();
+        app.port = parse_port(port).unwrap();
+        app
     }
 
     #[test]
     fn a_port_that_is_not_a_number_is_named_in_the_message() {
-        let error = new_apps(vec![suggestion("web", "30o0")]).unwrap_err();
-        assert_eq!(error.message, "The port of “web” must be a number, e.g. 3000.");
-        assert_eq!(parse_port(" ", None).unwrap(), None);
-        assert_eq!(parse_port("3000", None).unwrap(), Some(3000));
+        let error = parse_port("30o0").unwrap_err();
+        assert_eq!(error.message, "The port must be a number, e.g. 3000.");
+        assert_eq!(parse_port(" ").unwrap(), None);
+        assert_eq!(parse_port("3000").unwrap(), Some(3000));
     }
 
     #[test]
@@ -304,10 +239,9 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn says_which_dependencies_would_be_cycles_and_who_depends_on_a_app() {
+    async fn says_which_dependencies_would_be_cycles_and_who_depends_on_an_app() {
         let (core, root) = core();
-        let apps = new_apps(vec![suggestion("api", ""), suggestion("worker", "")]).unwrap();
-        let apps = core.library.add_apps(apps, ORIGIN).unwrap();
+        let apps = core.library.add_apps(vec![app("api", ""), app("worker", "")], ORIGIN).unwrap();
         let (api, worker) = (apps[0].id, apps[1].id);
         let changes = AppChanges { dependencies: Some(vec![api]), ..Default::default() };
         core.library.edit_app(worker, changes, ORIGIN).unwrap();
@@ -315,16 +249,6 @@ mod tests {
         assert_eq!(relations.dependents, ["worker"]);
         assert_eq!(relations.cycles.len(), 1);
         assert_eq!(relations.cycles[0].app_id, worker);
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn reviewed_suggestions_start_after_others_added_with_them() {
-        let (core, root) = core();
-        let api = SuggestionEdit { dependency_keys: vec![" infra ".into()], ..suggestion("api", "") };
-        let apps = new_apps(vec![api, suggestion("infra", "")]).unwrap();
-        let apps = core.library.add_apps(apps, ORIGIN).unwrap();
-        assert_eq!(apps[0].dependencies, [apps[1].id]);
         let _ = std::fs::remove_dir_all(root);
     }
 }

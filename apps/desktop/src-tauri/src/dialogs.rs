@@ -1,19 +1,11 @@
-//! The system's file pickers, for the editors: a folder to scan or a
-//! App's working directory.
-//! Each returns `None` when the user cancels.
+//! The system's file pickers, for the editors: an App's working directory
+//! and configuration files. Each returns `None` when the user cancels.
 
 use std::path::{Path, PathBuf};
 
 use tauri::WebviewWindow;
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 use tokio::sync::oneshot;
-
-/// A folder, starting in `start` when it exists.
-#[tauri::command]
-#[specta::specta]
-pub async fn choose_folder(window: WebviewWindow, start: Option<String>) -> Option<String> {
-    choose(window, "Choose a Folder", start).await
-}
 
 /// An App's absolute working directory, starting in `start` when it exists.
 #[tauri::command]

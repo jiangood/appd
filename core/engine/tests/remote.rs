@@ -17,7 +17,6 @@ use tokio::task::JoinHandle;
 struct Setup {
     fixture: Fixture,
     library: AppLibrary,
-    folder: std::path::PathBuf,
     server: JoinHandle<()>,
     remote: Remote,
 }
@@ -25,8 +24,6 @@ struct Setup {
 async fn setup() -> Setup {
     let fixture = Fixture::new();
     let library = fixture.library();
-    let folder = fixture.path().join("work");
-    std::fs::create_dir_all(&folder).unwrap();
 
     let (client, server) = tokio::io::duplex(64 * 1024);
     let root = fixture.path().join("core");
@@ -36,7 +33,7 @@ async fn setup() -> Setup {
     });
     let (reader, writer) = tokio::io::split(client);
     let remote = Remote::connect(reader, writer).await.unwrap();
-    Setup { fixture, library, folder, server, remote }
+    Setup { fixture, library, server, remote }
 }
 
 impl Setup {
@@ -145,15 +142,12 @@ async fn a_lost_connection_fails_calls_and_ends_streams() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn reports_errors_in_the_cores_words_and_scans_folders_there() {
+async fn reports_errors_in_the_cores_words() {
     let setup = setup().await;
     setup.sync().await;
     let unknown = engine::Id::new();
     assert_eq!(setup.remote.start(unknown, None, Origin::MainWindow).await, Err(AppdError::AppNotFound(unknown)));
 
-    std::fs::write(setup.folder.join("package.json"), r#"{"scripts": {"dev": "vite"}}"#).unwrap();
-    let suggestions = setup.remote.scan_folder(setup.folder.to_str().unwrap()).await.unwrap();
-    assert!(suggestions.iter().any(|suggestion| suggestion.command_line.contains("dev")), "{suggestions:?}");
     assert!(setup.remote.orphans().await.unwrap().is_empty());
     assert!(setup.remote.listeners().await.is_ok());
 }

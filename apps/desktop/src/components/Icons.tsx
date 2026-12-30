@@ -193,14 +193,6 @@ export const TrashIcon = (props: Props) => (
   </Icon>
 );
 
-/** `sparkle.magnifyingglass`: Detect Apps. */
-export const DetectIcon = (props: Props) => (
-  <Icon {...props} strokeWidth={1.3}>
-    <circle cx="6.8" cy="6.8" r="4.6" />
-    <path d="m10.2 10.2 3.8 3.8M6.8 4.5l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6Z" />
-  </Icon>
-);
-
 /** `square.and.arrow.down`: Import Configuration. */
 export const ImportIcon = (props: Props) => (
   <Icon {...props} strokeWidth={1.3}>

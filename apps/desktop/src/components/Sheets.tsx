@@ -3,7 +3,6 @@ import type { Id } from "../bindings";
 import { type CoreView, findApp } from "../core";
 import { closeSheet, type Sheet, useUi } from "../ui";
 import { AppForm } from "./AppForm";
-import { DetectAppsForm } from "./SuggestionReview";
 
 type Props = {
   view: CoreView;
@@ -30,7 +29,5 @@ function sheetContent(sheet: Sheet, view: CoreView, onSelectApp: Props["onSelect
       const found = findApp(view, sheet.appId);
       return found ? <AppForm key={sheet.appId} apps={view.apps} editing={found.app} /> : null;
     }
-    case "detectApps":
-      return <DetectAppsForm existingApps={view.apps} onAdded={onSelectApp} />;
   }
 }

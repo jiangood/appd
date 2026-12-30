@@ -23,8 +23,8 @@ use tokio::sync::mpsc;
 
 use crate::remote::Remote;
 use crate::{
-    AppEvent, AppLibrary, AppManager, AppManagerOptions, AppOutputLine, AppRunState, AppScanner, AppStatus,
-    AppSuggestion, AppdError, Id, Listener, LogStore, Origin, Orphan, OutputLine, RunRegistry, RunStats,
+    AppEvent, AppLibrary, AppManager, AppManagerOptions, AppOutputLine, AppRunState, AppStatus, AppdError, Id,
+    Listener, LogStore, Origin, Orphan, OutputLine, RunRegistry, RunStats,
 };
 
 /// A connection being made to the core, e.g. `Remote::spawn(…)`.
@@ -366,23 +366,6 @@ impl Targets {
             Reached::Remote(remote) => remote.subscribe_to_apps(app_ids).await,
         }
     }
-
-    // MARK: Detection
-
-    /// Suggestions for a folder, as `AppScanner::scan_folder`.
-    pub async fn scan_folder(&self, path: &str) -> Result<Vec<AppSuggestion>, AppdError> {
-        match self.inner.reach(false).await? {
-            Reached::Local(_) => {
-                let path = path.to_string();
-                Ok(blocking(move || AppScanner::default().scan_folder(&path)).await)
-            }
-            Reached::Remote(remote) => remote.scan_folder(path).await,
-        }
-    }
-}
-
-async fn blocking<T: Default + Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
-    tokio::task::spawn_blocking(work).await.unwrap_or_default()
 }
 
 impl Inner {

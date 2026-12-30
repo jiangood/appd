@@ -3,7 +3,7 @@ import { askAboutFoundOrphans, runLaunchChecks } from "./actions";
 import { commands, events, type Reveal } from "./bindings";
 import { Alerts } from "./components/Alerts";
 import { Announcer } from "./components/Announcer";
-import { AppsActions, AppsColumn } from "./components/AppsColumn";
+import { AppsActions, AppsColumn, AppsMore } from "./components/AppsColumn";
 import { CommandPalette } from "./components/CommandPalette";
 import { EmptyState, KeyTip } from "./components/EmptyState";
 import { FolderIcon, LinesIcon } from "./components/Icons";
@@ -91,7 +91,12 @@ function MainWindow({ view }: { view: CoreView }) {
           </>
         ) : (
           <>
-            <Toolbar title="Apps" actions={<AppsActions view={view} />} onShowPorts={() => setShowPorts(true)} />
+            <Toolbar
+              title="Apps"
+              actions={<AppsActions view={view} />}
+              more={<AppsMore />}
+              onShowPorts={() => setShowPorts(true)}
+            />
             <AppsColumn view={view} selection={selection} onSelect={setSelection} />
             {selection.kind === "none" ? (
               <section className="emptyLog" data-column="detail">
@@ -109,9 +114,6 @@ function MainWindow({ view }: { view: CoreView }) {
                     <>
                       <button className="button accent" onClick={() => showSheet({ kind: "addApp" })}>
                         Add App…
-                      </button>
-                      <button className="button" onClick={() => showSheet({ kind: "detectApps" })}>
-                        Detect from Folder…
                       </button>
                     </>
                   )}

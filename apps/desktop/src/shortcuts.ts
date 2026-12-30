@@ -17,7 +17,7 @@ import {
 import type { Navigator } from "./palette";
 import type { AppSelection } from "./selection";
 import { isStoppable } from "./status";
-import { currentUi, setPaletteOpen, showAlert, showSheet } from "./ui";
+import { currentUi, setPaletteOpen, showAlert } from "./ui";
 
 export type ShortcutContext = {
   view: CoreView;
@@ -29,8 +29,8 @@ export type ShortcutContext = {
 /**
  * The main window's keyboard: Ctrl+K palette, Ctrl+0 Ports, Ctrl+1…9 Apps,
  * Ctrl+[ / Ctrl+] previous / next row, Ctrl+R start/restart, Ctrl+. stop,
- * Ctrl+Shift+R / Ctrl+Shift+. Start/Stop All, Ctrl+N New App, Ctrl+/
- * shortcuts, Ctrl+W close, Ctrl+Q quit; arrows move across the columns and a list.
+ * Ctrl+Shift+R / Ctrl+Shift+. Start/Stop All, Ctrl+/ shortcuts, Ctrl+W
+ * close, Ctrl+Q quit; arrows move across the columns and a list.
  */
 export function useWindowShortcuts(context: ShortcutContext) {
   const latest = useRef(context);
@@ -79,7 +79,6 @@ function runShortcut(event: KeyboardEvent, context: ShortcutContext): boolean {
   if (is(SHORTCUTS.palette)) setPaletteOpen(true);
   else if (is(SHORTCUTS.ports)) navigator.selectPorts();
   else if (is(SHORTCUTS.keyboardShortcuts)) showAlert({ kind: "keyboardShortcuts" });
-  else if (is(SHORTCUTS.newApp)) showSheet({ kind: "addApp" });
   else if (is(SHORTCUTS.startOrRestart)) {
     if (app && state !== "stopping") void (isLive ? restart(app.id) : start(app.id, null));
   } else if (is(SHORTCUTS.stop)) {

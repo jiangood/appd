@@ -95,6 +95,12 @@ describe("window shortcuts", () => {
     expect(commands.startAll).not.toHaveBeenCalled();
   });
 
+  it("leaves Ctrl+N unassigned", () => {
+    render(<Window initial={{ kind: "all" }} />);
+    press({ code: "KeyN", key: "n", ctrlKey: true });
+    expect(currentUi().sheet).toBeNull();
+  });
+
   it("quits with Ctrl+Q and closes the window with Ctrl+W, even under a sheet", () => {
     render(<Window initial={{ kind: "all" }} />);
     act(() => showSheet({ kind: "addApp" }));

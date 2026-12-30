@@ -39,7 +39,6 @@ export function shortcutGuide(): GuideGroup[][] {
         entries: [
           entry("Start or Restart", SHORTCUTS.startOrRestart),
           entry("Stop", SHORTCUTS.stop),
-          entry("New App", SHORTCUTS.newApp),
         ],
       },
       {

@@ -78,7 +78,7 @@ impl App {
     }
 }
 
-/// An App to add, e.g. a reviewed Suggestion. It has no variables yet.
+/// An App to add. It has no variables yet.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewApp {

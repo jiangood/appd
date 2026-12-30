@@ -9,6 +9,8 @@ type Props = {
   subtitle?: string;
   /** Over the log, right-aligned. */
   actions?: ReactNode;
+  /** After Ports, before Settings. */
+  more?: ReactNode;
   onShowPorts?: () => void;
   onShowApps?: () => void;
 };
@@ -18,7 +20,7 @@ type Props = {
  * its title over the column and its actions over the log, with Settings at
  * the window's top right.
  */
-export function Toolbar({ title, subtitle, actions, onShowPorts, onShowApps }: Props) {
+export function Toolbar({ title, subtitle, actions, more, onShowPorts, onShowApps }: Props) {
   return (
     <>
       <div className={styles.title}>
@@ -39,6 +41,7 @@ export function Toolbar({ title, subtitle, actions, onShowPorts, onShowApps }: P
             Apps
           </button>
         )}
+        {more}
         <button className="iconButton" aria-label="Settings" title="Settings" onClick={() => showAlert({ kind: "settings" })}>
           <GearIcon size={15} />
         </button>

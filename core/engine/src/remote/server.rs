@@ -15,9 +15,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use super::{Call, Client, Hello, Message, Request};
-use crate::{
-    AppEvent, AppLibrary, AppManager, AppManagerOptions, AppScanner, AppdError, Id, LogStore, RunRegistry, StopPolicy,
-};
+use crate::{AppEvent, AppLibrary, AppManager, AppManagerOptions, AppdError, Id, LogStore, RunRegistry, StopPolicy};
 
 /// How often log lines cross, at most: once per frame.
 const LOG_BATCH_INTERVAL: Duration = Duration::from_millis(16);
@@ -370,10 +368,6 @@ impl Connection {
                     stream.abort();
                 }
                 done()
-            }
-            Request::ScanFolder { path } => {
-                let scan = tokio::task::spawn_blocking(move || AppScanner::default().scan_folder(&path));
-                value(scan.await.unwrap_or_default())
             }
         }
     }

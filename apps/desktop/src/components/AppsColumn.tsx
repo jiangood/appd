@@ -37,19 +37,23 @@ export function AppsColumn({ view, selection, onSelect }: Props) {
   const statuses = apps.map((app) => appStatus(view, app.id));
   const active = statuses.map((status) => isActive(status.state));
   const listId = useId();
+  const blankContext = useContextMenu("Apps column actions", () => [
+    { label: "Add App…", onSelect: () => showSheet({ kind: "addApp" }) },
+    { label: "Import Configuration…", onSelect: () => void importConfig() },
+  ]);
+  const onContextMenu = (event: React.MouseEvent) => {
+    if ((event.target as Element).closest("li, button")) return;
+    blankContext.onContextMenu(event);
+  };
   if (apps.length === 0) {
     return (
-      <section className={styles.column} aria-label="Apps" data-column="list">
-        <EmptyState icon={<TerminalIcon size={40} />} title="No Apps" description="Add an App with a command line, or detect Apps from a folder.">
-          <>
-            <button className="button accent" onClick={() => showSheet({ kind: "addApp" })}>
-              Add App…
-            </button>
-            <button className="button" onClick={() => showSheet({ kind: "detectApps" })}>
-              Detect from Folder…
-            </button>
-          </>
+      <section className={styles.column} aria-label="Apps" data-column="list" onContextMenu={onContextMenu}>
+        <EmptyState icon={<TerminalIcon size={40} />} title="No Apps" description="Add an App with a command line.">
+          <button className="button accent" onClick={() => showSheet({ kind: "addApp" })}>
+            Add App…
+          </button>
         </EmptyState>
+        {blankContext.menu}
       </section>
     );
   }
@@ -63,7 +67,7 @@ export function AppsColumn({ view, selection, onSelect }: Props) {
         ? selection.appId
         : null;
   return (
-    <section className={styles.column} aria-label="Apps" data-column="list">
+    <section className={styles.column} aria-label="Apps" data-column="list" onContextMenu={onContextMenu}>
       <ul
         className={styles.list}
         role="listbox"
@@ -103,14 +107,14 @@ export function AppsColumn({ view, selection, onSelect }: Props) {
       </ul>
       <button className={`${styles.addAppButton} secondary`} onClick={() => showSheet({ kind: "addApp" })}>
         <PlusIcon size={11} />
-        <span className={styles.addAppButtonTitle}>Add App</span>
-        <span className="keyHint">{shortcutLabel(SHORTCUTS.newApp)}</span>
+        <span className={styles.addButtonTitle}>Add</span>
       </button>
+      {blankContext.menu}
     </section>
   );
 }
 
-/** The Apps toolbar actions: Start All, Stop All, Stats and More. */
+/** The Apps toolbar actions: Start All, Stop All and Stats. */
 export function AppsActions({ view }: { view: CoreView }) {
   const anyStoppable = view.apps.some((app) => isStoppable(appStatus(view, app.id).state));
   const [showsStats, setShowsStats] = useState(false);
@@ -147,17 +151,20 @@ export function AppsActions({ view }: { view: CoreView }) {
         </button>
         {showsStats && <AppsStats view={view} onClose={() => setShowsStats(false)} />}
       </span>
-      <Menu
-        label="More actions"
-        items={[
-          { label: "Add App…", onSelect: () => showSheet({ kind: "addApp" }) },
-          { label: "Detect from Folder…", onSelect: () => showSheet({ kind: "detectApps" }) },
-          "separator",
-          { label: "Export Configuration…", onSelect: () => void exportConfig() },
-          { label: "Import Configuration…", onSelect: () => void importConfig() },
-        ]}
-      />
     </>
+  );
+}
+
+/** The More menu, after Ports in the toolbar. */
+export function AppsMore() {
+  return (
+    <Menu
+      label="More actions"
+      items={[
+        { label: "Export Configuration…", onSelect: () => void exportConfig() },
+        { label: "Import Configuration…", onSelect: () => void importConfig() },
+      ]}
+    />
   );
 }
 

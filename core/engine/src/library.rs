@@ -231,8 +231,7 @@ impl AppLibrary {
         Ok(app)
     }
 
-    /// Adds several Apps in one save (e.g. reviewed Suggestions): either all
-    /// of them are added or none.
+    /// Adds several Apps in one save: either all of them are added or none.
     pub fn add_apps(&self, new_apps: Vec<NewApp>, origin: Origin) -> Result<Vec<App>, AppdError> {
         let mut state = self.state();
         let mut candidate: Vec<App> = state.apps.values().cloned().collect();

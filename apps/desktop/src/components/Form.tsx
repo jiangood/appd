@@ -200,34 +200,6 @@ export function TextField({
   );
 }
 
-/** A folder's path in a field box; choosing opens the folder picker. */
-type FolderProps = {
-  id?: string;
-  path: string;
-  onChoose: () => void;
-};
-
-/** A folder's absolute path. */
-export function FolderField({ id, path, onChoose }: FolderProps) {
-  return (
-    <button
-      type="button"
-      id={id}
-      className={`${styles.box} ${styles.folder}`}
-      onClick={onChoose}
-    >
-      <FolderIcon size={14} className="secondary" />
-      <span className={`${styles.folderPath} mono ${path ? "" : "secondary"}`}>
-        {/* Truncated at the start, so the folder's name shows; `ltr` keeps the path's own order. */}
-        <span dir="ltr">
-          {!path ? "Choose a folder…" : path}
-        </span>
-      </span>
-      <span className={`${styles.choose} secondary`}>Choose…</span>
-    </button>
-  );
-}
-
 type CommandProps = {
   id?: string;
   workingDirectory: string;
