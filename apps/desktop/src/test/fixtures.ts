@@ -12,7 +12,6 @@ export function app(key: string, port: number | null = null, changes: Partial<Ap
     commandLine: `run ${key}`,
     environment: {},
     dependencies: [],
-    manual: false,
     port,
     ...changes,
   };

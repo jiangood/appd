@@ -73,11 +73,9 @@ fn stores_dependencies_in_order_without_duplicates_and_reloads_them() {
     let setup = Setup::new();
     let database = setup.app("database", &[]);
     let cache = setup.app("cache", &[]);
-    let mut api = NewApp::new(key("api"), "true");
-    api.manual = true;
+    let api = NewApp::new(key("api"), "true");
     let api = setup.library.add_app(api, vec![], vec![database.id, cache.id, database.id], Origin::MainWindow).unwrap();
     assert_eq!(api.dependencies, [database.id, cache.id]);
-    assert!(api.manual);
     assert_eq!(setup.fixture.library().app(api.id).unwrap(), api);
 }
 

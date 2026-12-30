@@ -20,11 +20,8 @@ pub fn run(context: &Context, queries: &[String]) -> Result<(), String> {
             requested.push(app.id);
         }
     }
-    let tracked: Vec<Id> = if requested.is_empty() {
-        apps.iter().filter(|app| !app.manual).map(|app| app.id).collect()
-    } else {
-        requested.clone()
-    };
+    let tracked: Vec<Id> =
+        if requested.is_empty() { apps.iter().map(|app| app.id).collect() } else { requested.clone() };
     if tracked.is_empty() {
         return Err(if apps.is_empty() {
             "No Apps yet. Add one with `appd add`.".into()

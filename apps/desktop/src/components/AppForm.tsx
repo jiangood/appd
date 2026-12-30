@@ -7,7 +7,6 @@ import {
   variableDrafts,
   variableEdits,
 } from "../editors";
-import { formatList } from "../status";
 import { portVariable } from "../targets";
 import { closeSheet } from "../ui";
 import {
@@ -19,7 +18,6 @@ import {
   FieldHint,
   FieldRow,
   FormSheet,
-  SwitchRow,
   TextField,
 } from "./Form";
 import { TerminalIcon } from "./Icons";
@@ -35,7 +33,7 @@ type Props = {
   onAdded?: (app: App) => void;
 };
 
-/** Adds or edits an App: Key, working directory, command line, Run before, Port, variables, Dependencies and Start All. */
+/** Adds or edits an App: Key, working directory, command line, Run before, Port, variables and Dependencies. */
 export function AppForm({ apps, editing, machine, onAdded }: Props) {
   const editor = editorCommands(machine ?? null);
   const [key, setKey] = useState(editing?.key ?? "");
@@ -48,7 +46,6 @@ export function AppForm({ apps, editing, machine, onAdded }: Props) {
     editing ? variableDrafts(appVariables(editing)) : [],
   );
   const [dependencies, setDependencies] = useState<string[]>(editing?.dependencies ?? []);
-  const [manual, setManual] = useState(editing?.manual ?? false);
   const [relations, setRelations] = useState<AppRelations>({ cycles: [], dependents: [] });
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -74,14 +71,6 @@ export function AppForm({ apps, editing, machine, onAdded }: Props) {
     return footer;
   })();
 
-  const manualFooter = (() => {
-    if (!manual) return "Start All skips it; start it on its own.";
-    const dependents = relations.dependents.map((name) => `“${name}”`);
-    if (dependents.length === 0) return "Start All skips this app.";
-    const verb = dependents.length === 1 ? "depends" : "depend";
-    return `Start All skips this app, but still starts it for ${formatList(dependents)}, which ${verb} on it.`;
-  })();
-
   const chooseDirectory = async () => {
     const chosen = await editor.chooseWorkingDirectory(workingDirectory || null);
     if (chosen !== null) setWorkingDirectory(chosen);
@@ -97,7 +86,6 @@ export function AppForm({ apps, editing, machine, onAdded }: Props) {
       port,
       variables: variableEdits(variables),
       dependencies,
-      manual,
       runBefore,
       restartTime,
     };
@@ -210,7 +198,6 @@ export function AppForm({ apps, editing, machine, onAdded }: Props) {
           )}
         </Field>
       )}
-      <SwitchRow title="Manual" detail={manualFooter} isOn={manual} onChange={setManual} />
     </FormSheet>
   );
 }

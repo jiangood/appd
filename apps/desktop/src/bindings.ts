@@ -412,10 +412,6 @@ environment: Partial<{ [key in string]: string }>;
  */
 dependencies?: Id[]; 
 /**
- * Start All skips this App, unless an App it starts depends on it.
- */
-manual?: boolean; 
-/**
  * The TCP port the App listens on: it is Running once the Port
  * accepts connections, and its command gets it as `PORT`.
  */
@@ -438,7 +434,7 @@ export type AppEdit = { key: string; workingDirectory: string; commandLine: stri
 /**
  * As typed; empty for none.
  */
-port: string; variables: VariableEdit[]; dependencies: Id[]; manual: boolean; 
+port: string; variables: VariableEdit[]; dependencies: Id[]; 
 /**
  * Empty for none.
  */

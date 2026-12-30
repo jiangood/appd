@@ -24,8 +24,8 @@ pub(crate) fn default_working_directory() -> String {
 ///
 /// The command line is run through the user's login shell, so there is no
 /// separate arguments field.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct App {
@@ -41,9 +41,6 @@ pub struct App {
     /// The Apps this one needs before it can start.
     #[serde(default)]
     pub dependencies: Vec<Id>,
-    /// Start All skips this App, unless an App it starts depends on it.
-    #[serde(default, alias = "isExcludedFromStartAll")]
-    pub manual: bool,
     /// The TCP port the App listens on: it is Running once the Port
     /// accepts connections, and its command gets it as `PORT`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -57,6 +54,49 @@ pub struct App {
     /// Running. None means no scheduled restart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restart_time: Option<String>,
+}
+
+/// Reads an App from `config.json`. `manual` and its earlier name
+/// `isExcludedFromStartAll` from files written before Start All started
+/// every App are accepted and ignored.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StoredApp {
+    id: Id,
+    key: Key,
+    #[serde(default)]
+    sort_order: i64,
+    working_directory: String,
+    command_line: String,
+    environment: Environment,
+    #[serde(default)]
+    dependencies: Vec<Id>,
+    #[serde(default, rename = "manual", alias = "isExcludedFromStartAll")]
+    _legacy_manual: Option<serde::de::IgnoredAny>,
+    #[serde(default)]
+    port: Option<u16>,
+    #[serde(default)]
+    run_before: Option<String>,
+    #[serde(default)]
+    restart_time: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for App {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<App, D::Error> {
+        let stored = StoredApp::deserialize(deserializer)?;
+        Ok(App {
+            id: stored.id,
+            key: stored.key,
+            sort_order: stored.sort_order,
+            working_directory: stored.working_directory,
+            command_line: stored.command_line,
+            environment: stored.environment,
+            dependencies: stored.dependencies,
+            port: stored.port,
+            run_before: stored.run_before,
+            restart_time: stored.restart_time,
+        })
+    }
 }
 
 impl App {
@@ -87,8 +127,6 @@ pub struct NewApp {
     pub working_directory: String,
     pub command_line: String,
     pub port: Option<i64>,
-    #[serde(default, alias = "isExcludedFromStartAll")]
-    pub manual: bool,
     /// The Keys of the Apps it starts after: others added in the same save, or
     /// ones the library already has. Keys, since Apps added together have no
     /// ids yet; they are saved as ids like any Dependency.
@@ -109,7 +147,6 @@ impl NewApp {
             working_directory: default_working_directory(),
             command_line: command_line.into(),
             port: None,
-            manual: false,
             dependency_keys: Vec::new(),
             run_before: None,
             restart_time: None,
@@ -171,7 +208,6 @@ mod tests {
             command_line: String::new(),
             environment: Environment::default(),
             dependencies: Vec::new(),
-            manual: false,
             port: None,
             run_before: None,
             restart_time: None,
@@ -184,18 +220,20 @@ mod tests {
         let app: Result<App, _> = serde_json::from_str(json);
         let app = app.unwrap();
         assert!(app.dependencies.is_empty());
-        assert!(!app.manual);
         assert_eq!(app.port, None);
         assert_eq!(app.run_before, None);
         assert_eq!(app.restart_time, None);
     }
 
     #[test]
-    fn reads_the_earlier_manual_name() {
-        let json = r#"{"id":"6F9A2C1E-0000-4000-8000-000000000001","key":"web","workingDirectory":"/tmp","commandLine":"pnpm dev","environment":{},"isExcludedFromStartAll":true}"#;
-        let app: App = serde_json::from_str(json).unwrap();
-        assert!(app.manual);
-        assert_eq!(serde_json::to_value(&app).unwrap().get("manual"), Some(&serde_json::json!(true)));
+    fn ignores_manual_from_earlier_configs_and_does_not_write_it() {
+        for field in ["\"manual\":true", "\"isExcludedFromStartAll\":false"] {
+            let json = format!(
+                r#"{{"id":"6F9A2C1E-0000-4000-8000-000000000001","key":"web","workingDirectory":"/tmp","commandLine":"pnpm dev","environment":{{}},{field}}}"#
+            );
+            let app: App = serde_json::from_str(&json).unwrap();
+            assert_eq!(serde_json::to_value(&app).unwrap().get("manual"), None);
+        }
     }
 
     #[test]

@@ -23,15 +23,13 @@ Commands:
 An App is matched by its key, or by letters in order:
 `appd start web` finds App `web`.
 
-With no App names, start acts on every App that is not Manual; stop and
-restart act on every App.
+With no App names, start, stop and restart act on every App.
 
 Add options:
   --working-directory <dir>   Absolute working directory
   --command <line>            Command line
   --port <N>                  TCP port
   --depends-on <key>…         App Keys it starts after
-  --manual                    Start All skips this App
   --run-before <line>         Command line run first
   --restart-time <HH:MM>      Daily local restart time
 
@@ -41,7 +39,6 @@ Edit options (any of):
   --command <line>
   --port <N> | --no-port
   --depends-on <key>… | --no-dependencies
-  --manual | --no-manual
   --run-before <line> | --no-run-before
   --restart-time <HH:MM> | --no-restart-time
 
@@ -99,7 +96,6 @@ pub struct AddArgs {
     pub command: String,
     pub port: Option<i64>,
     pub depends_on: Vec<String>,
-    pub manual: bool,
     pub run_before: Option<String>,
     pub restart_time: Option<String>,
 }
@@ -112,7 +108,6 @@ pub struct EditArgs {
     pub command: Option<String>,
     pub port: Option<Option<i64>>,
     pub depends_on: Option<Vec<String>>,
-    pub manual: Option<bool>,
     pub run_before: Option<Option<String>>,
     pub restart_time: Option<Option<String>>,
 }
@@ -251,7 +246,6 @@ fn parse_add(rest: &[String]) -> Result<Command, String> {
             "--command" => command = Some(next_value(rest, &mut index, "--command")?.to_string()),
             "--port" => args.port = Some(parse_signed_port(next_value(rest, &mut index, "--port")?)?),
             "--depends-on" => args.depends_on.extend(keys_until_option(rest, &mut index, "--depends-on")?),
-            "--manual" => args.manual = true,
             "--run-before" => args.run_before = Some(next_value(rest, &mut index, "--run-before")?.to_string()),
             "--restart-time" => {
                 args.restart_time = Some(next_value(rest, &mut index, "--restart-time")?.to_string());
@@ -316,18 +310,6 @@ fn parse_edit(rest: &[String]) -> Result<Command, String> {
                 }
                 no_dependencies_seen = true;
                 args.depends_on = Some(Vec::new());
-            }
-            "--manual" => {
-                if args.manual == Some(false) {
-                    return Err("Use either --manual or --no-manual, not both.".into());
-                }
-                args.manual = Some(true);
-            }
-            "--no-manual" => {
-                if args.manual == Some(true) {
-                    return Err("Use either --manual or --no-manual, not both.".into());
-                }
-                args.manual = Some(false);
             }
             "--run-before" => {
                 if args.run_before.is_some() {
@@ -427,7 +409,6 @@ mod tests {
                 "--depends-on",
                 "db",
                 "api",
-                "--manual",
                 "--run-before",
                 "nvm use 22",
                 "--restart-time",
@@ -439,7 +420,6 @@ mod tests {
                 command: "npm run dev".into(),
                 port: Some(3000),
                 depends_on: vec!["db".into(), "api".into()],
-                manual: true,
                 run_before: Some("nvm use 22".into()),
                 restart_time: Some("03:00".into()),
             }))
@@ -464,7 +444,6 @@ mod tests {
                 "3001",
                 "--depends-on",
                 "db",
-                "--manual",
                 "--run-before",
                 "echo hi",
                 "--restart-time",
@@ -477,21 +456,12 @@ mod tests {
                 command: Some("npm start".into()),
                 port: Some(Some(3001)),
                 depends_on: Some(vec!["db".into()]),
-                manual: Some(true),
                 run_before: Some(Some("echo hi".into())),
                 restart_time: Some(Some("04:30".into())),
             }))
         );
         assert_eq!(
-            parsed(&[
-                "edit",
-                "web",
-                "--no-port",
-                "--no-dependencies",
-                "--no-manual",
-                "--no-run-before",
-                "--no-restart-time"
-            ]),
+            parsed(&["edit", "web", "--no-port", "--no-dependencies", "--no-run-before", "--no-restart-time"]),
             Ok(Command::Edit(EditArgs {
                 key: "web".into(),
                 new_key: None,
@@ -499,13 +469,12 @@ mod tests {
                 command: None,
                 port: Some(None),
                 depends_on: Some(vec![]),
-                manual: Some(false),
                 run_before: Some(None),
                 restart_time: Some(None),
             }))
         );
         assert!(parsed(&["edit", "web", "--port", "1", "--no-port"]).is_err());
-        assert!(parsed(&["edit", "web", "--manual", "--no-manual"]).is_err());
+        assert!(parsed(&["edit", "web", "--manual"]).is_err());
         assert_eq!(
             parsed(&["edit", "web", "--depends-on", "db", "--depends-on", "api"]),
             Ok(Command::Edit(EditArgs {

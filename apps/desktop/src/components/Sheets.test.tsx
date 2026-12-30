@@ -80,7 +80,6 @@ describe("Sheets", () => {
         { name: "TOKEN", value: "s3cret" },
       ],
       dependencies: [],
-      manual: false,
       runBefore: "",
       restartTime: "03:00",
     });

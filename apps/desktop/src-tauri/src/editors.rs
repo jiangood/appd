@@ -36,7 +36,6 @@ pub struct AppEdit {
     port: String,
     variables: Vec<VariableEdit>,
     dependencies: Vec<Id>,
-    manual: bool,
     /// Empty for none.
     run_before: String,
     /// `HH:MM`; empty for none.
@@ -49,7 +48,6 @@ impl AppEdit {
         let mut new = NewApp::new(parse_key(&self.key)?, self.command_line);
         new.working_directory = self.working_directory;
         new.port = parse_port(&self.port)?;
-        new.manual = self.manual;
         new.run_before = Some(self.run_before);
         new.restart_time = Some(self.restart_time);
         Ok((new, inputs(self.variables), self.dependencies))
@@ -63,7 +61,6 @@ impl AppEdit {
             command_line: Some(self.command_line),
             variables: Some(inputs(self.variables)),
             dependencies: Some(self.dependencies),
-            manual: Some(self.manual),
             port: Some(parse_port(&self.port)?),
             run_before: Some(Some(self.run_before)),
             restart_time: Some(Some(self.restart_time)),

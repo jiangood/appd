@@ -21,7 +21,6 @@ pub fn add(context: &Context, args: AddArgs) -> Result<(), String> {
         working_directory: args.working_directory,
         command_line: args.command,
         port: args.port,
-        manual: args.manual,
         dependency_keys,
         run_before: args.run_before,
         restart_time: args.restart_time,
@@ -67,10 +66,6 @@ pub fn edit(context: &Context, args: EditArgs) -> Result<(), String> {
             }
         }
         changes.dependencies = Some(ids);
-        changed = true;
-    }
-    if let Some(manual) = args.manual {
-        changes.manual = Some(manual);
         changed = true;
     }
     if let Some(run_before) = args.run_before {

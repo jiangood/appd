@@ -64,7 +64,7 @@ impl TrayMenu {
             statuses.get(&app.id).is_some_and(|status| status.state.is_active() || status.state == AppRunState::Failed)
         });
         let mut actions = Vec::new();
-        if apps.iter().any(|app| !app.manual) {
+        if !apps.is_empty() {
             actions.push(("Start All", Action::StartAll));
         }
         if is_any_stoppable {

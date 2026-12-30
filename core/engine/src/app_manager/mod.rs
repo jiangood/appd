@@ -241,12 +241,11 @@ impl AppManager {
         self.start(app_id, None, origin).await
     }
 
-    /// Starts every App except those excluded from Start All, each after
-    /// its Dependencies. Returns once every start has taken effect (launched,
-    /// Failed, or cancelled).
+    /// Starts every App, each after its Dependencies. Returns once every
+    /// start has taken effect (launched, Failed, or cancelled).
     pub async fn start_all(&self, origin: Origin) -> Result<(), AppdError> {
         let apps = self.inner.library.apps();
-        let app_ids: Vec<Id> = apps.iter().filter(|app| !app.manual).map(|app| app.id).collect();
+        let app_ids: Vec<Id> = apps.iter().map(|app| app.id).collect();
         // Mark every App Starting before any of them checks its
         // Dependencies, so none mistakes an earlier Run's Exited for this one.
         let begun: Vec<(Id, Id)> = self.inner.lock_and(|inner, state| {

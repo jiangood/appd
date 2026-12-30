@@ -50,7 +50,6 @@ The code, the UI and the docs use the same words. Use these, and avoid the alter
 | **Environment** | An App's variables in `config.json`: a plain map of variable names to text values. | variables, env vars (as a layer name) |
 | **Port** | The one TCP port an App is expected to listen on. It decides when the App is Running and where its URL points. Other ports it opens are not its Port. | listening port |
 | **Run** | One execution of an App, launch until its whole process tree has ended. An App has at most one active Run. | process, session, instance |
-| **Manual** | An App that Start All skips unless something being started depends on it (`manual` in `config.json`). | Not in Start All |
 | **Listener** | Any process listening on a TCP port, attributed to a Run or to nobody (an Unmanaged Listener). | port owner |
 | **Unmanaged Listener** | A Listener that belongs to no Run. appd can show and stop it, never adopt it. | rogue, stray |
 | **Orphan** | A process tree left from a Run of an appd session that ended unexpectedly. Never re-adopted as Running. | zombie, leftover |
@@ -85,7 +84,7 @@ These are product rules, not implementation details. A change that breaks one ne
 **Dependencies**
 - Starting an App starts its Dependencies first and waits until each is Running or Exited. Start All goes in dependency order; Stop All in reverse.
 - Stopping or restarting an App leaves its dependents alone. If a Dependency fails, dependents don't start and say why.
-- **Manual** skips an App in Start All unless something being started depends on it. Cycles are rejected when edited.
+- Cycles are rejected when edited.
 
 **Ports**
 - The Port reaches the command only as `PORT=<port>` (`%PORT%` in cmd). appd never rewrites command lines or knows framework flags at runtime.

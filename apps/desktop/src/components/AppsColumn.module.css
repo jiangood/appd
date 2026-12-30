@@ -40,10 +40,6 @@
   background: var(--app, transparent);
 }
 
-.manual {
-  opacity: 0.75;
-}
-
 .line {
   display: flex;
   align-items: center;

@@ -12,14 +12,13 @@ fn long_grace() -> AppManagerOptions {
     AppManagerOptions { grace_period: Duration::from_secs(30), ..test_options() }
 }
 
-fn app(s: &Apps, raw: &str, command_line: &str, dependencies: &[&App], excluded: bool) -> App {
-    let mut new = NewApp::new(key(raw), command_line);
-    new.manual = excluded;
+fn app(s: &Apps, raw: &str, command_line: &str, dependencies: &[&App]) -> App {
+    let new = NewApp::new(key(raw), command_line);
     s.add(new, vec![], dependencies.iter().map(|d| d.id).collect())
 }
 
 fn sleeper(s: &Apps, raw: &str, dependencies: &[&App]) -> App {
-    app(s, raw, "sleep 1000", dependencies, false)
+    app(s, raw, "sleep 1000", dependencies)
 }
 
 fn index(events: &[AppEvent], predicate: impl Fn(&AppEvent) -> bool) -> Option<usize> {
@@ -55,7 +54,7 @@ async fn starting_a_app_starts_its_dependency_first_and_waits_until_it_is_runnin
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dependency_that_exits_satisfies_its_dependents() {
     let s = Apps::with_options(long_grace());
-    let migrate = app(&s, "migrate", "exit 0", &[], false);
+    let migrate = app(&s, "migrate", "exit 0", &[]);
     let api = sleeper(&s, "api", &[&migrate]);
 
     let status = s.manager.start(api.id, None, Origin::MainWindow).await.unwrap();
@@ -69,7 +68,7 @@ async fn a_dependency_that_exits_satisfies_its_dependents() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_dependency_leaves_its_dependents_failed_with_dependency_failed() {
     let s = Apps::with_options(long_grace());
-    let database = app(&s, "database", "exit 1", &[], false);
+    let database = app(&s, "database", "exit 1", &[]);
     let api = sleeper(&s, "api", &[&database]);
     let web = sleeper(&s, "web", &[&api]);
 
@@ -155,13 +154,13 @@ async fn restarting_a_dependency_leaves_its_dependents_running() {
 // MARK: Start All and Stop All
 
 #[tokio::test(flavor = "multi_thread")]
-async fn start_all_starts_every_included_app_after_its_dependencies() {
+async fn start_all_starts_every_app_after_its_dependencies() {
     let s = Apps::new();
     let database = sleeper(&s, "database", &[]);
-    let migrate = app(&s, "migrate", "exit 0", &[], true);
+    let migrate = app(&s, "migrate", "exit 0", &[]);
     let api = sleeper(&s, "api", &[&database, &migrate]);
     let web = sleeper(&s, "web", &[&api]);
-    let seed = app(&s, "seed", "exit 0", &[], true);
+    let seed = app(&s, "seed", "exit 0", &[]);
     let (_, mut stream) = s.manager.subscribe();
 
     s.manager.start_all(Origin::MenuBar).await.unwrap();
@@ -170,7 +169,7 @@ async fn start_all_starts_every_included_app_after_its_dependencies() {
     let order: Vec<usize> =
         [&database, &migrate, &api, &web].iter().map(|s| index(&seen, run_started(s.id)).unwrap()).collect();
     assert!(order[0] < order[2] && order[1] < order[2] && order[2] < order[3], "{order:?}");
-    assert_eq!(s.manager.status(seed.id).run, None);
+    assert_eq!(s.manager.status(seed.id).run.map(|r| r.origin), Some(Origin::MenuBar));
     assert_eq!(s.manager.status(web.id).run.map(|r| r.origin), Some(Origin::MenuBar));
     s.manager.stop_every_run(Origin::MainWindow).await;
 }
@@ -178,7 +177,7 @@ async fn start_all_starts_every_included_app_after_its_dependencies() {
 #[tokio::test(flavor = "multi_thread")]
 async fn start_all_runs_an_exited_app_again_before_its_dependents() {
     let s = Apps::with_options(long_grace());
-    let migrate = app(&s, "migrate", "exit 0", &[], false);
+    let migrate = app(&s, "migrate", "exit 0", &[]);
     let api = sleeper(&s, "api", &[&migrate]);
     s.manager.start_all(Origin::MainWindow).await.unwrap();
     s.manager.stop(api.id, Origin::MainWindow).await.unwrap();

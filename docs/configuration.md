@@ -27,7 +27,6 @@ Set `APPD_STORAGE_ROOT` to use another folder. `config.json` holds the Apps, eac
         "STRIPE_KEY": "sk_test_123"
       },
       "dependencies": [],
-      "manual": false,
       "port": 8000
     },
     {
@@ -40,7 +39,6 @@ Set `APPD_STORAGE_ROOT` to use another folder. `config.json` holds the Apps, eac
         "VITE_API_URL": "http://localhost:8000"
       },
       "dependencies": ["7b0e0d0a-6a0e-4a49-9a2f-1f3c1b2a9d01"],
-      "manual": false,
       "port": 3000,
       "runBefore": "nvm use",
       "restartTime": "03:00"
@@ -78,7 +76,6 @@ Each entry in `apps` is one independently manageable long-running command.
 | `commandLine` | yes | | One command line, run as `$SHELL -l -c "<commandLine>"` (`cmd.exe /s /c "<commandLine>"` on Windows). There is no arguments field and no per-language runner. |
 | `environment` | yes | | The App's own environment: an object mapping variable names to text values. Use `{}` for none. |
 | `dependencies` | no | `[]` | `id`s of Apps that must be Running, or have Exited, before this App starts. Every id must exist and a cycle is rejected. |
-| `manual` | no | `false` | When `true`, Start All (and `appd start` with no names) skips the App unless another App being started depends on it. Shown as **Manual** in the app. |
 | `port` | no | none | The one TCP Port the App is expected to listen on, from `1` to `65535`. When set, the command receives `PORT` (`%PORT%` in cmd) and the App is Running once the Port accepts connections. Omit for no Port. |
 | `runBefore` | no | none | A command line run first, in the same shell as `commandLine`. See [Run before](#run-before). |
 | `restartTime` | no | none | Daily local time, `HH:MM` in 24-hour form (`"03:00"`), at which the App is restarted while Running. See [Scheduled restart](#scheduled-restart). |
@@ -115,6 +112,8 @@ Run before is written for the login shell: `sh` syntax for zsh, bash and other `
 ## Files from earlier versions
 
 Versions 0.9 and 0.10 used one JSON file per Project at `<storage root>/projects/<PROJECT-ID>.json` (schema version 1), with Services, shared Project variables and Environment Profiles. On first launch, appd converts those Project files into a schema-4 `config.json`: each Service becomes an App, and each Project's shared variables and active Profile are merged into every Service's `environment` (the Service's own variables win over the Project's, and the active Profile wins over both). Secrets become plain values, and duplicate Keys across Projects get `-2`, `-3`, … appended. The old Project files are left untouched, and the conversion runs once.
+
+Schema-4 `config.json` files written before Start All started every App may have a `manual` field (or its earlier name `isExcludedFromStartAll`) on an App; it is accepted and ignored, and saving drops it.
 
 Schema-2 and schema-3 `config.json` files from intermediate versions are not converted: they are refused with an error and left untouched.
 

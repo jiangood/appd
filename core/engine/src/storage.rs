@@ -463,8 +463,6 @@ struct LegacyService {
     environment: BTreeMap<String, String>,
     #[serde(default)]
     dependencies: Vec<Id>,
-    #[serde(default, alias = "manual")]
-    is_excluded_from_start_all: bool,
     #[serde(default)]
     port: Option<u16>,
     #[serde(default)]
@@ -511,7 +509,6 @@ fn flatten_legacy(projects: Vec<LegacyProject>) -> Vec<App> {
                 command_line: service.command_line,
                 environment,
                 dependencies: service.dependencies,
-                manual: service.is_excluded_from_start_all,
                 port: service.port,
                 run_before: service.run_before,
                 restart_time: service.restart_time,

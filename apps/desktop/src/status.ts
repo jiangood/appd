@@ -74,9 +74,8 @@ export function statusSummary(status: StatusView): string {
   }
 }
 
-/** What an App row says: "Manual", "Waiting for api…", the summary, and "restart to apply". */
-export function rowSummary(app: App, status: StatusView, apps: App[]): string {
-  if (isManual(app, status)) return "Manual";
+/** What an App row says: "Waiting for api…", the summary, and "restart to apply". */
+export function rowSummary(status: StatusView, apps: App[]): string {
   if (status.isRestartNeeded) return `${statusSummary(status)} · restart to apply`;
   if (status.state === "starting" && status.awaitedDependencies.length > 0) {
     const keys = status.awaitedDependencies.flatMap((id) => apps.find((other) => other.id === id)?.key ?? []);
@@ -104,7 +103,7 @@ export function appRowLabel(
   apps: App[],
   port?: number | null,
 ): string {
-  const summary = withState(status.state, spoken(rowSummary(app, status, apps)));
+  const summary = withState(status.state, spoken(rowSummary(status, apps)));
   const parts = [app.key, summary];
   if (port != null && !summary.includes(`port ${port}`)) parts.push(`port ${port}`);
   parts.push(app.commandLine);
@@ -117,8 +116,7 @@ function withState(state: AppRunState, summary: string): string {
 }
 
 /** The row summary's tooltip: why it says what it says. */
-export function rowSummaryHelp(app: App, status: StatusView): string {
-  if (isManual(app, status)) return "Start All skips this app. Start it on its own.";
+export function rowSummaryHelp(status: StatusView): string {
   if (status.isRestartNeeded) return "Its configuration changed since it started. Restart it to apply.";
   const run = status.run;
   return (
@@ -127,11 +125,6 @@ export function rowSummaryHelp(app: App, status: StatusView): string {
     (run?.termination ? terminationSummary(run.termination) : null) ??
     statusSummary(status)
   );
-}
-
-/** Stopped and left out of Start All. */
-export function isManual(app: App, status: StatusView): boolean {
-  return app.manual === true && status.state === "stopped";
 }
 
 /** Whether the summary should draw attention without being a failure. */

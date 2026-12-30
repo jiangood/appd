@@ -8,7 +8,6 @@ import {
   appRowLabel,
   formatList,
   isActive,
-  isManual,
   isStoppable,
   isWarning,
   rowSummary,
@@ -121,7 +120,7 @@ export function AppsActions({ view }: { view: CoreView }) {
       <button
         className="button accent"
         disabled={view.apps.length === 0}
-        title="Start every app except Manual ones"
+        title="Start every app"
         onClick={() => void startAll()}
       >
         <PlayIcon size={11} />
@@ -183,7 +182,7 @@ function AppRow({ app, apps, status, index, id, isSelected, onSelect }: RowProps
   const state = status.state;
   const active = isActive(state);
   const port = active ? (status.run?.port ?? app.port) : app.port;
-  const summary = rowSummary(app, status, apps);
+  const summary = rowSummary(status, apps);
   const summaryClass = state === "failed" ? styles.failed : isWarning(status) ? styles.warning : "secondary";
   const edit = () => showSheet({ kind: "editApp", appId: app.id });
   const context = useContextMenu(`${app.key} actions`, () => [
@@ -198,7 +197,7 @@ function AppRow({ app, apps, status, index, id, isSelected, onSelect }: RowProps
   return (
     <li
       id={id}
-      className={`${styles.row} selectable ${isManual(app, status) ? styles.manual : ""}`}
+      className={`${styles.row} selectable`}
       role="option"
       aria-selected={isSelected}
       aria-label={appRowLabel(app, status, apps, port)}
@@ -211,7 +210,7 @@ function AppRow({ app, apps, status, index, id, isSelected, onSelect }: RowProps
         <StateGlyph state={state} />
         <span className={styles.name}>{app.key}</span>
         {port != null && <span className="portPill">:{port}</span>}
-        <span className={`${styles.summary} ${summaryClass}`} title={rowSummaryHelp(app, status)}>
+        <span className={`${styles.summary} ${summaryClass}`} title={rowSummaryHelp(status)}>
           {summary}
         </span>
       </div>

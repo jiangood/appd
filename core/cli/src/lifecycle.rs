@@ -19,9 +19,8 @@ pub fn start(context: &Context, queries: &[String]) -> Result<(), String> {
     if apps.is_empty() {
         return Err("No Apps yet. Add one with `appd add`.".into());
     }
-    let requested = resolve_apps(&apps, queries)?;
     let targets: Vec<Id> =
-        if queries.is_empty() { apps.iter().filter(|app| !app.manual).map(|app| app.id).collect() } else { requested };
+        if queries.is_empty() { apps.iter().map(|app| app.id).collect() } else { resolve_apps(&apps, queries)? };
     start_targets(context, &apps, &targets, queries.is_empty(), "Started", "Starting")
 }
 

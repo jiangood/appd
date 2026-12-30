@@ -46,7 +46,6 @@ pub struct AppChanges {
     pub command_line: Option<String>,
     pub variables: Option<Vec<VariableInput>>,
     pub dependencies: Option<Vec<Id>>,
-    pub manual: Option<bool>,
     #[serde(with = "double_option", skip_serializing_if = "Option::is_none")]
     pub port: Option<Option<i64>>,
     #[serde(with = "double_option", skip_serializing_if = "Option::is_none")]
@@ -287,9 +286,6 @@ impl AppLibrary {
         if let Some(variables) = changes.variables {
             app.set_environment(validate_environment(&variables)?);
         }
-        if let Some(manual) = changes.manual {
-            app.manual = manual;
-        }
         if let Some(port) = changes.port {
             app.port = validate::port(port)?;
         }
@@ -414,7 +410,6 @@ fn make_app(new: NewApp, sort_order: i64) -> Result<App, AppdError> {
         command_line: validate::command_line(&new.command_line)?,
         environment: Environment::default(),
         dependencies: Vec::new(),
-        manual: new.manual,
         port: validate::port(new.port)?,
         run_before: validate::optional_text(new.run_before.as_deref()),
         restart_time: validate::restart_time(new.restart_time.as_deref())?,

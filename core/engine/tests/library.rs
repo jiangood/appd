@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Fixture, key};
+use common::{Fixture, key, some_project_path};
 use engine::{AppChanges, AppLibrary, AppLibraryEvent, AppdError, LibrarySnapshot, NewApp, Origin, VariableInput};
 
 fn web(command_line: &str) -> NewApp {
@@ -151,6 +151,38 @@ fn damaged_config_is_moved_aside_and_reported() {
     assert_eq!(library.unreadable_files().len(), 1);
     assert!(!path.exists());
     assert!(fixture.path().join("config.json.unreadable").exists());
+}
+
+#[test]
+fn reads_manual_from_an_earlier_config_and_drops_it_on_save() {
+    let fixture = Fixture::new();
+    let path = fixture.path().join("config.json");
+    let folder = some_project_path("web");
+    let config = serde_json::json!({
+        "schemaVersion": 4,
+        "apps": [{
+            "id": "6F9A2C1E-0000-4000-8000-000000000001",
+            "key": "web",
+            "workingDirectory": folder,
+            "commandLine": "pnpm dev",
+            "environment": {},
+            "manual": true
+        }]
+    });
+    std::fs::write(&path, config.to_string()).unwrap();
+    let library = AppLibrary::open(fixture.path()).unwrap();
+    let app = library.apps().into_iter().next().unwrap();
+    assert_eq!(app.key, key("web"));
+    library
+        .edit_app(
+            app.id,
+            AppChanges { command_line: Some("pnpm dev --host".into()), ..Default::default() },
+            Origin::MainWindow,
+        )
+        .unwrap();
+    let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert!(saved["apps"][0].get("manual").is_none());
+    assert_eq!(fixture.library().apps()[0].command_line, "pnpm dev --host");
 }
 
 #[test]

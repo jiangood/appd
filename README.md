@@ -46,16 +46,15 @@ appd start [app…]                 # start in the background
 appd stop [app…]                  # stop Apps
 appd restart [app…]               # stop and start again
 appd add <key> --working-directory <dir> --command <line> [--port N] [--depends-on KEY…]
-         [--manual] [--run-before LINE] [--restart-time HH:MM]
+         [--run-before LINE] [--restart-time HH:MM]
 appd edit <key> [--key NEW] [--working-directory DIR] [--command LINE]
          [--port N|--no-port] [--depends-on KEY…|--no-dependencies]
-         [--manual|--no-manual] [--run-before LINE|--no-run-before]
-         [--restart-time HH:MM|--no-restart-time]
+         [--run-before LINE|--no-run-before] [--restart-time HH:MM|--no-restart-time]
 appd remove <key>                 # stop it, then remove it and its logs
 appd info                         # version, storage root and config.json path
 ```
 
-With no App names, `start` acts on every App that is not Manual, while `stop` and `restart` act on every App. Apps are matched by their keys, or by letters in order: `appd start ap` finds `api`, `appd start wb` finds `web`. `ls`, `logs`, `add`, `edit`, `remove` and `start`/`stop`/`restart` drive the same shared core as the desktop app; with no shared core running, Apps show as Stopped. There are no CLI import/export commands: `appd info` shows the one `config.json` to copy or back up. See [core/README.md](core/README.md#the-appd-command) for more.
+With no App names, `start`, `stop` and `restart` act on every App. Apps are matched by their keys, or by letters in order: `appd start ap` finds `api`, `appd start wb` finds `web`. `ls`, `logs`, `add`, `edit`, `remove` and `start`/`stop`/`restart` drive the same shared core as the desktop app; with no shared core running, Apps show as Stopped. There are no CLI import/export commands: `appd info` shows the one `config.json` to copy or back up. See [core/README.md](core/README.md#the-appd-command) for more.
 
 ## Build from source
 

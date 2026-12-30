@@ -63,18 +63,15 @@ describe("status summaries", () => {
     expect(statusSummary(failed({ termination: { kind: "signaled", signal: 9 } }))).toBe("Failed · SIGKILL");
   });
 
-  it("names the Dependencies an App waits for, Manual ones, and pending restarts", () => {
+  it("names the Dependencies an App waits for and pending restarts", () => {
     const db = app("database");
     const api = app("api", null, { dependencies: [db.id] });
-    const tools = app("tools", null, { manual: true });
-    const apps = [db, api, tools];
-    expect(rowSummary(api, status(api.id, "starting", { awaitedDependencies: [db.id] }), apps)).toBe(
+    const apps = [db, api];
+    expect(rowSummary(status(api.id, "starting", { awaitedDependencies: [db.id] }), apps)).toBe(
       "Waiting for database…",
     );
-    expect(rowSummary(tools, status(tools.id, "stopped"), apps)).toBe("Manual");
-    expect(rowSummary(db, status(db.id, "running", { isRestartNeeded: true }), apps)).toBe(
-      "Running · restart to apply",
-    );
+    expect(rowSummary(status(api.id, "stopped"), apps)).toBe("Stopped");
+    expect(rowSummary(status(db.id, "running", { isRestartNeeded: true }), apps)).toBe("Running · restart to apply");
   });
 });
 

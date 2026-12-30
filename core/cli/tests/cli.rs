@@ -304,7 +304,6 @@ fn add_and_edit_change_the_one_config_file() {
         "3000",
         "--depends-on",
         "db",
-        "--manual",
         "--run-before",
         "echo setup",
         "--restart-time",
@@ -318,7 +317,6 @@ fn add_and_edit_change_the_one_config_file() {
     assert_eq!(web.working_directory, working);
     assert_eq!(web.command_line, "npm run dev");
     assert_eq!(web.port, Some(3000));
-    assert!(web.manual);
     assert_eq!(web.run_before.as_deref(), Some("echo setup"));
     assert_eq!(web.restart_time.as_deref(), Some("03:00"));
     assert_eq!(web.dependencies, vec![db.id]);
@@ -334,7 +332,6 @@ fn add_and_edit_change_the_one_config_file() {
         "echo bye",
         "--no-port",
         "--no-dependencies",
-        "--no-manual",
         "--no-run-before",
         "--no-restart-time",
     ]);
@@ -345,7 +342,6 @@ fn add_and_edit_change_the_one_config_file() {
     assert_eq!(site.command_line, "echo bye");
     assert_eq!(site.port, None);
     assert!(site.dependencies.is_empty());
-    assert!(!site.manual);
     assert_eq!(site.run_before, None);
     assert_eq!(site.restart_time, None);
     assert!(!apps.iter().any(|app| app.key.as_str() == "web"));

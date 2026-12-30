@@ -41,12 +41,12 @@ fn converts_earlier_project_storage_into_config_json_and_leaves_the_files_untouc
     assert_eq!(api.environment.get("DEBUG").map(String::as_str), Some("1"));
     assert_eq!(api.environment.get("NODE_ENV").map(String::as_str), Some("test"));
     assert_eq!(storybook.port, None);
-    assert!(storybook.manual);
     assert_eq!(storybook.dependencies, [id("E852EF9F-3371-4B3F-8BA3-61DC7ADF142C")]);
 
     let config: Value = serde_json::from_slice(&std::fs::read(root.path().join("config.json")).unwrap()).unwrap();
     assert_eq!(config["schemaVersion"], 4);
     assert_eq!(config["apps"].as_array().unwrap().len(), 3);
+    assert!(config["apps"].as_array().unwrap().iter().all(|app| app.get("manual").is_none()));
     assert!(config.get("profiles").is_none());
     assert!(config.get("environment").is_none());
 

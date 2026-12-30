@@ -158,7 +158,7 @@ function LoginSettings() {
       </SettingsRow>
       <SettingsRow
         title="Start all apps at login"
-        detail="Only when appd starts by itself at login. Apps with “Not in Start All” are skipped."
+        detail="Only when appd starts by itself at login."
       >
         <Switch
           label="Start all apps at login"

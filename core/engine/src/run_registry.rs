@@ -412,7 +412,6 @@ mod tests {
             command_line: String::new(),
             environment: Default::default(),
             dependencies: Vec::new(),
-            manual: false,
             port: None,
             run_before: None,
             restart_time: None,
