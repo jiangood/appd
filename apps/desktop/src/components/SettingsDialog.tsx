@@ -4,7 +4,7 @@ import type { Appearance } from "../bindings";
 import { commands } from "../bindings";
 import { saveSettings, useSettings } from "../settings";
 import { type SettingsSection, showAlert } from "../ui";
-import { checkForUpdate, type UpdateCheck } from "../updates";
+import { checkForUpdate, type DirectUpdate, type UpdateCheck } from "../updates";
 import { useModal } from "./Dialog";
 import { CircleHalfIcon, FolderIcon, GearIcon, UpdateIcon } from "./Icons";
 import styles from "./SettingsDialog.module.css";
@@ -214,12 +214,18 @@ function StorageSettings() {
 
 type UpdateStatus = { kind: "idle" } | { kind: "checking" } | UpdateCheck;
 
-/** Updates: checks GitHub Releases when asked, then opens the download. */
+/** Updates: checks GitHub Releases when asked, then opens the download or upgrades directly. */
 function UpdatesSettings({ currentVersion }: { currentVersion: string | null }) {
   const [status, setStatus] = useState<UpdateStatus>({ kind: "idle" });
+  const [installing, setInstalling] = useState(false);
+  const [installError, setInstallError] = useState<string | null>(null);
+  const available = status.kind === "available" ? status.update : null;
+  const direct = available?.direct ?? null;
 
   const check = async () => {
     if (!currentVersion) return;
+    setInstalling(false);
+    setInstallError(null);
     setStatus({ kind: "checking" });
     setStatus(await checkForUpdate(currentVersion));
   };
@@ -227,6 +233,16 @@ function UpdatesSettings({ currentVersion }: { currentVersion: string | null }) 
   const open = async (url: string) => {
     const result = await commands.openUrl(url);
     if (result.status === "error") showAlert({ kind: "error", message: result.error.message });
+  };
+
+  const install = async (update: DirectUpdate) => {
+    setInstalling(true);
+    setInstallError(null);
+    const result = await commands.installUpdate(update.url, update.sha256);
+    if (result.status === "error") {
+      setInstalling(false);
+      setInstallError(result.error.message);
+    }
   };
 
   let detail: ReactNode;
@@ -266,11 +282,11 @@ function UpdatesSettings({ currentVersion }: { currentVersion: string | null }) 
         {status.kind === "available" ? (
           <div className={styles.rowActions}>
             {status.update.downloadUrl !== status.update.notesUrl && (
-              <button className="button" onClick={() => void open(status.update.notesUrl)}>
+              <button className="button" disabled={installing} onClick={() => void open(status.update.notesUrl)}>
                 Release Notes
               </button>
             )}
-            <button className="button accent" onClick={() => void open(status.update.downloadUrl)}>
+            <button className="button accent" disabled={installing} onClick={() => void open(status.update.downloadUrl)}>
               Download
             </button>
           </div>
@@ -284,6 +300,26 @@ function UpdatesSettings({ currentVersion }: { currentVersion: string | null }) 
           </button>
         )}
       </SettingsRow>
+      {available && direct && (
+        <SettingsRow
+          title="Install update"
+          detail={
+            <span role={installError ? "alert" : "status"} className={styles.detail}>
+              {installing
+                ? `Downloading and installing appd ${available.version}… appd will close and reopen.`
+                : (installError ?? `Installs appd ${available.version}, stops running apps, and reopens appd.`)}
+            </span>
+          }
+        >
+          <button
+            className="button accent"
+            disabled={installing}
+            onClick={() => void install(direct)}
+          >
+            {installing ? "Installing…" : "Upgrade Now"}
+          </button>
+        </SettingsRow>
+      )}
     </>
   );
 }

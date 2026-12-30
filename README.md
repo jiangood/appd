@@ -14,7 +14,7 @@ appd is a fork of [localhost](https://github.com/marcellosso/localhost), MIT lic
 - **Logs**: each Run keeps its output in memory and on disk. All apps merges every App's logs, each line prefixed with its App Key.
 - **Environment**: per-App variables, stored as plain name/value maps in `config.json`.
 - **Configuration**: one `config.json` in appd's storage holds every App with its environment and the app's settings. Export Configuration writes the whole file; Import Configuration validates and replaces it. See [docs/configuration.md](docs/configuration.md).
-- **Updates**: Settings › Updates checks GitHub Releases for a newer version when you ask and opens its download. appd never checks or installs on its own.
+- **Updates**: Settings › Updates checks GitHub Releases for a newer version when you ask, opens the release page or download, and on Windows can install the update directly and reopen appd. appd never checks or installs on its own.
 - **Command line**: control the same Apps and storage as the app: `ls`, `logs`, `start`, `stop`, `restart`, `add`, `edit`, `remove` and `info`. `appd info` shows the version, storage root and the path of `config.json`.
 
 appd is not a bootloader, a CI runner, a production process manager or a terminal emulator. It runs the commands you already use on your own machine, and never restarts an App on its own.

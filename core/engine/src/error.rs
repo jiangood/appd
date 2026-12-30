@@ -90,6 +90,10 @@ pub enum AppdError {
         path: String,
         reason: String,
     },
+
+    // Updates
+    /// Downloading or preparing a direct upgrade failed.
+    UpdateFailed(String),
 }
 
 impl AppdError {
@@ -152,6 +156,7 @@ impl AppdError {
             ),
             PersistenceFailed { path, reason } => format!("Could not read or write {path}: {reason}"),
             FolderUnreadable { path, reason } => format!("{path} can’t be opened: {reason}."),
+            UpdateFailed(reason) => format!("Couldn’t install the update: {reason}"),
         }
     }
 }
@@ -209,6 +214,10 @@ mod tests {
             "The working directory /tmp/x does not exist."
         );
         assert_eq!(AppdError::CommandNotFound.message(), "Command not found.");
+        assert_eq!(
+            AppdError::UpdateFailed("the download failed.".into()).message(),
+            "Couldn’t install the update: the download failed."
+        );
         // ENOMEM is 12 on macOS and Linux.
         assert!(AppdError::LaunchFailed { errno: 12 }.message().contains("Cannot allocate memory"));
         assert!(!AppdError::LaunchFailed { errno: 12 }.message().contains("os error"));

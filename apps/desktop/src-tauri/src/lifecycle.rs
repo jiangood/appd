@@ -170,7 +170,7 @@ pub fn quit(app: &AppHandle, origin: Origin) {
 }
 
 /// Stops every Run, then exits without asking.
-fn exit(app: &AppHandle, origin: Origin) {
+pub(crate) fn exit(app: &AppHandle, origin: Origin) {
     app.state::<AppState>().lifecycle.is_exiting.store(true, Ordering::SeqCst);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {

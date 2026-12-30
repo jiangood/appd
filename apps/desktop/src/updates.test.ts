@@ -8,6 +8,7 @@ const release = {
     {
       name: "appd_0.12.0_x64-setup.zip",
       browser_download_url: "https://github.com/jiangood/appd/releases/download/v0.12.0/appd_0.12.0_x64-setup.zip",
+      digest: `sha256:${"A".repeat(64)}`,
     },
     {
       name: "appd-app_0.12.0_amd64.deb",
@@ -70,7 +71,23 @@ describe("checkForUpdate", () => {
         version: "0.12.0",
         notesUrl: release.html_url,
         downloadUrl: release.assets[0].browser_download_url,
+        direct: { url: release.assets[0].browser_download_url, sha256: "a".repeat(64) },
       },
+    });
+  });
+
+  it("leaves the digest empty when the release has none", async () => {
+    respond({
+      ...release,
+      assets: [{ ...release.assets[0], digest: undefined }],
+    });
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Windows NT 10.0)" });
+
+    const result = await checkForUpdate("0.11.0");
+
+    expect(result).toMatchObject({
+      kind: "available",
+      update: { direct: { url: release.assets[0].browser_download_url, sha256: null } },
     });
   });
 
@@ -82,7 +99,7 @@ describe("checkForUpdate", () => {
 
     expect(result).toEqual({
       kind: "available",
-      update: { version: "0.12.0", notesUrl: release.html_url, downloadUrl: release.html_url },
+      update: { version: "0.12.0", notesUrl: release.html_url, downloadUrl: release.html_url, direct: null },
     });
   });
 

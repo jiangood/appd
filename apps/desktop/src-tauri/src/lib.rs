@@ -19,6 +19,7 @@ mod settings;
 mod storage;
 mod targets;
 mod tray;
+mod update;
 
 pub use targets::DAEMON_ARGUMENT;
 
@@ -133,6 +134,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             lifecycle::take_reveal,
             storage::storage_folder,
             storage::open_storage_folder,
+            update::install_update,
         ])
         .events(collect_events![lifecycle::Reveal, launch::OrphansFound])
 }

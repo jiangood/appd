@@ -354,6 +354,14 @@ async openStorageFolder() : Promise<Result<null, CommandError>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async installUpdate(url: string, sha256: string | null) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("install_update", { url, sha256 }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -551,7 +559,11 @@ export type AppdError = { kind: "invalidKey"; detail: string } | { kind: "invali
 /**
  * A folder exists but can't be listed: the system's reason.
  */
-{ kind: "folderUnreadable"; detail: { path: string; reason: string } }
+{ kind: "folderUnreadable"; detail: { path: string; reason: string } } | 
+/**
+ * Downloading or preparing a direct upgrade failed.
+ */
+{ kind: "updateFailed"; detail: string }
 export type Appearance = 
 /**
  * Follows the desktop's light or dark style.

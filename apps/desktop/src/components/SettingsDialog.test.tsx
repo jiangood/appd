@@ -7,6 +7,7 @@ const commands = vi.hoisted(() => ({
   openStorageFolder: vi.fn(),
   appVersion: vi.fn(),
   openUrl: vi.fn(),
+  installUpdate: vi.fn(),
 }));
 vi.mock("../bindings", () => ({ commands }));
 
@@ -38,6 +39,8 @@ describe("SettingsDialog", () => {
   it("checks for a newer version and opens its download", async () => {
     commands.appVersion.mockResolvedValue("0.11.0");
     commands.openUrl.mockResolvedValue({ status: "ok", data: null });
+    commands.installUpdate.mockResolvedValue({ status: "ok", data: null });
+    const digest = `sha256:${"a".repeat(64)}`;
     const release = {
       tag_name: "v0.12.0",
       html_url: "https://github.com/jiangood/appd/releases/tag/v0.12.0",
@@ -46,6 +49,7 @@ describe("SettingsDialog", () => {
           name: "appd_0.12.0_x64-setup.zip",
           browser_download_url:
             "https://github.com/jiangood/appd/releases/download/v0.12.0/appd_0.12.0_x64-setup.zip",
+          digest,
         },
       ],
     };
@@ -66,8 +70,17 @@ describe("SettingsDialog", () => {
       expect.objectContaining({ headers: { Accept: "application/vnd.github+json" } }),
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "Release Notes" }));
+    await waitFor(() => expect(commands.openUrl).toHaveBeenCalledWith(release.html_url));
+
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
     await waitFor(() => expect(commands.openUrl).toHaveBeenCalledWith(release.assets[0].browser_download_url));
+
+    fireEvent.click(screen.getByRole("button", { name: "Upgrade Now" }));
+    await waitFor(() =>
+      expect(commands.installUpdate).toHaveBeenCalledWith(release.assets[0].browser_download_url, "a".repeat(64)),
+    );
+    expect(await screen.findByText("Downloading and installing appd 0.12.0… appd will close and reopen.")).toBeTruthy();
   });
 
   it("says when appd is up to date or why it couldn't check", async () => {

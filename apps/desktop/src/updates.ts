@@ -7,6 +7,7 @@ const RELEASES = "https://github.com/jiangood/appd/releases";
 type ReleaseAsset = {
   name: string;
   browser_download_url: string;
+  digest?: string;
 };
 
 type LatestRelease = {
@@ -15,10 +16,17 @@ type LatestRelease = {
   assets?: ReleaseAsset[];
 };
 
+export type DirectUpdate = {
+  url: string;
+  sha256: string | null;
+};
+
 export type AvailableUpdate = {
   version: string;
   notesUrl: string;
   downloadUrl: string;
+  /** The installer for a direct upgrade; null on systems that open the release page. */
+  direct: DirectUpdate | null;
 };
 
 export type UpdateCheck =
@@ -60,8 +68,16 @@ export async function checkForUpdate(currentVersion: string): Promise<UpdateChec
 
   const notesUrl = webUrl(release.html_url) ?? `${RELEASES}/tag/v${version}`;
   const asset = pickAsset(release.assets ?? [], platform());
-  const downloadUrl = webUrl(asset?.browser_download_url) ?? notesUrl;
-  return { kind: "available", update: { version, notesUrl, downloadUrl } };
+  const installerUrl = webUrl(asset?.browser_download_url);
+  const downloadUrl = installerUrl ?? notesUrl;
+  const direct = installerUrl ? { url: installerUrl, sha256: parseDigest(asset?.digest) } : null;
+  return { kind: "available", update: { version, notesUrl, downloadUrl, direct } };
+}
+
+/** GitHub's `sha256:<hex>` digest, when the asset has one. */
+function parseDigest(digest: string | undefined): string | null {
+  const match = /^sha256:([0-9a-f]{64})$/i.exec(digest?.trim() ?? "");
+  return match ? match[1].toLowerCase() : null;
 }
 
 /** Which package to download directly; other systems get the release page. */
