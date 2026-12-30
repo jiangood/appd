@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
 import { askAboutFoundOrphans, runLaunchChecks } from "./actions";
 import { commands, events, type Id, type Reveal } from "./bindings";
 import { Alerts } from "./components/Alerts";
@@ -7,7 +7,7 @@ import { AppsActions, AppsColumn, ConfigActions } from "./components/AppsColumn"
 import { EmptyState } from "./components/EmptyState";
 import { FolderIcon, LinesIcon } from "./components/Icons";
 import { LogPane } from "./components/LogPane";
-import { PortsView } from "./components/PortsView";
+import { PortsDialog } from "./components/PortsDialog";
 import { Sheets } from "./components/Sheets";
 import { Toolbar } from "./components/Toolbar";
 import { APP_CONCEPT } from "./concepts";
@@ -59,21 +59,20 @@ type Navigator = {
   selectApp: (appId: Id) => void;
 };
 
-/** Apps (or Ports) → log, with the sheets and alerts over them. */
+/** Apps → log, with the ports, sheets and alerts over them. */
 function MainWindow({ view }: { view: CoreView }) {
-  const [showPorts, setShowPorts] = useState(false);
+  const [isPortsOpen, setPortsOpen] = useState(false);
   const [selection, setSelection] = useState<AppSelection>(noApp);
   const { sheet, alerts } = useUi();
-  const isBehindModal = sheet !== null || alerts.length > 0;
+  const isBehindModal = isPortsOpen || sheet !== null || alerts.length > 0;
 
   const navigator = useMemo<Navigator>(
     () => ({
       selectPorts: () => {
-        setShowPorts(true);
-        setSelection(noApp);
+        setPortsOpen(true);
       },
       selectApp: (appId) => {
-        setShowPorts(false);
+        setPortsOpen(false);
         setSelection({ kind: "app", appId });
       },
     }),
@@ -86,42 +85,34 @@ function MainWindow({ view }: { view: CoreView }) {
   return (
     <div className="app">
       <div className="contents" inert={isBehindModal}>
-        {showPorts ? (
-          <>
-            <Toolbar title="Ports" onShowApps={() => setShowPorts(false)} />
-            <PortsView view={view} />
-          </>
+        <Toolbar
+          title="Apps"
+          actions={<AppsActions view={view} />}
+          config={<ConfigActions />}
+          onShowPorts={() => setPortsOpen(true)}
+        />
+        <AppsColumn view={view} selection={selection} onSelect={setSelection} />
+        {selection.kind === "none" ? (
+          <section className="emptyLog" data-column="detail">
+            <EmptyState
+              icon={<LinesIcon size={40} />}
+              title={view.apps.length === 0 ? "No Apps Yet" : "No App Selected"}
+              description={view.apps.length === 0 ? APP_CONCEPT : "Select an app to see its output."}
+            >
+              {view.apps.length === 0 && (
+                <>
+                  <button className="button accent" onClick={() => showSheet({ kind: "addApp" })}>
+                    Add App…
+                  </button>
+                </>
+              )}
+            </EmptyState>
+          </section>
         ) : (
-          <>
-            <Toolbar
-              title="Apps"
-              actions={<AppsActions view={view} />}
-              config={<ConfigActions />}
-              onShowPorts={() => setShowPorts(true)}
-            />
-            <AppsColumn view={view} selection={selection} onSelect={setSelection} />
-            {selection.kind === "none" ? (
-              <section className="emptyLog" data-column="detail">
-                <EmptyState
-                  icon={<LinesIcon size={40} />}
-                  title={view.apps.length === 0 ? "No Apps Yet" : "No App Selected"}
-                  description={view.apps.length === 0 ? APP_CONCEPT : "Select an app to see its output."}
-                >
-                  {view.apps.length === 0 && (
-                    <>
-                      <button className="button accent" onClick={() => showSheet({ kind: "addApp" })}>
-                        Add App…
-                      </button>
-                    </>
-                  )}
-                </EmptyState>
-              </section>
-            ) : (
-              <LogPane view={view} selection={selection} />
-            )}
-          </>
+          <LogPane view={view} selection={selection} />
         )}
       </div>
+      {isPortsOpen && <PortsDialog view={view} onClose={() => setPortsOpen(false)} />}
       <Sheets view={view} onSelectApp={(appId) => navigator.selectApp(appId)} />
       <Alerts view={view} />
       <Announcer view={view} />

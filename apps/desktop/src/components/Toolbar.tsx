@@ -1,6 +1,6 @@
-import type { ReactNode } from "react";
+﻿import type { ReactNode } from "react";
 import { showAlert } from "../ui";
-import { DesktopIcon, GearIcon, NetworkIcon } from "./Icons";
+import { GearIcon, NetworkIcon } from "./Icons";
 import styles from "./Toolbar.module.css";
 
 type Props = {
@@ -11,7 +11,6 @@ type Props = {
   /** After Ports, before Settings. */
   config?: ReactNode;
   onShowPorts?: () => void;
-  onShowApps?: () => void;
 };
 
 /**
@@ -19,7 +18,7 @@ type Props = {
  * its title over the column and its actions over the log, with Settings at
  * the window's top right.
  */
-export function Toolbar({ title, subtitle, actions, config, onShowPorts, onShowApps }: Props) {
+export function Toolbar({ title, subtitle, actions, config, onShowPorts }: Props) {
   return (
     <>
       <div className={styles.title}>
@@ -36,12 +35,6 @@ export function Toolbar({ title, subtitle, actions, config, onShowPorts, onShowA
               Ports
             </button>
           </>
-        )}
-        {onShowApps && (
-          <button className="button" onClick={onShowApps}>
-            <DesktopIcon size={12} />
-            Apps
-          </button>
         )}
         {config && (
           <>
