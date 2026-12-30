@@ -327,15 +327,29 @@ fn icon(Look { has_failure, is_taskbar_light }: Look) -> Image<'static> {
     let ink: u32 = if is_taskbar_light { 0x1C } else { 255 };
     const SIZE: usize = 32;
     const SAMPLES: usize = 4;
-    let squares = [(10.5, 3.0), (10.5, 18.0)];
-    let (side, radius) = (11.0, 3.4);
-    let dot = (26.0, 6.0, 5.0);
-    let in_square = |x: f64, y: f64| {
-        squares.iter().any(|&(left, top)| {
-            let (cx, cy) = (x.clamp(left + radius, left + side - radius), y.clamp(top + radius, top + side - radius));
-            (x - cx).powi(2) + (y - cy).powi(2) <= radius * radius && x >= left && y >= top
-        })
+    // The lowercase a from icon.svg, mapped onto the 32 px tray canvas.
+    let scale = 24.0 / 520.0;
+    let left = (SIZE as f64 - 500.0 * scale) / 2.0;
+    let top = 4.0;
+    let (bowl_x, bowl_y) = (left + 220.0 * scale, top + 300.0 * scale);
+    let (bowl_outer, bowl_inner) = (220.0 * scale, 100.0 * scale);
+    let (stem_left, stem_top) = (left + 380.0 * scale, top);
+    let (stem_width, stem_height, stem_radius) = (120.0 * scale, 520.0 * scale, 60.0 * scale);
+    let in_stem = |x: f64, y: f64| {
+        if x < stem_left || x > stem_left + stem_width || y < stem_top || y > stem_top + stem_height {
+            return false;
+        }
+        let cx = x.clamp(stem_left + stem_radius, stem_left + stem_width - stem_radius);
+        let cy = y.clamp(stem_top + stem_radius, stem_top + stem_height - stem_radius);
+        (x - cx).powi(2) + (y - cy).powi(2) <= stem_radius * stem_radius
     };
+    let in_glyph = |x: f64, y: f64| {
+        let distance_squared = (x - bowl_x).powi(2) + (y - bowl_y).powi(2);
+        let in_bowl = bowl_inner.powi(2) <= distance_squared && distance_squared <= bowl_outer.powi(2);
+        in_bowl || in_stem(x, y)
+    };
+    let dot = (27.5, 5.0, 4.0);
+    let dot_clearance = 0.5;
     let distance_to_dot = |x: f64, y: f64| ((x - dot.0).powi(2) + (y - dot.1).powi(2)).sqrt();
     let mut rgba = vec![0u8; SIZE * SIZE * 4];
     for py in 0..SIZE {
@@ -347,7 +361,7 @@ fn icon(Look { has_failure, is_taskbar_light }: Look) -> Image<'static> {
                     let y = py as f64 + (sy as f64 + 0.5) / SAMPLES as f64;
                     if has_failure && distance_to_dot(x, y) <= dot.2 {
                         red += 1;
-                    } else if in_square(x, y) && !(has_failure && distance_to_dot(x, y) <= dot.2 + 1.5) {
+                    } else if in_glyph(x, y) && !(has_failure && distance_to_dot(x, y) <= dot.2 + dot_clearance) {
                         white += 1;
                     }
                 }
@@ -475,10 +489,10 @@ mod tests {
     fn the_failure_icon_has_a_red_dot() {
         let (plain, failed) = (icon(PLAIN), icon(Look { has_failure: true, ..PLAIN }));
         let pixel = |image: &Image, x: usize, y: usize| image.rgba()[(y * 32 + x) * 4..][..4].to_vec();
-        assert_eq!(pixel(&plain, 16, 8), [255, 255, 255, 255], "the top square");
-        assert_eq!(pixel(&plain, 26, 6)[3], 0, "no dot");
-        assert_eq!(pixel(&failed, 26, 6), [0xE5, 0x48, 0x4D, 255]);
-        assert_eq!(pixel(&failed, 16, 24), pixel(&plain, 16, 24), "the bottom square is untouched");
+        assert_eq!(pixel(&plain, 16, 8), [255, 255, 255, 255], "the top of the a");
+        assert_eq!(pixel(&plain, 30, 6)[3], 0, "no dot");
+        assert_eq!(pixel(&failed, 30, 6), [0xE5, 0x48, 0x4D, 255]);
+        assert_eq!(pixel(&failed, 16, 24), pixel(&plain, 16, 24), "the bottom of the a is untouched");
     }
 
     #[test]
@@ -487,6 +501,6 @@ mod tests {
         let pixel = |image: &Image, x: usize, y: usize| image.rgba()[(y * 32 + x) * 4..][..4].to_vec();
         assert_eq!(pixel(&icon(light), 16, 8), [0x1C, 0x1C, 0x1C, 255]);
         let failed = icon(Look { has_failure: true, ..light });
-        assert_eq!(pixel(&failed, 26, 6), [0xE5, 0x48, 0x4D, 255], "the same red dot");
+        assert_eq!(pixel(&failed, 30, 6), [0xE5, 0x48, 0x4D, 255], "the same red dot");
     }
 }

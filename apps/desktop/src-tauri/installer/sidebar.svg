@@ -8,9 +8,11 @@
     </linearGradient>
   </defs>
   <rect width="164" height="314" fill="url(#fill)"/>
-  <!-- The app icon's colon. -->
-  <rect x="66" y="92" width="32" height="32" rx="10" fill="#FF5C8A"/>
-  <rect x="66" y="152" width="32" height="32" rx="10" fill="#FF5C8A"/>
+  <!-- The app icon's lowercase a. -->
+  <g transform="translate(26.92 70.784) scale(0.108)" fill="#FF5C8A">
+    <circle cx="480" cy="552" r="160" fill="none" stroke="#FF5C8A" stroke-width="120"/>
+    <rect x="640" y="252" width="120" height="520" rx="60"/>
+  </g>
   <text x="82" y="236" text-anchor="middle" fill="#F2F2F5"
         font-family="-apple-system, 'SF Pro Display', 'Helvetica Neue', sans-serif" font-size="20" font-weight="600">appd</text>
 </svg>

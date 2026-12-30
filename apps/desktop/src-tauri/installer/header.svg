@@ -11,8 +11,10 @@
   <rect width="150" height="57" fill="#FFFFFF"/>
   <!-- The app icon, small. -->
   <rect x="12" y="10" width="37" height="37" rx="9" fill="url(#fill)"/>
-  <rect x="26.5" y="18" width="8" height="8" rx="2.5" fill="#FF5C8A"/>
-  <rect x="26.5" y="31" width="8" height="8" rx="2.5" fill="#FF5C8A"/>
+  <g transform="translate(12.14 10.068) scale(0.036)" fill="#FF5C8A">
+    <circle cx="480" cy="552" r="160" fill="none" stroke="#FF5C8A" stroke-width="120"/>
+    <rect x="640" y="252" width="120" height="520" rx="60"/>
+  </g>
   <text x="58" y="34" fill="#1C1C21"
         font-family="-apple-system, 'SF Pro Display', 'Helvetica Neue', sans-serif" font-size="17" font-weight="600">appd</text>
 </svg>
